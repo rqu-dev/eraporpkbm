@@ -1,0 +1,374 @@
+"use client";
+import { useMemo, useState } from "react";
+import { ArrowDownToLine, FileSpreadsheet, FileText, GraduationCap, KeyRound, Printer, TrendingUp, Users } from "lucide-react";
+import type { Boot, Classroom, Student, Subject } from "@/lib/types";
+import { scoreDisplay } from "@/lib/domain";
+
+type ProgressTab = "leger" | "student";
+
+function subjectTitle(s: Subject) {
+  return (s.reportName || "").trim() || s.name;
+}
+
+function TrendLineSvg({ points }: { points: { label: string; value: number }[] }) {
+  if (!points.length) return null;
+  const w = 520;
+  const h = 150;
+  const padX = 38;
+  const padY = 22;
+  const plotW = w - padX * 2;
+  const plotH = h - padY * 2;
+  const coords = points.map((p, i) => {
+    const x = points.length === 1 ? w / 2 : padX + (i / (points.length - 1)) * plotW;
+    const y = padY + plotH - (Math.max(0, Math.min(100, p.value)) / 100) * plotH;
+    return { ...p, x, y };
+  });
+  const path = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
+  return (
+    <div className="trend-chart-wrap">
+      <svg viewBox={`0 0 ${w} ${h}`} className="trend-svg" role="img" aria-label="Grafik perkembangan nilai lintas semester">
+        {[0, 50, 70, 85, 100].map(v => {
+          const y = padY + plotH - (v / 100) * plotH;
+          return (
+            <g key={v}>
+              <line x1={padX} y1={y} x2={w - padX} y2={y} stroke="var(--border)" strokeDasharray={v === 70 ? "4 3" : undefined} />
+              <text x={padX - 6} y={y + 3} textAnchor="end" fontSize="9.5" fill="var(--muted)">{v}</text>
+            </g>
+          );
+        })}
+        {coords.length > 1 && <path d={path} fill="none" stroke="var(--primary)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
+        {coords.map((c, i) => (
+          <g key={i}>
+            <circle cx={c.x} cy={c.y} r="4.5" fill="var(--primary)" stroke="var(--surface)" strokeWidth="2" />
+            <text x={c.x} y={c.y - 9} textAnchor="middle" fontSize="10.5" fontWeight="700" fill="var(--text)">{c.value.toFixed(1)}</text>
+            <text x={c.x} y={h - 4} textAnchor="middle" fontSize="9.5" fill="var(--muted)">{c.label}</text>
+          </g>
+        ))}
+      </svg>
+    </div>
+  );
+}
+
+export function ProgressPanel({
+  data,
+  semester,
+  activeClasses,
+  activeStudents,
+  activeSubjects,
+  classroomId,
+  setClassroom,
+  onOpenPortal
+}: {
+  data: Boot;
+  semester: string;
+  activeClasses: Classroom[];
+  activeStudents: Student[];
+  activeSubjects: Subject[];
+  classroomId: string;
+  setClassroom: (id: string) => void;
+  onOpenPortal?: (student: Student) => void;
+}) {
+  const [tab, setTab] = useState<ProgressTab>("leger");
+  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [publishedOnly, setPublishedOnly] = useState(false);
+
+  const effectiveClassId = classroomId || activeClasses[0]?.id || "";
+  const selectedClass = activeClasses.find(c => c.id === effectiveClassId);
+  const classStudents = useMemo(
+    () => activeStudents.filter(s => !effectiveClassId || s.classroomId === effectiveClassId).sort((a, b) => a.name.localeCompare(b.name, "id")),
+    [activeStudents, effectiveClassId]
+  );
+  const classSubjects = useMemo(() => {
+    const list = selectedClass ? activeSubjects.filter(s => s.program === selectedClass.program) : activeSubjects;
+    return [...list].sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || subjectTitle(a).localeCompare(subjectTitle(b), "id"));
+  }, [activeSubjects, selectedClass]);
+
+  const effectiveStudent = classStudents.find(s => s.id === selectedStudentId) || classStudents[0];
+
+  const legerRows = useMemo(() => {
+    return classStudents.map(st => {
+      const latestPublished = data.reports
+        .filter(r => r.studentId === st.id && r.semester === semester && r.status === "PUBLISHED")
+        .sort((a, b) => b.revision - a.revision)[0];
+      const hr = publishedOnly && latestPublished
+        ? latestPublished.snapshot.homeroom
+        : data.homeroom.find(h => h.studentId === st.id && h.semester === semester);
+      const scores = classSubjects.map(subj => {
+        if (publishedOnly) {
+          if (!latestPublished) return null;
+          return latestPublished.snapshot.grades.find(g => g.subject.id === subj.id)?.score ?? null;
+        }
+        return data.grades.find(g => g.studentId === st.id && g.subjectId === subj.id && g.semester === semester)?.score ?? null;
+      });
+      const nums = scores.filter((v): v is number => v !== null);
+      const sum = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) * 100) / 100 : null;
+      const avg = nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100 : null;
+      return { student: st, scores, sum, avg, hr, latestPublished };
+    });
+  }, [classStudents, classSubjects, data.grades, data.homeroom, data.reports, publishedOnly, semester]);
+
+  // Student cross-semester progression
+  const studentHistory = useMemo(() => {
+    if (!effectiveStudent) return { publishedReports: [], trendPoints: [], activeGrades: [], totalSkk: 0, cumulativeAvg: null as number | null };
+    const publishedReports = data.reports
+      .filter(r => r.studentId === effectiveStudent.id && r.status === "PUBLISHED")
+      .sort((a, b) => a.semester.localeCompare(b.semester) || b.revision - a.revision);
+    // Keep latest revision per semester
+    const bySem = new Map<string, typeof publishedReports[number]>();
+    for (const r of publishedReports) {
+      const prev = bySem.get(r.semester);
+      if (!prev || r.revision > prev.revision) bySem.set(r.semester, r);
+    }
+    const ordered = [...bySem.values()].sort((a, b) => a.semester.localeCompare(b.semester));
+    const trendPoints: { label: string; value: number }[] = [];
+    for (const r of ordered) {
+      const nums = r.snapshot.grades.map(g => g.score).filter((v): v is number => v !== null);
+      if (nums.length) {
+        trendPoints.push({ label: r.semester, value: Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100 });
+      }
+    }
+    const activeGrades = classSubjects.map(subj => ({
+      subject: subj,
+      grade: data.grades.find(g => g.studentId === effectiveStudent.id && g.subjectId === subj.id && g.semester === semester)
+    }));
+    const activeNums = activeGrades.map(x => x.grade?.score ?? null).filter((v): v is number => v !== null);
+    if (activeNums.length && !bySem.has(semester)) {
+      trendPoints.push({
+        label: `${semester} (berjalan)`,
+        value: Math.round((activeNums.reduce((a, b) => a + b, 0) / activeNums.length) * 100) / 100
+      });
+    }
+    const allNums = [
+      ...ordered.flatMap(r => r.snapshot.grades.map(g => g.score).filter((v): v is number => v !== null)),
+      ...(!bySem.has(semester) ? activeNums : [])
+    ];
+    const totalSkk = ordered.reduce((s, r) => s + r.snapshot.grades.reduce((gs, g) => gs + (Number(g.subject.skk) || 0), 0), 0)
+      + (!bySem.has(semester) ? activeGrades.filter(x => x.grade?.score != null).reduce((s, x) => s + (Number(x.subject.skk) || 0), 0) : 0);
+    const cumulativeAvg = allNums.length ? Math.round((allNums.reduce((a, b) => a + b, 0) / allNums.length) * 100) / 100 : null;
+    return { publishedReports: ordered, trendPoints, activeGrades, totalSkk, cumulativeAvg };
+  }, [effectiveStudent, data.reports, data.grades, classSubjects, semester]);
+
+  return (
+    <div className="stack">
+      <section className="card">
+        <div className="card-heading">
+          <div>
+            <h2>Leger kelas &amp; perkembangan warga belajar</h2>
+            <p>Matriks nilai per kelas, grafik perkembangan lintas semester per siswa, serta cetak leger dan transkrip</p>
+          </div>
+          {data.user.role !== "tutor" && (
+            <div className="button-group">
+              <a className="button secondary" href={`/api/export?type=leger&classroom=${encodeURIComponent(effectiveClassId)}`}>
+                <FileSpreadsheet size={15} />Leger Excel
+              </a>
+              <a className="button secondary" target="_blank" href={`/cetak?type=leger&classroom=${encodeURIComponent(effectiveClassId)}`}>
+                <Printer size={15} />Cetak Leger
+              </a>
+              <a className="button secondary" target="_blank" href={`/cetak?type=receipt&classroom=${encodeURIComponent(effectiveClassId)}`}>
+                <ArrowDownToLine size={15} />Tanda Terima
+              </a>
+            </div>
+          )}
+        </div>
+
+        <div className="grade-selectors">
+          <label>
+            Rombongan belajar
+            <select value={effectiveClassId} onChange={e => { setClassroom(e.target.value); setSelectedStudentId(""); }}>
+              {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
+              {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
+            </select>
+          </label>
+          {tab === "student" && (
+            <label>
+              Warga belajar
+              <select value={effectiveStudent?.id || ""} onChange={e => setSelectedStudentId(e.target.value)}>
+                {classStudents.map(s => <option key={s.id} value={s.id}>{s.name} ({s.nisn || "NISN kosong"})</option>)}
+                {!classStudents.length && <option value="">Belum ada warga belajar</option>}
+              </select>
+            </label>
+          )}
+          {tab === "leger" && data.user.role !== "tutor" && (
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, flexDirection: "row", alignSelf: "flex-end", paddingBottom: 8 }}>
+              <input type="checkbox" checked={publishedOnly} onChange={e => setPublishedOnly(e.target.checked)} />
+              Hanya snapshot rapor terbit
+            </label>
+          )}
+        </div>
+
+        <div className="subtab-bar">
+          <button type="button" className={`subtab-btn ${tab === "leger" ? "active" : ""}`} onClick={() => setTab("leger")}>
+            1. Leger Nilai per Kelas ({classStudents.length})
+          </button>
+          <button type="button" className={`subtab-btn ${tab === "student" ? "active" : ""}`} onClick={() => setTab("student")}>
+            2. Perkembangan per Siswa
+          </button>
+        </div>
+
+        {tab === "leger" && (
+          classStudents.length ? (
+            <div className="table-scroll">
+              <table>
+                <thead>
+                  <tr>
+                    <th style={{ width: "44px" }}>No</th>
+                    <th style={{ minWidth: "180px" }}>Warga belajar</th>
+                    {classSubjects.map(s => (
+                      <th key={s.id} title={subjectTitle(s)} style={{ textAlign: "center", minWidth: "66px" }}>
+                        {s.code || subjectTitle(s).slice(0, 8)}
+                      </th>
+                    ))}
+                    <th style={{ textAlign: "center" }}>Jml</th>
+                    <th style={{ textAlign: "center" }}>Rata</th>
+                    {data.user.role !== "tutor" && <th style={{ textAlign: "center" }}>S/I/A</th>}
+                    <th>Detail</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {legerRows.map((row, idx) => (
+                    <tr key={row.student.id}>
+                      <td>{idx + 1}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="text-button"
+                          style={{ padding: 0, textAlign: "left", fontWeight: 600 }}
+                          onClick={() => { setSelectedStudentId(row.student.id); setTab("student"); }}
+                        >
+                          {row.student.name}
+                        </button>
+                        <small className="cell-sub">{row.student.nisn || "NISN kosong"}</small>
+                      </td>
+                      {row.scores.map((sc, sIdx) => (
+                        <td key={classSubjects[sIdx].id} style={{ textAlign: "center" }}>
+                          <span className={sc !== null && sc < 70 ? "score-low" : ""}>{scoreDisplay(sc)}</span>
+                        </td>
+                      ))}
+                      <td style={{ textAlign: "center", fontWeight: 600 }}>{row.sum !== null ? scoreDisplay(row.sum) : "—"}</td>
+                      <td style={{ textAlign: "center", fontWeight: 700 }}>{row.avg !== null ? scoreDisplay(row.avg) : "—"}</td>
+                      {data.user.role !== "tutor" && (
+                        <td style={{ textAlign: "center" }}>{row.hr ? `${row.hr.sick}/${row.hr.permitted}/${row.hr.absent}` : "—"}</td>
+                      )}
+                      <td>
+                        <button
+                          type="button"
+                          className="button tiny secondary"
+                          onClick={() => { setSelectedStudentId(row.student.id); setTab("student"); }}
+                        >
+                          Perkembangan
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {classSubjects.length > 0 && (
+                    <tr style={{ fontWeight: 700, background: "var(--surface-2)" }}>
+                      <td colSpan={2}>Rata-rata kelas</td>
+                      {classSubjects.map((s, sIdx) => {
+                        const nums = legerRows.map(r => r.scores[sIdx]).filter((v): v is number => v !== null);
+                        const avg = nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1) : "—";
+                        return <td key={s.id} style={{ textAlign: "center" }}>{avg}</td>;
+                      })}
+                      <td colSpan={data.user.role !== "tutor" ? 4 : 3} />
+                    </tr>
+                  )}
+                </tbody>
+              </table>
+            </div>
+          ) : (
+            <div className="empty">
+              <div className="empty-icon"><Users size={26} strokeWidth={1.5} /></div>
+              <h3>Belum ada data leger</h3>
+              <p>Pilih rombel yang memiliki warga belajar dan mata pelajaran pada semester aktif.</p>
+            </div>
+          )
+        )}
+
+        {tab === "student" && (
+          effectiveStudent ? (
+            <div className="form-panel stack" style={{ gap: 16 }}>
+              <div className="student-progress-header">
+                <div>
+                  <h3 style={{ margin: 0, fontSize: "17px" }}>{effectiveStudent.name}</h3>
+                  <p className="muted" style={{ margin: "3px 0 0", fontSize: "13px" }}>
+                    NISN {effectiveStudent.nisn || "—"} · NIS {effectiveStudent.nis || "—"} · {selectedClass?.name || "—"} (Paket {selectedClass?.program || "—"}) · Wali: {effectiveStudent.guardian || "—"}
+                  </p>
+                </div>
+                <div className="button-group">
+                  {data.user.role !== "tutor" && studentHistory.publishedReports.length > 0 && (
+                    <>
+                      <a className="button tiny secondary" target="_blank" href={`/cetak?id=${studentHistory.publishedReports[studentHistory.publishedReports.length - 1].id}`}>
+                        <FileText size={14} />Rapor Terbit
+                      </a>
+                      <a className="button tiny secondary" target="_blank" href={`/cetak?student=${effectiveStudent.id}&type=transcript`}>
+                        <GraduationCap size={14} />Transkrip
+                      </a>
+                    </>
+                  )}
+                  {data.user.role === "admin" && onOpenPortal && (
+                    <button type="button" className="button tiny primary" onClick={() => onOpenPortal(effectiveStudent)}>
+                      <KeyRound size={14} />{data.portalKeys?.[effectiveStudent.id] ? "Portal Aktif" : "Akses Portal Ortu/Siswa"}
+                    </button>
+                  )}
+                </div>
+              </div>
+
+              <div className="metrics" style={{ marginBottom: 0 }}>
+                <article className="metric card">
+                  <div className="metric-top"><span>Rata-rata kumulatif</span><span className="metric-icon blue"><TrendingUp size={18} /></span></div>
+                  <strong>{studentHistory.cumulativeAvg !== null ? scoreDisplay(studentHistory.cumulativeAvg) : "—"}</strong>
+                  <small>{studentHistory.trendPoints.length} titik semester</small>
+                </article>
+                <article className="metric card">
+                  <div className="metric-top"><span>Total SKK tercatat</span><span className="metric-icon purple"><GraduationCap size={18} /></span></div>
+                  <strong>{studentHistory.totalSkk}</strong>
+                  <small>{studentHistory.publishedReports.length} rapor terbit</small>
+                </article>
+                <article className="metric card">
+                  <div className="metric-top"><span>Nilai semester ini</span><span className="metric-icon green"><FileText size={18} /></span></div>
+                  <strong>{studentHistory.activeGrades.filter(x => x.grade?.score != null).length}/{studentHistory.activeGrades.length}</strong>
+                  <small>Semester {semester}</small>
+                </article>
+              </div>
+
+              {studentHistory.trendPoints.length > 0 && (
+                <div className="card" style={{ padding: "14px 16px" }}>
+                  <h4 style={{ margin: "0 0 8px", fontSize: "13.5px" }}>Grafik perkembangan rata-rata nilai lintas semester</h4>
+                  <TrendLineSvg points={studentHistory.trendPoints} />
+                </div>
+              )}
+
+              <div className="table-scroll">
+                <table className="responsive-table">
+                  <thead>
+                    <tr>
+                      <th>Mata pelajaran</th>
+                      <th>Kelompok / SKK</th>
+                      <th style={{ width: "95px" }}>Nilai</th>
+                      <th>Deskripsi capaian kompetensi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {studentHistory.activeGrades.map(({ subject, grade }) => (
+                      <tr key={subject.id}>
+                        <td data-label="Mapel"><strong>{subjectTitle(subject)}</strong><small className="cell-sub">{subject.code}</small></td>
+                        <td data-label="Kelompok">{subject.group} · {subject.skk} SKK</td>
+                        <td data-label="Nilai"><span className={`score-value ${grade?.score != null && grade.score < 70 ? "score-low" : ""}`}>{scoreDisplay(grade?.score ?? null)}</span></td>
+                        <td data-label="Deskripsi" className="description-cell">{grade?.description || <span className="muted">Belum ada deskripsi</span>}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          ) : (
+            <div className="empty">
+              <div className="empty-icon"><GraduationCap size={26} strokeWidth={1.5} /></div>
+              <h3>Pilih warga belajar</h3>
+              <p>Belum ada warga belajar pada rombel terpilih.</p>
+            </div>
+          )
+        )}
+      </section>
+    </div>
+  );
+}

@@ -1,0 +1,862 @@
+import { test, after } from "node:test";
+import assert from "node:assert/strict";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHash, randomUUID } from "node:crypto";
+import { backup, DatabaseSync } from "node:sqlite";
+import { createServer } from "node:http";
+import { spawnSync } from "node:child_process";
+import { all, db, get, put, setSetting, setting, defaultInstitution } from "../src/lib/db";
+import { mutate, boot } from "../src/lib/service";
+import { buildCleanUsername } from "../src/lib/access";
+import { composeCompetencyDescription, scoreDisplay, validateReport, verifyReport, weightedScore } from "../src/lib/domain";
+import { batchPortalKeys, portalKey, portalReports, portalStudent } from "../src/lib/portal";
+import { createPdfZipJob, listJobs, readJobZip, retryPdfZipJob } from "../src/lib/jobs";
+import { dapodikAction, derivePhase, deriveProgram, gtkEmail, gtkRole, parseSemester, rombelLevel, semesterFromId, sendReport, wsRoot } from "../src/lib/dapodik";
+import { legerHtml, paperCss, parsePrintOptions, reportHtml, transcriptHtml } from "../src/lib/printing";
+import { accessibleReports, studentTranscriptReports } from "../src/lib/report-access";
+import type { Account, Classroom, Grade, Homeroom, Report, Student, Subject } from "../src/lib/types";
+import { isSameOrigin, publicOrigin, sanitizeHost } from "../src/lib/request";
+import { analyzeLearningWithAi, defaultAiConfig, generateObjectivesWithAi, getAiConfig, saveAiConfig } from "../src/lib/ai";
+
+const folder = mkdtempSync(join(tmpdir(), "erapor-test-"));
+process.env.DATABASE_PATH = join(folder, "test.sqlite");
+const profile = { ...defaultInstitution, name: "PKBM Pengujian", npsn: "12345678", address: "Jalan Pengujian", city: "Bandung", head: "Kepala Uji" };
+const admin = put("users", { name: "Admin Uji", email: "admin@test.id", role: "admin" as const, active: true });
+const tutor = put("users", { name: "Tutor Uji", email: "tutor@test.id", role: "tutor" as const, active: true });
+const otherTutor = put("users", { name: "Tutor Lain", email: "other@test.id", role: "tutor" as const, active: true });
+setSetting("institution", profile);
+const classroom = mutate(admin, "save", { kind: "classrooms", record: { name: "Paket C 12", program: "C", phase: "F", level: "12", semester: profile.semester, tutorId: "", waliId: admin.id } }) as Classroom;
+const student = mutate(admin, "save", { kind: "students", record: { name: "Warga <script>uji</script>", nisn: "0123456789", nis: "01", gender: "P", birthPlace: "", birthDate: "", classroomId: classroom.id, guardian: "" } }) as Student;
+const subject = mutate(admin, "save", { kind: "subjects", record: { name: "Matematika", code: "MAT", program: "C", group: "Umum", skk: 4, teacherId: tutor.id, semester: profile.semester } }) as Subject;
+let grade: Grade;
+let report: Report;
+
+test("origin LAN valid diterima, origin silang dan origin kosong ditolak", () => {
+  assert.equal(isSameOrigin(new Request("http://0.0.0.0:5000/api/app", { headers: { origin: "http://localhost:5000", host: "localhost:5000" } })), true);
+  assert.equal(isSameOrigin(new Request("http://0.0.0.0:5000/api/app", { headers: { origin: "https://evil.example", host: "localhost:5000" } })), false);
+  assert.equal(isSameOrigin(new Request("http://0.0.0.0:5000/api/app", { headers: { host: "localhost:5000" } })), false);
+});
+
+test("agregasi sumatif mengecualikan formatif dan mempertahankan nol", () => {
+  assert.equal(weightedScore([{ type: "Formatif", weight: 100, score: 100 }, { type: "Sumatif", weight: 1, score: 0 }, { type: "Sumatif", weight: 2, score: 100 }]), 66.67);
+  assert.throws(() => weightedScore([{ type: "Sumatif", weight: 1, score: null }]), /belum lengkap/);
+  assert.throws(() => weightedScore([{ type: "Sumatif", weight: 0, score: 80 }]), /tidak valid/);
+});
+
+test("nilai kosong berbeda dengan nol dan kelengkapan diperiksa", () => {
+  assert.equal(scoreDisplay(null), "—");
+  assert.equal(scoreDisplay(0), "0");
+  const incomplete = validateReport(profile, student, classroom, [subject], [], undefined);
+  assert.ok(incomplete.some(i => i.includes("Matematika")));
+  grade = mutate(tutor, "save", { kind: "grades", record: { studentId: student.id, subjectId: subject.id, semester: profile.semester, score: 0, description: "Memerlukan pendampingan." } }) as Grade;
+  mutate(admin, "save", { kind: "homeroom", record: { studentId: student.id, semester: profile.semester, sick: 0, permitted: 0, absent: 0, note: "Terus berlatih.", extracurricular: "", cocurricular: "", achievement: "", decision: "" } });
+  assert.equal(validateReport(profile, student, classroom, [subject], [grade], all<Homeroom>("homeroom")[0]).length, 0);
+});
+test("otorisasi tutor dan penyaringan data tidak dapat dilewati", () => {
+  assert.throws(() => mutate(otherTutor, "save", { kind: "grades", record: { ...grade, score: 90 } }), /penugasan/);
+  assert.equal(boot(otherTutor).grades.length, 0);
+  assert.equal(boot(tutor).homeroom.length, 0);
+  assert.throws(() => mutate(tutor, "institution", { record: profile }), /izin/);
+});
+test("optimistic concurrency menolak perubahan usang", () => {
+  const updated = mutate(tutor, "save", { kind: "grades", record: { ...grade, score: 80 } }) as Grade;
+  assert.throws(() => mutate(tutor, "save", { kind: "grades", record: { ...grade, score: 70 } }), /berubah/);
+  grade = updated;
+});
+test("impor satu transaksi membatalkan seluruh batch ketika baris terakhir gagal", () => {
+  const original = get<Grade>("grades", grade.id)!;
+  assert.throws(() => mutate(tutor, "batch-grades", { records: [{ ...original, score: 95 }, { ...original, score: 120 }] }));
+  assert.equal(get<Grade>("grades", grade.id)!.score, 80);
+  assert.equal(get<Grade>("grades", grade.id)!.version, original.version);
+});
+test("impor GTK membuat akun dan penugasan dalam satu transaksi", () => {
+  const records = [{ name: "Tutor Impor", email: "impor@test.id", role: "tutor", nip: "1987010123450001", version: 0, assignments: [{ subjectId: subject.id, classroomId: classroom.id }] }];
+  const result = mutate(admin, "batch-gtk", { records }) as { created: number; assignments: number };
+  assert.equal(result.created, 1);
+  assert.equal(result.assignments, 1);
+  const imported = boot(admin).users.find(u => u.email === "impor@test.id");
+  assert.ok(imported);
+  assert.equal(imported.hasPassword, false);
+  assert.equal((db().prepare("SELECT count(*) AS n FROM credentials WHERE email=?").get("impor@test.id") as { n: number }).n, 0);
+  assert.equal(boot(admin).assignments.length, 1);
+  // Impor ulang dengan versi lama ditolak.
+  assert.throws(() => mutate(admin, "batch-gtk", { records }), /berubah/);
+  // Impor ulang dengan versi benar bersifat idempoten.
+  const again = mutate(admin, "batch-gtk", { records: [{ ...records[0], version: 1 }] }) as { created: number; assignments: number };
+  assert.equal(again.created, 0);
+  assert.equal(again.assignments, 0);
+  assert.equal(boot(admin).users.filter(u => u.email === "impor@test.id").length, 1);
+  assert.equal(boot(admin).assignments.length, 1);
+  // Pasangan rombel-mapel tidak boleh dimiliki dua akun.
+  assert.throws(() => mutate(admin, "batch-gtk", { records: [{ name: "Tutor Dua", email: "dua@test.id", role: "tutor", nip: "", version: 0, assignments: [{ subjectId: subject.id, classroomId: classroom.id }] }] }), /dimiliki/);
+  // Kegagalan pada baris kedua membatalkan seluruh impor.
+  assert.throws(() => mutate(admin, "batch-gtk", { records: [
+    { name: "Tutor Baru", email: "baru@test.id", role: "tutor", nip: "", version: 0, assignments: [] },
+    { name: "Tutor Gagal", email: "tutor@test.id", role: "tutor", nip: "", version: 999, assignments: [] }
+  ] }), /berubah/);
+  assert.equal(boot(admin).users.some(u => u.email === "baru@test.id"), false);
+  // Hanya admin yang boleh mengimpor GTK.
+  assert.throws(() => mutate(tutor, "batch-gtk", { records }), /izin/);
+});
+test("multi-penugasan tutor per rombel-mapel memberi akses terbatas", () => {
+  const classroom2 = mutate(admin, "save", { kind: "classrooms", record: { name: "Paket C 2", program: "C", phase: "F", level: "12", semester: profile.semester, tutorId: "", waliId: "" } }) as Classroom;
+  const student2 = mutate(admin, "save", { kind: "students", record: { name: "Warga Dua", nisn: "0123456781", nis: "02", gender: "L", birthPlace: "", birthDate: "", classroomId: classroom2.id, guardian: "" } }) as Student;
+  const operator = put("users", { name: "Operator Uji", email: "op@test.id", role: "operator" as const, active: true });
+  // Operator tidak boleh mengelola penugasan.
+  assert.throws(() => mutate(operator, "save", { kind: "assignments", record: { userId: otherTutor.id, subjectId: subject.id, classroomId: classroom2.id } }), /izin/);
+  // Akun non-tutor tidak dapat ditugaskan mengajar.
+  assert.throws(() => mutate(admin, "save", { kind: "assignments", record: { userId: operator.id, subjectId: subject.id, classroomId: classroom2.id } }), /akun tutor/);
+  // Paket dan semester rombel harus sesuai mapel.
+  const classroomA = mutate(admin, "save", { kind: "classrooms", record: { name: "Paket A 6", program: "A", phase: "C", level: "6", semester: profile.semester, tutorId: "", waliId: "" } }) as Classroom;
+  assert.throws(() => mutate(admin, "save", { kind: "assignments", record: { userId: otherTutor.id, subjectId: subject.id, classroomId: classroomA.id } }), /Paket dan semester/);
+  // Satu tutor untuk satu pasangan rombel-mapel.
+  mutate(admin, "save", { kind: "assignments", record: { userId: otherTutor.id, subjectId: subject.id, classroomId: classroom2.id } });
+  assert.throws(() => mutate(admin, "save", { kind: "assignments", record: { userId: tutor.id, subjectId: subject.id, classroomId: classroom2.id } }), /sudah ada/);
+  // otherTutor dapat menilai di rombel 2, tetapi tetap tidak di rombel 1.
+  assert.throws(() => mutate(otherTutor, "save", { kind: "grades", record: { studentId: student.id, subjectId: subject.id, semester: profile.semester, score: 90, description: "Tidak berhak." } }), /penugasan/);
+  const grade2 = mutate(otherTutor, "save", { kind: "grades", record: { studentId: student2.id, subjectId: subject.id, semester: profile.semester, score: 75, description: "Cukup." } }) as Grade;
+  assert.equal(grade2.score, 75);
+  const view = boot(otherTutor);
+  assert.ok(view.classrooms.some(c => c.id === classroom2.id));
+  assert.ok(view.subjects.some(s => s.id === subject.id));
+  assert.equal(view.assignments.length, 1);
+  assert.equal(view.grades.length, 1);
+  // Hapus penugasan mengembalikan batas akses.
+  mutate(admin, "delete", { kind: "assignments", id: view.assignments[0].id });
+  assert.throws(() => mutate(otherTutor, "save", { kind: "grades", record: { ...grade2, score: 80 } }), /penugasan/);
+  assert.equal(boot(otherTutor).classrooms.some(c => c.id === classroom2.id), false);
+});
+test("status rapor berurutan, nilai terkunci, snapshot stabil dan HTML aman", () => {
+  report = mutate(admin, "submit", { studentId: student.id }) as Report;
+  assert.throws(() => mutate(admin, "report", { id: report.id, transition: "publish" }), /Transisi/);
+  assert.throws(() => mutate(tutor, "save", { kind: "grades", record: { ...grade, score: 85 } }), /dikunci/);
+  mutate(admin, "report", { id: report.id, transition: "review" });
+  mutate(admin, "report", { id: report.id, transition: "publish" });
+  report = get<Report>("reports", report.id)!;
+  assert.equal(report.status, "PUBLISHED");
+  assert.equal(report.checksum, createHash("sha256").update(JSON.stringify(report.snapshot)).digest("hex"));
+  const html = reportHtml(report);
+  assert.ok(!html.includes("<script>"));
+  assert.ok(html.includes("&lt;script&gt;"));
+  mutate(admin, "institution", { record: { ...profile, head: "Kepala Baru" } });
+  assert.equal(get<Report>("reports", report.id)!.snapshot.institution.head, "Kepala Uji");
+});
+test("revisi baru mempertahankan arsip dan nilai lama", () => {
+  assert.throws(() => mutate(admin, "report", { id: report.id, transition: "revise", reason: "" }), /Alasan/);
+  mutate(admin, "report", { id: report.id, transition: "revise", reason: "Perbaikan hasil asesmen" });
+  grade = mutate(tutor, "save", { kind: "grades", record: { ...grade, score: 87 } }) as Grade;
+  const revised = mutate(admin, "submit", { studentId: student.id }) as Report;
+  assert.equal(revised.revision, 2);
+  assert.equal(revised.snapshot.grades[0].score, 87);
+  assert.equal(get<Report>("reports", report.id)!.snapshot.grades[0].score, 80);
+  assert.throws(() => mutate(admin, "institution", { record: { ...profile, npsn: "87654321" } }), /NPSN/);
+});
+test("backup dapat dipulihkan dengan arsip utuh dan seluruh sesi diakhiri", async () => {
+  db().prepare("INSERT INTO sessions(token, user_id, expires) VALUES(?,?,?)").run("test-token", admin.id, Date.now() + 100000);
+  const path = join(folder, "backup.sqlite");
+  const destination = join(folder, "restored.sqlite");
+  await backup(db(), path);
+  const result = spawnSync(process.execPath, ["--import", "tsx", "scripts/restore.ts", path, "--confirm"], { env: { ...process.env, DATABASE_PATH: destination }, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  const restored = new DatabaseSync(destination);
+  assert.equal((restored.prepare("SELECT count(*) AS total FROM sessions").get() as { total: number }).total, 0);
+  const stored = restored.prepare("SELECT data FROM records WHERE kind='reports' AND id=?").get(report.id) as { data: string };
+  assert.equal(JSON.parse(stored.data).checksum, report.checksum);
+  restored.close();
+});
+test("sinkronisasi Web Service Dapodik memakai token Bearer, menyaring semester aktif dan menimpa data", async () => {
+  // Pemetaan murni: akar URL, semester_id (dua tafsir tahun), paket/fase dan peran PTK.
+  assert.equal(wsRoot("http://localhost:5774"), "http://localhost:5774/WebService");
+  assert.equal(wsRoot("http://localhost:5774/WebService/"), "http://localhost:5774/WebService");
+  assert.equal(wsRoot("http://localhost:5774/custom"), "http://localhost:5774/custom");
+  assert.throws(() => wsRoot("ftp://localhost"), /HTTP/);
+  assert.throws(() => wsRoot("http://user:pass@localhost"), /kredensial/);
+  const active = parseSemester(profile.semester).label;
+  const startYear = Number(active.slice(0, 4));
+  const ganjil = active.endsWith("Ganjil");
+  const semesterId = `${startYear}${ganjil ? 1 : 2}`;
+  const oldSemesterId = `${startYear - 1}${ganjil ? 1 : 2}`;
+  assert.equal(semesterFromId(semesterId), active);
+  const genap = `${startYear}/${startYear + 1} Genap`;
+  assert.equal(semesterFromId(`${startYear}2`), genap);
+  assert.notEqual(semesterFromId(`${startYear + 1}2`), genap);
+  assert.throws(() => semesterFromId("2026"), /tidak dikenal/);
+  assert.throws(() => parseSemester("Ganjil"), /Format semester/);
+  assert.equal(rombelLevel({ nama: "KELAS 12", tingkat_pendidikan_id_str: "Tingkatan 6, Kls 12" }), "12");
+  assert.equal(rombelLevel({ nama: "KELAS 7", tingkat_pendidikan_id_str: "" }), "7");
+  assert.equal(deriveProgram("Paket C Umum", "12"), "C");
+  assert.equal(deriveProgram("Kurikulum Paket B Merdeka", "7"), "B");
+  assert.equal(deriveProgram("KELAS 11", "11"), "C");
+  assert.equal(derivePhase("A", "5"), "C");
+  assert.equal(derivePhase("B", "7"), "D");
+  assert.equal(derivePhase("C", "12"), "F");
+  assert.equal(gtkRole("Guru"), "tutor");
+  assert.equal(gtkRole("Kepala Sekolah"), "kepala");
+  assert.equal(gtkRole("Tenaga Kependidikan"), "operator");
+  assert.ok(gtkEmail({ nik: "187100000001" }, "ptk-1").endsWith("@dapodik.invalid"));
+
+  // Fixture meniru bentuk Web Service Dapodik yang diverifikasi langsung terhadap
+  // layanan berjalan: envelope {results,id,start,limit,rows}, rows objek tunggal untuk
+  // getSekolah, parameter semester_id diabaikan server, galat sebagai HTTP 200 berisi
+  // blok status internal.
+  const sekolah = { sekolah_id: "sekolah-1", nama: "PKBM Dapodik", npsn: "12345678", alamat_jalan: "Jalan Pengujian", kecamatan: "Kec. Coblong", kabupaten_kota: "Kab. Bandung", provinsi: "Prov. Jawa Barat" };
+  const rombel = [
+    { rombongan_belajar_id: "rb-b", nama: "KELAS 7", tingkat_pendidikan_id: "37", tingkat_pendidikan_id_str: "Tingkatan 3, Kls 7", semester_id: semesterId, jenis_rombel_str: "Kelas", kurikulum_id_str: "Kurikulum Paket B Merdeka", jurusan_id: "PKBM005", jurusan_id_str: "Paket B", ptk_id: "ptk-1", ptk_id_str: "Rest Guru", anggota_rombel: [{ anggota_rombel_id: "ab-1", peserta_didik_id: "pd-1" }], pembelajaran: [
+      { pembelajaran_id: "pl-1", mata_pelajaran_id: "101", nama_mata_pelajaran: "Bahasa Indonesia", ptk_id: "ptk-1", jam_mengajar_per_minggu: 4, status_di_kurikulum: "Aktif", induk_pembelajaran_id: "" },
+      { pembelajaran_id: "pl-2", mata_pelajaran_id: "102", nama_mata_pelajaran: "Matematika", ptk_id: "ptk-1", jam_mengajar_per_minggu: 4, status_di_kurikulum: "Aktif", induk_pembelajaran_id: "" }
+    ] },
+    { rombongan_belajar_id: "rb-c", nama: "KELAS 12", tingkat_pendidikan_id: "46", tingkat_pendidikan_id_str: "Tingkatan 6, Kls 12", semester_id: semesterId, jenis_rombel_str: "Kelas", kurikulum_id_str: "Kurikulum Paket C Merdeka", jurusan_id: "PKBM006", jurusan_id_str: "Paket C Umum", ptk_id: "ptk-2", ptk_id_str: "Rest Kepala", pembelajaran: [
+      { pembelajaran_id: "pl-3", mata_pelajaran_id: "103", nama_mata_pelajaran: "Pemberdayaan", ptk_id: "ptk-2", jam_mengajar_per_minggu: 6, status_di_kurikulum: "Aktif", induk_pembelajaran_id: "" }
+    ] },
+    { rombongan_belajar_id: "rb-old", nama: "KELAS 9", tingkat_pendidikan_id: "38", tingkat_pendidikan_id_str: "Tingkatan 4, Kls 9", semester_id: oldSemesterId, jenis_rombel_str: "Kelas", kurikulum_id_str: "Kurikulum Paket B Merdeka", jurusan_id: "PKBM005", jurusan_id_str: "Paket B", ptk_id: "ptk-1", ptk_id_str: "Rest Guru", pembelajaran: [
+      { pembelajaran_id: "pl-4", mata_pelajaran_id: "101", nama_mata_pelajaran: "Bahasa Indonesia", ptk_id: "ptk-1", jam_mengajar_per_minggu: 4, status_di_kurikulum: "Aktif", induk_pembelajaran_id: "" }
+    ] }
+  ];
+  // getNilai?table=ekskul: baris semester lain dan anggota di luar rombel tersaring
+  // pada mode semester; baris tanpa ID memakai sidik jari isi agar tetap tersimpan.
+  const ekskul = [
+    { nilai_ekstrakurikuler_id: "eks-1", ekstrakurikuler_id: "ek-1", anggota_rombel_id: "ab-1", rombongan_belajar_id: "rb-b", semester_id: semesterId, nama_ekskul: "Pramuka", nilai: 90, deskripsi_ekskul: "Aktif" },
+    { nilai_ekstrakurikuler_id: "eks-2", anggota_rombel_id: "ab-lain", rombongan_belajar_id: "rb-x", semester_id: semesterId, nama_ekskul: "Di Luar Rombel" },
+    { nilai_ekstrakurikuler_id: "eks-3", anggota_rombel_id: "ab-1", semester_id: oldSemesterId, nama_ekskul: "Semester Lama" },
+    { nama_ekskul: "Tanpa Relasi" }
+  ];
+  const siswa = [
+    { peserta_didik_id: "pd-1", nama: "Siswa Satu", nisn: "0012345678", nipd: "001", jenis_kelamin: "L", tempat_lahir: "Bandung", tanggal_lahir: "2008-02-02", nama_ayah: "Ayah Satu", nama_wali: "", rombongan_belajar_id: "rb-b", nama_rombel: "KELAS 7", semester_id: semesterId, nik: "187100000001" },
+    { peserta_didik_id: "pd-2", nama: "Siswa Dua", nisn: "0012345679", nipd: "002", jenis_kelamin: "P", tempat_lahir: "Bandung", tanggal_lahir: "2008-03-03", nama_ayah: "", nama_wali: "Wali Dua", rombongan_belajar_id: "rb-b", nama_rombel: "KELAS 7", semester_id: semesterId, nik: "187100000002" },
+    { peserta_didik_id: "pd-3", nama: "Siswa Tiga", nisn: "0012345680", nipd: "", jenis_kelamin: "L", tempat_lahir: "Belitung", tanggal_lahir: "2012-05-05", nama_ayah: "Ayah Tiga", nama_wali: "", rombongan_belajar_id: "rb-c", nama_rombel: "KELAS 12", semester_id: semesterId, nik: "187100000003" },
+    { peserta_didik_id: "pd-4", nama: "Siswa Semester Lama", nisn: "0012345681", nipd: "", jenis_kelamin: "L", tempat_lahir: "Bandung", tanggal_lahir: "2007-04-04", nama_ayah: "Ayah Empat", nama_wali: "", rombongan_belajar_id: "rb-old", nama_rombel: "KELAS 9", semester_id: oldSemesterId, nik: "187100000004" },
+    { peserta_didik_id: "pd-5", nama: "Siswa Tanpa Rombel", nisn: "0012345682", nipd: "", jenis_kelamin: "P", tempat_lahir: "Bandung", tanggal_lahir: "2010-06-06", nama_ayah: "", nama_wali: "", rombongan_belajar_id: "", nama_rombel: "", semester_id: semesterId, nik: "187100000005" }
+  ];
+  const ptk = [
+    { ptk_id: "ptk-1", nama: "Rest Guru", nik: "187200000001", nuptk: "30000000001", nip: "", jenis_ptk_id_str: "Guru", jabatan_ptk_id_str: "Tutor", tahun_ajaran_id: "2026" },
+    { ptk_id: "ptk-2", nama: "Rest Kepala", nik: "187200000002", nuptk: "", nip: "198001012005011001", jenis_ptk_id_str: "Kepala Sekolah", jabatan_ptk_id_str: "Kepala Sekolah", tahun_ajaran_id: "2026" },
+    { ptk_id: "ptk-3", nama: "Rest Tendik", nik: "187200000003", nuptk: "30000000003", nip: "", jenis_ptk_id_str: "Tenaga Kependidikan", jabatan_ptk_id_str: "Tenaga Administrasi Sekolah", tahun_ajaran_id: "2026" }
+  ];
+  const failure = (message: string) => `HTTP/1.0 403 Forbidden\r\nCache-Control: no-cache\r\nDate: Wed, 09 Dec 2026 00:00:00 GMT\r\n\r\n${JSON.stringify({ success: false, http_code: 403, status_code: "Forbidden", message })}`;
+  let failEkskul = false;
+  const server = createServer((req, res) => {
+    res.setHeader("Content-Type", "text/html");
+    const url = new URL(req.url || "/", "http://localhost");
+    if (req.headers.authorization !== "Bearer token-uji") { res.end(failure("Aplikasi tidak terdaftar pada Web Service Dapodik")); return; }
+    if (!url.searchParams.get("npsn")) { res.end(failure("Parameter NPSN harap diisi")); return; }
+    // Parameter semester_id, start dan limit diterima tetapi diabaikan: seluruh baris
+    // selalu dikembalikan, sehingga penyaringan semester dilakukan di sisi klien.
+    let rows: unknown = [];
+    if (url.pathname === "/WebService/getSekolah") rows = sekolah;
+    else if (url.pathname === "/WebService/getRombonganBelajar") rows = rombel;
+    else if (url.pathname === "/WebService/getPesertaDidik") rows = siswa;
+    else if (url.pathname === "/WebService/getGtk") rows = ptk;
+    else if (url.pathname === "/WebService/getNilai" && url.searchParams.get("table") === "ekskul") {
+      if (failEkskul) { res.end(failure("Endpoint tidak ditemukan")); return; }
+      rows = ekskul;
+    }
+    else { res.end(failure("Endpoint tidak ditemukan")); return; }
+    res.end(JSON.stringify({ results: Array.isArray(rows) ? rows.length : 1, id: "id", start: 0, limit: 20, rows }));
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const origin = `http://127.0.0.1:${(server.address() as { port: number }).port}`;
+  const config = { url: origin, npsn: "12345678" };
+  try {
+    // Token salah ditolak dengan pesan galat Web Service (bukan kode status).
+    await assert.rejects(dapodikAction(admin, "stage", { ...config, token: "token-salah", mode: "semester" }), /tidak terdaftar/);
+    // NPSN berbeda dari NPSN PKBM ditolak sebelum permintaan jaringan.
+    await assert.rejects(dapodikAction(admin, "stage", { ...config, npsn: "99999999", token: "token-uji", mode: "semester" }), /berbeda/);
+    // Token disimpan lebih dulu sehingga tes koneksi memakai isian terbaru.
+    await dapodikAction(admin, "test", { ...config, token: "token-uji", mode: "test" });
+    assert.equal(setting<string>("dapodikToken", ""), "token-uji");
+    const stored = setting<Record<string, unknown>>("connection", {});
+    assert.equal(JSON.stringify(stored).includes("token-uji"), false);
+    assert.equal(JSON.stringify(boot(admin)).includes("token-uji"), false);
+    assert.equal(stored.hasToken, true);
+    assert.equal(stored.mode, "test");
+
+    // Mode semester: hanya rombel dan warga belajar semester aktif yang ikut;
+    // parameter semester_id diabaikan server sehingga penyaringan terjadi di klien.
+    await dapodikAction(admin, "stage", { ...config, token: "token-uji", mode: "semester" });
+    const stage = setting<{ id: string; counts: Record<string, number>; warnings?: string[]; payload: { classrooms: { name: string; program: string; phase: string; level: string; semester: string }[]; lessons: { id: string; classroomId: string; subjectCode: string; subjectName: string }[]; eks: { id: string; name: string; score: string }[] } } | null>("stage", null);
+    assert.ok(stage);
+    assert.deepEqual(stage!.counts, { classrooms: 2, students: 3, gtk: 3, lessons: 3, eks: 2 });
+    assert.match(stage!.warnings!.join(" "), /Identitas pelengkap belum lengkap/);
+    // Pembelajaran ikut ditarik dari relasi rombel; ekskul tersaring per semester dan
+    // keanggotaan rombel, baris tanpa relasi tetap ikut dengan sidik jari isi.
+    assert.deepEqual(stage!.payload.lessons.map(l => l.subjectCode), ["101", "102", "103"]);
+    assert.equal(stage!.payload.lessons[0].classroomId, "rb-b");
+    assert.equal(stage!.payload.lessons[0].subjectName, "Bahasa Indonesia");
+    assert.deepEqual(stage!.payload.eks.map(e => e.name).sort(), ["Pramuka", "Tanpa Relasi"]);
+    assert.equal(stage!.payload.eks.find(e => e.name === "Pramuka")!.score, "90");
+    assert.equal(stage!.payload.eks.find(e => e.name === "Tanpa Relasi")!.id.length, 40);
+    const rombelB = stage!.payload.classrooms.find(c => c.name === "KELAS 7")!;
+    assert.equal(rombelB.program, "B");
+    assert.equal(rombelB.phase, "D");
+    assert.equal(rombelB.level, "7");
+    assert.equal(rombelB.semester, active);
+    const rombelC = stage!.payload.classrooms.find(c => c.name === "KELAS 12")!;
+    assert.equal(rombelC.program, "C");
+    assert.equal(rombelC.phase, "F");
+
+    const committed = await dapodikAction(admin, "commit", { stageId: stage!.id }) as { gtk: { created: number; updated: number } };
+    assert.equal(committed.gtk.created, 3);
+    // Pembelajaran dan ekskul hasil penarikan tersimpan; cakupan terakhir tercatat.
+    assert.equal(setting<unknown[]>("dapodikLessons", []).length, 3);
+    assert.equal(setting<unknown[]>("dapodikEkskul", []).length, 2);
+    assert.deepEqual(boot(admin).connection.lastCounts, { classrooms: 2, students: 3, gtk: 3, lessons: 3, eks: 2 });
+    const synced = boot(admin);
+    assert.equal(synced.students.filter(s => s.source === "dapodik").length, 3);
+    assert.equal(synced.classrooms.filter(c => c.source === "dapodik").length, 2);
+    // Profil PKBM menurut data sekolah & GTK Dapodik (termasuk kepala sekolah, NIP, dan kota/kabupaten).
+    assert.equal(synced.institution.name, "PKBM Dapodik");
+    assert.equal(synced.institution.address, "Jalan Pengujian");
+    assert.equal(synced.institution.province, "Prov. Jawa Barat");
+    assert.equal(synced.institution.city, "Kab. Bandung");
+    assert.equal(synced.institution.head, "Rest Kepala");
+    assert.equal(synced.institution.headNip, "198001012005011001");
+    // Mata pelajaran & penugasan ikut diselaraskan dari pembelajaran rombel Dapodik.
+    const syncedSubjs = synced.subjects.filter(s => s.source === "dapodik");
+    assert.equal(syncedSubjs.length, 3);
+    assert.equal(syncedSubjs.find(s => s.dapodikId === "103")?.group, "Pemberdayaan");
+    assert.equal(syncedSubjs.find(s => s.dapodikId === "101")?.name, "Bahasa Indonesia");
+    // Aksi sinkronkan profil & mapel langsung dari Dapodik berjalan idempoten.
+    await dapodikAction(admin, "sync-profile", {});
+    await dapodikAction(admin, "sync-subjects", {});
+    assert.equal(boot(admin).subjects.filter(s => s.source === "dapodik").length, 3);
+    // Wali rombel ditautkan ke akun GTK yang berasal dari ptk_id rombel.
+    const waliId = synced.classrooms.find(c => c.name === "KELAS 7")!.waliId;
+    assert.equal(synced.users.find(u => u.id === waliId)?.name, "Rest Guru");
+    const gtkUsers = synced.users.filter(u => u.email.endsWith("@dapodik.invalid"));
+    assert.equal(gtkUsers.length, 3);
+    assert.equal(gtkUsers.every(u => !u.hasPassword), true);
+    assert.equal(gtkUsers.find(u => u.name === "Rest Guru")!.role, "tutor");
+    assert.equal(gtkUsers.find(u => u.name === "Rest Kepala")!.role, "kepala");
+    assert.equal(gtkUsers.find(u => u.name === "Rest Tendik")!.role, "operator");
+    for (const user of gtkUsers) assert.equal((db().prepare("SELECT count(*) AS n FROM credentials WHERE email=?").get(user.email) as { n: number }).n, 0);
+
+    // Perubahan pada data tersinkron DITIMPA oleh sinkronisasi berikutnya.
+    // (Identitas sumber Dapodik memang tidak boleh disunting lewat form — lihat
+    // saveRecord — sehingga perubahan disiapkan langsung lewat penyimpanan.)
+    const target = synced.students.find(s => s.nisn === "0012345678")!;
+    put("students", { ...target, name: "Diubah Lokal" });
+    assert.equal(boot(admin).students.find(s => s.id === target.id)!.name, "Diubah Lokal");
+    await dapodikAction(admin, "stage", {});
+    const stage2 = setting<{ id: string } | null>("stage", null);
+    const diff = boot(admin).staged?.diff;
+    assert.ok(diff);
+    assert.equal(diff!.updatedCount >= 1, true);
+    assert.ok(diff!.items.some(i => i.entity === "students" && i.status === "updated" && i.changes?.some(c => c.before === "Diubah Lokal" && c.after === "Siswa Satu")));
+    await dapodikAction(admin, "commit", { stageId: stage2!.id });
+    const overwritten = boot(admin);
+    assert.equal(overwritten.students.find(s => s.id === target.id)!.name, "Siswa Satu");
+    assert.equal(overwritten.students.filter(s => s.source === "dapodik").length, 3);
+    assert.equal(overwritten.classrooms.filter(c => c.source === "dapodik").length, 2);
+    assert.equal(overwritten.users.filter(u => u.email.endsWith("@dapodik.invalid")).length, 3);
+
+    // Mode semua data: semester lain ikut serta, warga belajar tanpa rombel dihitung.
+    await dapodikAction(admin, "stage", { mode: "all" });
+    const stageAll = setting<{ counts: Record<string, number> } | null>("stage", null);
+    assert.deepEqual(stageAll!.counts, { classrooms: 3, students: 4, gtk: 3, lessons: 4, eks: 4, skipped: 1 });
+
+    // Kegagalan menarik ekskul tidak menggagalkan penarikan inti: kegagalannya
+    // dicatat sebagai peringatan jujur, bukan data karangan.
+    failEkskul = true;
+    await dapodikAction(admin, "stage", { mode: "semester" });
+    const stageWarn = setting<{ counts: Record<string, number>; warnings?: string[] } | null>("stage", null);
+    assert.equal(stageWarn!.counts.eks, 0);
+    assert.equal(stageWarn!.warnings?.length, 2);
+    assert.match(stageWarn!.warnings![0], /Ekstrakurikuler tidak dapat ditarik/);
+    failEkskul = false;
+
+    // Operator dapat menarik data tetapi tidak dapat menyinkronkan GTK.
+    const operator = put("users", { name: "Operator Sinkron", email: "op-sync@test.id", role: "operator" as const, active: true });
+    await dapodikAction(operator, "stage", { mode: "semester" });
+    const operatorStage = setting<{ id: string } | null>("stage", null);
+    await assert.rejects(dapodikAction(operator, "commit", { stageId: operatorStage!.id }), /izin/);
+  } finally {
+    await new Promise<void>((resolve, reject) => server.close(e => e ? reject(e) : resolve()));
+  }
+});
+test("pengiriman pratinjau, kegagalan parsial dan konfirmasi ulang memakai identitas stabil", async () => {
+  const groupId = randomUUID(), pupilId = randomUUID(), memberId = randomUUID(), updater = randomUUID();
+  const lessons = ["101","102"].map(code => ({ pembelajaran_id: randomUUID(), mata_pelajaran_id: code }));
+  const snapshot = { ...report.snapshot, institution: profile, student: { ...student,id:`dapodik:${pupilId}`,source:"dapodik" }, classroom: { ...classroom,id:`dapodik:${groupId}`,source:"dapodik" }, grades: lessons.map((lesson,i) => ({ ...grade, subject:{ ...subject,dapodikId:lesson.mata_pelajaran_id },score:i*88 })) };
+  const record = put("reports",{ ...report,id:randomUUID(),studentId:snapshot.student.id,snapshot,publishedAt:new Date().toISOString(),status:"PUBLISHED",checksum:createHash("sha256").update(JSON.stringify(snapshot)).digest("hex") });
+  const matev: Record<string,unknown>[] = [], values: Record<string,unknown>[] = [];
+  const ws = createServer(async (req,res) => {
+    const url = new URL(req.url!, "http://localhost");
+    assert.equal(req.headers.authorization,"Bearer token-fixture");
+    const endpoints: Record<string,unknown> = {
+      getSekolah:{ npsn:profile.npsn }, getPengguna:[{ username:admin.email,pengguna_id:updater }],
+      getRombonganBelajar:[{ rombongan_belajar_id:groupId,semester_id:"20261",anggota_rombel:[{ peserta_didik_id:pupilId,anggota_rombel_id:memberId }],pembelajaran:lessons }],
+      getMatevNilai:matev, getMataPelajaran:[{ mata_pelajaran_id:101,nama:"Mapel uji",jurusan_id:"PKBM" }]
+    };
+    const endpoint = url.pathname.split("/").pop()!;
+    if (req.method === "GET") { res.end(JSON.stringify({rows:endpoints[endpoint]})); return; }
+    let text = ""; for await (const chunk of req) text += chunk;
+    const body = JSON.parse(text);
+    if (endpoint === "postMatevRapor") matev.push(body);
+    else {
+      assert.equal(endpoint,"postNilai"); assert.equal(url.searchParams.get("table"),"rapor");
+      assert.equal(body.updater_id,updater); assert.equal(body.anggota_rombel_id,memberId);
+      values.push(body);
+    }
+    res.end(JSON.stringify({success:!(endpoint === "postNilai" && values.length === 2)}));
+  });
+  await new Promise<void>(resolve => ws.listen(0,"127.0.0.1",resolve));
+  try {
+    setSetting("dapodikToken","token-fixture");
+    setSetting("connection",{ url:`http://127.0.0.1:${(ws.address() as {port:number}).port}/WebService`,npsn:profile.npsn });
+    await dapodikAction(admin,"dictionary",{});
+    assert.deepEqual(setting("dictionary",[]),[{ code:"101",name:"Mapel uji",program:"PKBM" }]);
+    await assert.rejects(sendReport(tutor,record.id),/izin/);
+    const preview = await sendReport(admin,record.id);
+    assert.equal(values.length,0);
+    await assert.rejects(sendReport(admin,record.id,"usang"),/berubah/);
+    await assert.rejects(sendReport(admin,record.id,preview.confirmation),/1\/2/);
+    assert.equal(values[0].nilai_kognitif_angka,0);
+    assert.equal((await sendReport(admin,record.id,preview.confirmation)).acknowledged,2);
+    assert.equal(values[1].nilai_id,values[2].nilai_id);
+    await sendReport(admin,record.id,preview.confirmation);
+    assert.equal(values.length,3); assert.equal(matev.length,2);
+  } finally { await new Promise<void>(resolve => ws.close(() => resolve())); }
+});
+test("trace olah nilai dipertahankan saat deskripsi disunting dan dihapus saat skor diubah manual", () => {
+  const cls = mutate(admin, "save", { kind: "classrooms", record: { name: "Paket B Trace", program: "B", phase: "D", level: "8", semester: profile.semester, tutorId: "", waliId: "" } }) as Classroom;
+  const st = mutate(admin, "save", { kind: "students", record: { name: "Siswa Trace", nisn: "0999888777", nis: "99", gender: "L", birthPlace: "", birthDate: "", classroomId: cls.id, guardian: "" } }) as Student;
+  const subj = mutate(admin, "save", { kind: "subjects", record: { name: "IPA", code: "IPA-TR", program: "B", group: "Umum", skk: 4, teacherId: tutor.id, semester: profile.semester } }) as Subject;
+  const a1 = mutate(tutor, "save", { kind: "assessments", record: { name: "Sumatif 1", classroomId: cls.id, subjectId: subj.id, objectiveId: "", type: "Sumatif", weight: 1, date: "2026-10-01" } }) as { id: string };
+  const a2 = mutate(tutor, "save", { kind: "assessments", record: { name: "Sumatif 2", classroomId: cls.id, subjectId: subj.id, objectiveId: "", type: "Sumatif", weight: 2, date: "2026-11-01" } }) as { id: string };
+  mutate(tutor, "save", { kind: "assessmentScores", record: { assessmentId: a1.id, studentId: st.id, score: 60, feedback: "Baik" } });
+  mutate(tutor, "save", { kind: "assessmentScores", record: { assessmentId: a2.id, studentId: st.id, score: 90, feedback: "Sangat baik" } });
+  mutate(tutor, "calculate", { classroomId: cls.id, subjectId: subj.id });
+  const calculated = boot(tutor).grades.find(g => g.studentId === st.id && g.subjectId === subj.id)!;
+  assert.equal(calculated.score, 80);
+  assert.equal(calculated.version, 1);
+  assert.equal(calculated.calculation?.formula, "weighted-sumative-v1");
+  assert.equal(calculated.calculation?.inputs.length, 2);
+  // Sunting deskripsi mempertahankan trace perhitungan.
+  const withDesc = mutate(tutor, "save", { kind: "grades", record: { ...calculated, description: "Menguasai konsep IPA dengan baik." } }) as Grade;
+  assert.equal(withDesc.calculation?.formula, "weighted-sumative-v1");
+  // Ubah nilai secara manual menghapus trace olah otomatis.
+  const manual = mutate(tutor, "save", { kind: "grades", record: { ...withDesc, score: 85 } }) as Grade;
+  assert.equal(manual.calculation, undefined);
+});
+test("versi referensi kurikulum, rubrik kokurikuler, revisi, portal, dan verifikasi QR", () => {
+  mutate(admin, "curriculum-version", { title: "Keputusan BSKAP", edition: "2025.1", program: "C", source: "BSKAP 2025", content: "Acuan Fase F" });
+  assert.throws(() => mutate(admin, "curriculum-version", { title: "Keputusan BSKAP", edition: "2025.1", program: "C", source: "BSKAP 2025", content: "Duplikat" }), /tersimpan/);
+  const ver = boot(admin).curriculumVersions.find(v => v.edition === "2025.1")!;
+  const obj = mutate(tutor, "save", { kind: "objectives", record: { subjectId: subject.id, code: "TP-VER", description: "Menganalisis fungsi.", criterion: "Tepat", experience: "Mengaplikasi", curriculumVersionId: ver.id } }) as { reference?: string };
+  assert.match(obj.reference || "", /2025\.1/);
+  // Selesaikan revisi 2 yang sedang SUBMITTED lalu buka revisi 3 untuk menguji rubrik & alasan revisi.
+  const pending = all<Report>("reports").find(r => r.studentId === student.id && r.status === "SUBMITTED")!;
+  mutate(admin, "report", { id: pending.id, transition: "review" });
+  mutate(admin, "report", { id: pending.id, transition: "publish" });
+  mutate(admin, "report", { id: pending.id, transition: "revise", reason: "Lengkapi rubrik dimensi profil lulusan" });
+  assert.equal(boot(admin).revisions?.[student.id], "Lengkapi rubrik dimensi profil lulusan");
+  // Rubrik 8 dimensi dicetak dan di-escape pada rapor HTML.
+  const currentHome = all<Homeroom>("homeroom").find(h => h.studentId === student.id)!;
+  mutate(admin, "save", { kind: "homeroom", record: { ...currentHome, rubric: { "Keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa": "Mandiri", "Penalaran kritis": "Konsisten" } } });
+  // Lengkapi nilai untuk mapel Paket C hasil sinkronisasi Dapodik sebelum pengajuan revisi 3.
+  for (const s of all<Subject>("subjects").filter(x => x.program === classroom.program && x.semester === profile.semester)) {
+    if (!all<Grade>("grades").some(g => g.studentId === student.id && g.subjectId === s.id && g.semester === profile.semester)) {
+      mutate(admin, "save", { kind: "grades", record: { studentId: student.id, subjectId: s.id, semester: profile.semester, score: 82, description: "Aktif berpartisipasi." } });
+    }
+  }
+  const resubmitted = mutate(admin, "submit", { studentId: student.id }) as Report;
+  assert.equal(boot(admin).revisions?.[student.id], undefined);
+  mutate(admin, "report", { id: resubmitted.id, transition: "review" });
+  mutate(admin, "report", { id: resubmitted.id, transition: "publish" });
+  const latest = get<Report>("reports", resubmitted.id)!;
+  assert.match(reportHtml(latest), /Keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa/);
+  assert.match(reportHtml(latest), /QR verifikasi rapor/);
+  // Verifikasi QR menolak checksum salah atau snapshot yang dimodifikasi.
+  assert.equal(verifyReport(latest, latest.checksum), true);
+  assert.equal(verifyReport(latest, "0".repeat(64)), false);
+  assert.equal(verifyReport({ ...latest, snapshot: { ...latest.snapshot, waliName: "Diubah" } }, latest.checksum), false);
+  // Portal warga belajar: hanya admin, akses hanya rapor terbit terbaru, dan dapat dicabut.
+  assert.throws(() => portalKey(tutor, student.id, false), /izin/);
+  const key = portalKey(admin, student.id, false);
+  assert.ok(key.length >= 20);
+  assert.equal(boot(admin).portalKeys?.[student.id] ? true : false, true);
+  const found = portalStudent(key);
+  assert.equal(found?.id, student.id);
+  const portalList = portalReports(found!);
+  assert.equal(portalList.length, 1);
+  assert.equal(portalList[0].id, latest.id);
+  portalKey(admin, student.id, true);
+  assert.equal(portalStudent(key), undefined);
+});
+test("antrean persisten ZIP PDF massal mendukung progres, kegagalan, retry dan otorisasi", async () => {
+  await assert.rejects(createPdfZipJob(tutor, { docType: "report" }, { immediate: true }), /Tutor/);
+  let failOnce = true;
+  const mockRenderer = async (reports: Report[], _docType: string, onProgress: (done: number) => void) => {
+    if (failOnce) { failOnce = false; throw new Error("Render gagal sementara"); }
+    const out: Record<string, Uint8Array> = {};
+    reports.forEach((r, idx) => {
+      out[`rapor-${idx + 1}.pdf`] = new TextEncoder().encode(`%PDF-1.4 ${r.id}`);
+      onProgress(idx + 1);
+    });
+    return out;
+  };
+  const failed = await createPdfZipJob(admin, { docType: "report" }, { immediate: true, renderer: mockRenderer });
+  assert.equal(failed.status, "failed");
+  assert.match(failed.error || "", /Render gagal sementara/);
+  const retried = await retryPdfZipJob(admin, failed.id, { immediate: true, renderer: mockRenderer });
+  assert.equal(retried.status, "done");
+  assert.equal(retried.progress, retried.total);
+  assert.ok(listJobs(admin).some(j => j.id === retried.id && j.status === "done"));
+  const archive = readJobZip(admin, retried.id);
+  assert.equal(archive.bytes[0], 0x50); // 'P'
+  assert.equal(archive.bytes[1], 0x4b); // 'K'
+  assert.throws(() => readJobZip(tutor, retried.id), /Tutor/);
+});
+test("transkrip lintas semester, kertas F4, dan status konfirmasi kiriman Dapodik", () => {
+  assert.throws(() => studentTranscriptReports(tutor, student.id), /Tutor/);
+  const list = studentTranscriptReports(admin, student.id);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].status, "PUBLISHED");
+  const html = transcriptHtml(list);
+  assert.match(html, /TRANSKRIP NILAI LINTAS SEMESTER/);
+  assert.match(html, /10 SKK/);
+  assert.match(html, /Rest Kepala/);
+  assert.match(html, /Kab\. Bandung/);
+  assert.ok(!html.includes("<script>"));
+  assert.match(paperCss("f4"), /215mm 330mm/);
+  assert.match(paperCss("a4"), /size:A4/);
+  // Pastikan sentReceipts tercatat untuk rapor yang sudah terkonfirmasi Dapodik.
+  const receipts = boot(admin).sentReceipts || {};
+  assert.ok(Object.values(receipts).some(r => r.sent === 2 && r.total === 2));
+});
+test("alur e-Rapor SMA/SMP/SD: batch TP, checklist TP nilai, hapus draft, batch wali kelas, dan pengajuan/terbit massal", () => {
+  const desc = composeCompetencyDescription("Bahasa Indonesia", ["Peserta didik dapat menganalisis teks eksposisi"], ["menyusun paragraf argumentasi."], 88);
+  assert.equal(desc, "Menunjukkan penguasaan yang sangat baik dalam menganalisis teks eksposisi. Perlu pendampingan dan penguatan lebih lanjut dalam menyusun paragraf argumentasi.");
+
+  const waliAlur = put("users", { name: "Wali Alur", email: "wali-alur@test.id", role: "wali" as const, active: true });
+  const kepalaAlur = put("users", { name: "Kepala Alur", email: "kepala-alur@test.id", role: "kepala" as const, active: true });
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const cls = mutate(admin, "save", { kind: "classrooms", record: { name: "Paket C Alur", program: "C", phase: "E", level: "10", semester: sem, tutorId: tutor.id, waliId: waliAlur.id } }) as Classroom;
+  const st1 = mutate(admin, "save", { kind: "students", record: { name: "Warga Alur 1", nisn: "0099887761", nis: "A1", gender: "L", birthPlace: "Bandung", birthDate: "2008-01-01", classroomId: cls.id, guardian: "Wali 1" } }) as Student;
+  const st2 = mutate(admin, "save", { kind: "students", record: { name: "Warga Alur 2", nisn: "0099887762", nis: "A2", gender: "P", birthPlace: "Bandung", birthDate: "2008-02-02", classroomId: cls.id, guardian: "Wali 2" } }) as Student;
+  const subj = mutate(admin, "save", { kind: "subjects", record: { name: "Matematika Alur", code: "MTK-ALUR", program: "C", group: "Umum", skk: 4, teacherId: tutor.id, semester: sem } }) as Subject;
+
+  // Batch TP
+  const tps = mutate(tutor, "batch-objectives", {
+    records: [
+      { subjectId: subj.id, code: "TP-1", description: "memahami sistem persamaan linear", criterion: "Benar 80%", experience: "Memahami" },
+      { subjectId: subj.id, code: "TP-2", description: "menerapkan konsep trigonometri dasar", criterion: "Mampu menghitung", experience: "Mengaplikasi" },
+      { subjectId: subj.id, code: "TP-3", description: "mengevaluasi data statistika", criterion: "Tepat", experience: "Merefleksi" }
+    ]
+  }) as { id: string }[];
+  assert.equal(tps.length, 3);
+
+  // Checklist TP tumpang tindih ditolak
+  assert.throws(() => mutate(tutor, "batch-grades", {
+    records: [{ studentId: st1.id, subjectId: subj.id, semester: sem, score: 85, description: "Baik", achievedObjectiveIds: [tps[0].id], improvementObjectiveIds: [tps[0].id] }]
+  }), /tidak boleh sama/);
+
+  // Simpan nilai + checklist TP valid untuk semua mapel Paket C aktif pada semester ini
+  const pkgCSubjects = all<Subject>("subjects").filter(s => s.program === "C" && s.semester === sem);
+  const gradeRecords = [st1, st2].flatMap(s => pkgCSubjects.map(m => ({
+    studentId: s.id,
+    subjectId: m.id,
+    semester: sem,
+    score: 86,
+    description: m.id === subj.id ? composeCompetencyDescription(m.name, ["memahami sistem persamaan linear"], ["menerapkan konsep trigonometri dasar"], 86) : "Menguasai kompetensi dengan baik.",
+    ...(m.id === subj.id ? { achievedObjectiveIds: [tps[0].id], improvementObjectiveIds: [tps[1].id] } : {})
+  })));
+  const savedGrades = mutate(admin, "batch-grades", { records: gradeRecords }) as Grade[];
+  assert.equal(savedGrades.length, pkgCSubjects.length * 2);
+
+  // TP yang dipakai di nilai tidak boleh dihapus; TP yang belum dipakai boleh dihapus
+  assert.throws(() => mutate(tutor, "delete", { kind: "objectives", id: tps[0].id }), /sudah digunakan/);
+  mutate(tutor, "delete", { kind: "objectives", id: tps[2].id });
+  assert.equal(get("objectives", tps[2].id), undefined);
+
+  // Hapus nilai draft boleh dilakukan, lalu isi kembali
+  const targetGrade = savedGrades.find(g => g.studentId === st2.id && g.subjectId === subj.id)!;
+  mutate(tutor, "delete", { kind: "grades", id: targetGrade.id });
+  assert.equal(get("grades", targetGrade.id), undefined);
+  mutate(tutor, "save", { kind: "grades", record: { studentId: st2.id, subjectId: subj.id, semester: sem, score: 88, description: "Menguasai sangat baik.", achievedObjectiveIds: [tps[0].id], improvementObjectiveIds: [] } });
+
+  // Batch kelengkapan wali kelas
+  mutate(waliAlur, "batch-homeroom", {
+    records: [
+      { studentId: st1.id, semester: sem, sick: 1, permitted: 0, absent: 0, extracurricular: "Pramuka (Baik)", cocurricular: "Aktif kolaborasi", achievement: "", note: "Perkembangan sangat baik.", decision: "Naik ke tingkat berikutnya", rubric: { Kolaborasi: "Konsisten" } },
+      { studentId: st2.id, semester: sem, sick: 0, permitted: 1, absent: 0, extracurricular: "KIR (Sangat Baik)", cocurricular: "Mandiri", achievement: "Juara 1", note: "Pertahankan prestasi.", decision: "Naik ke tingkat berikutnya", rubric: { Kemandirian: "Mandiri" } }
+    ]
+  });
+
+  // Pengajuan massal, persetujuan massal, dan penerbitan massal per rombel
+  const batchSubmitted = mutate(waliAlur, "batch-submit", { classroomId: cls.id }) as Report[];
+  assert.equal(batchSubmitted.length, 2);
+  // Nilai terkunci tidak boleh dihapus
+  const lockedGrade = all<Grade>("grades").find(g => g.studentId === st1.id && g.subjectId === subj.id)!;
+  assert.throws(() => mutate(tutor, "delete", { kind: "grades", id: lockedGrade.id }), /dikunci/);
+  const reviewed = mutate(kepalaAlur, "batch-report", { classroomId: cls.id, transition: "review" }) as { count: number };
+  assert.equal(reviewed.count, 2);
+  const publishedRes = mutate(kepalaAlur, "batch-report", { classroomId: cls.id, transition: "publish" }) as { count: number };
+  assert.equal(publishedRes.count, 2);
+});
+test("AI generator TP sesuai fase, kebijakan akses per role, dan analisis pembelajaran", async () => {
+  const operatorAi = put("users", { name: "Operator AI", email: "op-ai@test.id", role: "operator" as const, active: true });
+  const tutorAi = put("users", { name: "Tutor AI", email: "tutor-ai@test.id", role: "tutor" as const, active: true });
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const subj = mutate(admin, "save", { kind: "subjects", record: { name: "Informatika AI", code: "INF-AI", program: "C", group: "Keterampilan", skk: 4, teacherId: tutorAi.id, semester: sem } }) as Subject;
+
+  // Hanya admin dapat menyimpan pengaturan AI; API key tidak pernah bocor ke getAiConfig / boot
+  const cfg = defaultAiConfig();
+  assert.throws(() => saveAiConfig(tutorAi, cfg), /izin/);
+  const saved = saveAiConfig(admin, { ...cfg, provider: "local", apiKey: "rahasia-super-key" });
+  assert.equal(saved.hasApiKey, true);
+  assert.equal(JSON.stringify(getAiConfig()).includes("rahasia-super-key"), false);
+  assert.equal(JSON.stringify(boot(admin)).includes("rahasia-super-key"), false);
+
+  // Operator default tidak punya akses AI
+  await assert.rejects(generateObjectivesWithAi(operatorAi, { subjectId: subj.id, phase: "E", count: 3 }), /tidak diaktifkan/);
+  await assert.rejects(analyzeLearningWithAi(operatorAi, {}), /tidak diaktifkan/);
+
+  // Tutor dapat men-generate TP sesuai fase E dengan format huruf kecil e-Rapor
+  const generated = await generateObjectivesWithAi(tutorAi, { subjectId: subj.id, phase: "E", topic: "algoritma dasar, keamanan data", count: 3, focusExperience: "Semua" });
+  assert.equal(generated.provider, "local");
+  assert.equal(generated.phase, "E");
+  assert.equal(generated.drafts.length, 3);
+  assert.ok(!/^Peserta didik dapat/i.test(generated.drafts[0].description));
+  assert.equal(generated.drafts[0].description[0], generated.drafts[0].description[0].toLowerCase());
+
+  // Admin dapat mematikan izin generateTp khusus untuk role tutor
+  saveAiConfig(admin, {
+    ...cfg,
+    rolePolicies: {
+      ...cfg.rolePolicies,
+      tutor: { ...cfg.rolePolicies.tutor, generateTp: false }
+    }
+  });
+  await assert.rejects(generateObjectivesWithAi(tutorAi, { subjectId: subj.id, phase: "E", count: 2 }), /tidak diaktifkan/);
+
+  // Analisis pembelajaran nyata oleh admin mengembalikan metrik & rekomendasi
+  const analysis = await analyzeLearningWithAi(admin, {});
+  assert.equal(analysis.provider, "local");
+  assert.ok(analysis.metrics.studentCount > 0);
+  assert.ok(analysis.summary.length > 10);
+  assert.ok(analysis.strengths.length > 0);
+  assert.ok(analysis.recommendations.length > 0);
+});
+test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per kelas", () => {
+  const curProfile = setting<typeof profile>("institution", profile);
+  // Tanda tangan kepala hanya menerima raster data URI (PNG/JPEG/WebP), tolak SVG
+  assert.throws(() => mutate(admin, "institution", { record: { ...curProfile, headSignature: "data:image/svg+xml;base64,PHN2Zz48L3N2Zz4=" } }), /PNG\/JPEG\/WebP/);
+  const tinyPng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  mutate(admin, "institution", { record: { ...curProfile, headTitle: "Ketua PKBM", signatureLayout: "resmi-2-baris", headSignature: tinyPng, showSkkOnReport: true } });
+
+  const publishedReports = all<Report>("reports").filter(r => r.status === "PUBLISHED");
+  assert.ok(publishedReports.length > 0);
+  const sample: Report = {
+    ...publishedReports[0],
+    snapshot: {
+      ...publishedReports[0].snapshot,
+      institution: { ...publishedReports[0].snapshot.institution, headTitle: "Ketua PKBM", signatureLayout: "resmi-2-baris", headSignature: tinyPng, showSkkOnReport: true },
+      waliNip: "198501012010011009",
+      grades: publishedReports[0].snapshot.grades.map((g, idx) => ({
+        ...g,
+        subject: { ...g.subject, order: idx === 0 ? 1 : 2, reportName: idx === 0 ? "Mapel Tampilan Khusus" : g.subject.name }
+      }))
+    }
+  };
+  const rHtml = reportHtml(sample, { waliNames: { [sample.snapshot.classroom.waliId]: "Hj. Wali Uji, S.Pd." } });
+  assert.match(rHtml, /signatures-official/);
+  assert.match(rHtml, /Ketua PKBM/);
+  assert.match(rHtml, /Hj\. Wali Uji, S\.Pd\./);
+  assert.doesNotMatch(rHtml, /\bNIP\b/);
+  assert.doesNotMatch(rHtml, /alt="Logo PKBM"/);
+  assert.match(rHtml, /Mapel Tampilan Khusus/);
+  assert.match(rHtml, /Ringkasan capaian/);
+  assert.match(rHtml, /sig-img/);
+  const rHtmlWithNip = reportHtml(sample, { nipMode: "show" });
+  assert.match(rHtmlWithNip, /NIP 198501012010011009/);
+
+  const lHtml = legerHtml([sample], { waliNames: { [sample.snapshot.classroom.waliId]: "Hj. Wali Uji, S.Pd." } });
+  assert.match(lHtml, /LEGER NILAI FINAL PER ROMBEL/);
+  assert.match(lHtml, /Hj\. Wali Uji, S\.Pd\./);
+  assert.doesNotMatch(lHtml, /\bNIP\b/);
+  assert.match(lHtml, /Rata-rata Kelas/);
+  assert.match(lHtml, /Ketua PKBM/);
+
+  // Opsi Pengaturan Hasil Cetak: margin, halaman pertama, tanpa TTD, posisi KS sejajar, kosongkan nama wali
+  const opts = parsePrintOptions({ paper: "a4", ml: "20", mr: "20", mt: "20", mb: "10", pageStart: "3", sigMode: "none", ksPos: "sejajar", waliNameMode: "blank" });
+  assert.match(paperCss(opts), /@page\{size:A4;margin:20mm 20mm 10mm 20mm\}/);
+  const customHtml = reportHtml(sample, opts, 0);
+  assert.match(customHtml, /class="signatures"/);
+  assert.ok(!customHtml.includes("sig-img"));
+  assert.ok(!customHtml.includes(sample.snapshot.waliName));
+  assert.match(customHtml, /Hal\. 3/);
+});
+test("generate-all-accounts membuat username bersih tanpa titik pemisah & sandi awal per kelompok user", () => {
+  assert.equal(buildCleanUsername("Adelia Isroleta"), "adeliaisroleta");
+  assert.equal(buildCleanUsername("Hj. Rita Indriani"), "hj.ritaindriani");
+  assert.equal(buildCleanUsername("Nike Putri Pandan Wangi"), "nikeputripandanwangi");
+  assert.equal(buildCleanUsername("Anneke Putri", { nip: "199204092024212027", preferNip: true }), "199204092024212027");
+  const g1 = put("users", { name: "Siti Aminah", email: "1902044904920003-ea38b7a4-2da9-11e4-91db-9bbe6e755430@dapodik.invalid", role: "tutor" as const, active: true });
+  const res = mutate(admin, "generate-all-accounts", { group: "tutor" }) as { count: number };
+  assert.ok(res.count >= 1);
+  const updated = get<Account>("users", g1.id)!;
+  assert.equal(updated.username, "sitiaminah");
+  assert.equal(updated.mustChangePassword, true);
+});
+test("generate-report & batch-generate-reports menerbitkan rapor langsung dan menjaga snapshot revisi", () => {
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const waliGen = put("users", { name: "Wali Generate", email: "wali-gen@test.id", role: "wali" as const, active: true, nip: "198801012015011002" });
+  const cls = mutate(admin, "save", { kind: "classrooms", record: { name: "Paket B Cepat", program: "B", phase: "D", level: "8", semester: sem, tutorId: tutor.id, waliId: waliGen.id } }) as Classroom;
+  const st = mutate(admin, "save", { kind: "students", record: { name: "Warga Cepat", nisn: "0088776655", nis: "C1", gender: "L", birthPlace: "Bandung", birthDate: "2010-05-05", classroomId: cls.id, guardian: "Ortu Cepat" } }) as Student;
+  const pkgBSubjects = all<Subject>("subjects").filter(s => s.program === "B" && s.semester === sem);
+  if (!pkgBSubjects.length) {
+    pkgBSubjects.push(mutate(admin, "save", { kind: "subjects", record: { name: "IPA Cepat", code: "IPA-CPT", program: "B", group: "Umum", skk: 4, teacherId: tutor.id, semester: sem } }) as Subject);
+  }
+  mutate(admin, "batch-grades", {
+    records: pkgBSubjects.map(m => ({ studentId: st.id, subjectId: m.id, semester: sem, score: 90, description: "Menguasai kompetensi dengan sangat baik." }))
+  });
+  mutate(waliGen, "save", { kind: "homeroom", record: { studentId: st.id, semester: sem, sick: 0, permitted: 0, absent: 0, note: "Sangat aktif dan disiplin.", extracurricular: "Pramuka", cocurricular: "Kolaborasi", achievement: "", decision: "Naik ke tingkat berikutnya" } });
+
+  const batch = mutate(waliGen, "batch-generate-reports", { classroomId: cls.id }) as { generated: number; skipped: number };
+  assert.equal(batch.generated, 1);
+  const pub = all<Report>("reports").filter(r => r.studentId === st.id && r.status === "PUBLISHED");
+  assert.equal(pub.length, 1);
+  assert.equal(pub[0].snapshot.waliNip, "198801012015011002");
+
+  // Generate ulang tanpa buka revisi ditolak
+  assert.throws(() => mutate(waliGen, "generate-report", { studentId: st.id }), /revisi/);
+  // Buka revisi lalu generate langsung menghasilkan revisi v2 dengan arsip v1 tetap utuh
+  mutate(admin, "report", { id: pub[0].id, transition: "revise", reason: "Perbaikan catatan" });
+  const rev2 = mutate(waliGen, "generate-report", { studentId: st.id }) as Report;
+  assert.equal(rev2.status, "PUBLISHED");
+  assert.equal(rev2.revision, 2);
+  assert.equal(all<Report>("reports").filter(r => r.studentId === st.id && r.status === "PUBLISHED").length, 2);
+});
+test("origin Cloudflare Tunnel / X-Forwarded-Host diterima dan cross-site tetap ditolak", () => {
+  const cfReq = new Request("http://localhost:5000/api/auth", {
+    method: "POST",
+    headers: {
+      origin: "https://erapor.pkbmcahayailmu.sch.id",
+      host: "localhost:5000",
+      "x-forwarded-host": "erapor.pkbmcahayailmu.sch.id",
+      "x-forwarded-proto": "https",
+      "sec-fetch-site": "same-origin"
+    }
+  });
+  assert.equal(isSameOrigin(cfReq), true);
+  const evilReq = new Request("http://localhost:5000/api/auth", {
+    method: "POST",
+    headers: {
+      origin: "https://evil.example",
+      host: "localhost:5000",
+      "x-forwarded-host": "erapor.pkbmcahayailmu.sch.id",
+      "sec-fetch-site": "cross-site"
+    }
+  });
+  assert.equal(isSameOrigin(evilReq), false);
+});
+test("batch-subjects menyimpan mapping tampilan rapor, urutan, kelompok & SKK secara atomik", () => {
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const s1 = mutate(admin, "save", { kind: "subjects", record: { name: "Muatan Lokal Uji", code: "MLK-UJI", program: "B", group: "Umum", skk: 2, teacherId: tutor.id, semester: sem } }) as Subject;
+  const updated = mutate(admin, "batch-subjects", {
+    records: [{ ...s1, order: 1, reportName: "Bahasa Daerah (Mulok)", group: "Keterampilan", skk: 3 }]
+  }) as Subject[];
+  assert.equal(updated.length, 1);
+  assert.equal(updated[0].order, 1);
+  assert.equal(updated[0].reportName, "Bahasa Daerah (Mulok)");
+  assert.equal(updated[0].group, "Keterampilan");
+  assert.equal(updated[0].skk, 3);
+  assert.throws(() => mutate(tutor, "batch-subjects", { records: [{ ...updated[0], order: 2 }] }), /izin/);
+});
+test("tutor merangkap wali kelas mendapat akses penuh rombel perwaliannya dan tetap dibatasi pada rombel lain", () => {
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const tutorWali = put("users", { name: "Tutor Merangkap Wali", email: "tutor-wali@test.id", role: "tutor" as const, active: true });
+  const clsWali = mutate(admin, "save", { kind: "classrooms", record: { name: "Rombel Perwalian Tutor", program: "B", phase: "D", level: "7", semester: sem, tutorId: tutorWali.id, waliId: tutorWali.id } }) as Classroom;
+  const stWali = mutate(admin, "save", { kind: "students", record: { name: "Warga Perwalian", nisn: "0077665544", nis: "TW1", gender: "P", birthPlace: "Bandung", birthDate: "2011-03-03", classroomId: clsWali.id, guardian: "Ortu TW" } }) as Student;
+  const pkgBSubjects = all<Subject>("subjects").filter(s => s.program === "B" && s.semester === sem);
+  mutate(admin, "batch-grades", {
+    records: pkgBSubjects.map(m => ({ studentId: stWali.id, subjectId: m.id, semester: sem, score: 87, description: "Baik sekali dalam mengikuti pembelajaran." }))
+  });
+  // Tutor merangkap wali dapat mengisi kehadiran, ekskul, catatan wali, dan langsung generate rapor rombel perwaliannya
+  mutate(tutorWali, "batch-homeroom", {
+    records: [{ studentId: stWali.id, semester: sem, sick: 1, permitted: 0, absent: 0, extracurricular: "Pramuka (Sangat Baik)", cocurricular: "Kolaborasi", achievement: "", note: "Aktif dan bertanggung jawab.", decision: "Naik ke tingkat berikutnya" }]
+  });
+  const rep = mutate(tutorWali, "generate-report", { studentId: stWali.id }) as Report;
+  assert.equal(rep.status, "PUBLISHED");
+  assert.equal(accessibleReports(tutorWali, rep.id).length, 1);
+  assert.equal(boot(tutorWali).homeroom.some(h => h.studentId === stWali.id), true);
+  // Tutor murni tanpa rombel perwalian tetap ditolak akses rapor & homeroom
+  assert.throws(() => mutate(tutor, "generate-report", { studentId: stWali.id }), /wali kelas/);
+  assert.throws(() => accessibleReports(tutor, rep.id), /Tutor/);
+});
+test("generate user sesuai role spesifik, batch akses portal siswa/orang tua, delete aman & proteksi host injection", () => {
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const op1 = put("users", { name: "Operator Satu", email: "op1@lokal.invalid", role: "operator" as const, active: true });
+  const wali1 = put("users", { name: "Wali Satu", email: "wali1@lokal.invalid", role: "wali" as const, active: true });
+  // Generate hanya untuk role operator -> hanya akun ber-role operator yang digenerate, wali1 belum ikut digenerate
+  const genOp = mutate(admin, "generate-all-accounts", { role: "operator" }) as { count: number; generated: { id: string; username: string; role: string }[] };
+  assert.ok(genOp.count >= 1);
+  assert.ok(genOp.generated.some(g => g.id === op1.id));
+  assert.ok(genOp.generated.every(g => g.role === "operator"));
+  assert.equal(get<Account>("users", op1.id)?.username, "operatorsatu");
+  assert.equal(Boolean(get<Account>("users", wali1.id)?.username), false);
+
+  // Generate untuk role wali & uji reformat-usernames untuk username lama bertitik
+  const genWali = mutate(admin, "generate-all-accounts", { role: "wali" }) as { count: number; generated: { id: string; username: string }[] };
+  assert.ok(genWali.generated.some(item => item.id === wali1.id));
+  assert.equal(get<Account>("users", wali1.id)?.username, "walisatu");
+
+  const legacyDotted = put("users", { name: "Adelia Isroleta", username: "adelia.isroleta", email: "adelia@lokal.invalid", role: "tutor" as const, active: true });
+  const reformatted = mutate(admin, "reformat-usernames", {}) as { updated: number };
+  assert.ok(reformatted.updated >= 1);
+  assert.equal(get<Account>("users", legacyDotted.id)?.username, "adeliaisroleta");
+  mutate(admin, "delete", { kind: "users", id: legacyDotted.id });
+
+  // Batch portal untuk orang tua hanya menyasar siswa yang memiliki nama orang tua/wali
+  const clsTemp = mutate(admin, "save", { kind: "classrooms", record: { name: "Rombel Lokal Sementara", program: "B", phase: "D", level: "8", semester: sem, tutorId: "", waliId: "" } }) as Classroom;
+  const stWithParent = mutate(admin, "save", { kind: "students", record: { name: "Siswa Berwali", nisn: "0099112233", nis: "LP1", gender: "L", birthPlace: "", birthDate: "", classroomId: clsTemp.id, guardian: "Ibu Sari" } }) as Student;
+  const stNoParent = mutate(admin, "save", { kind: "students", record: { name: "Siswa Tanpa Wali", nisn: "0099112244", nis: "LP2", gender: "P", birthPlace: "", birthDate: "", classroomId: clsTemp.id, guardian: "" } }) as Student;
+  const parentBatch = batchPortalKeys(admin, { classroomId: clsTemp.id, audience: "parents", onlyMissing: true });
+  assert.equal(parentBatch.count, 1);
+  assert.equal(parentBatch.issued[0].studentId, stWithParent.id);
+  assert.equal(portalStudent(parentBatch.issued[0].key)?.id, stWithParent.id);
+
+  // Proteksi delete: tidak bisa hapus akun sendiri & tidak bisa hapus rombel yang masih berisi warga belajar
+  assert.throws(() => mutate(admin, "delete", { kind: "users", id: admin.id }), /sedang digunakan/);
+  assert.throws(() => mutate(admin, "delete", { kind: "classrooms", id: clsTemp.id }), /anggota/);
+  // Hapus warga belajar lokal belum dinilai, lalu hapus rombel lokal kosong & pengguna tidak mengampu
+  mutate(admin, "delete", { kind: "students", id: stWithParent.id });
+  mutate(admin, "delete", { kind: "students", id: stNoParent.id });
+  mutate(admin, "delete", { kind: "classrooms", id: clsTemp.id });
+  mutate(admin, "delete", { kind: "users", id: op1.id });
+  assert.equal(get("classrooms", clsTemp.id), undefined);
+  assert.equal(get("users", op1.id), undefined);
+
+  // Proteksi Host Header Injection pada publicOrigin & sanitizeHost
+  assert.equal(sanitizeHost("evil.com/path@attacker.com"), "");
+  assert.equal(sanitizeHost("erapor.pkbmcahayailmu.sch.id"), "erapor.pkbmcahayailmu.sch.id");
+  const poisonedReq = new Request("http://localhost:5000/api/auth", {
+    headers: { "x-forwarded-host": "evil.example/phish", host: "localhost:5000", "x-forwarded-proto": "javascript" }
+  });
+  assert.equal(publicOrigin(poisonedReq), "http://localhost:5000");
+});
+test("gelar user tersinkron dari Dapodik, tercetak pada rapor, dan visibilitas pelengkap rapor tersimpan", () => {
+  const { formatPersonName } = require("../src/lib/domain") as typeof import("../src/lib/domain");
+  const { syncDapodikGtk } = require("../src/lib/service") as typeof import("../src/lib/service");
+  assert.equal(formatPersonName({ name: "Rita Indriani", titlePrefix: "Hj.", titleSuffix: "S.Pd., M.Pd." }), "Hj. Rita Indriani, S.Pd., M.Pd.");
+  assert.equal(formatPersonName({ name: "Budi Santoso", titleSuffix: "Sarjana Pendidikan" }), "Budi Santoso, S.Pd.");
+  assert.equal(formatPersonName({ name: "Siti Rahma", titlePrefix: "Hajjah", titleSuffix: "Sarjana Pendidikan, Magister Pendidikan" }), "Hj. Siti Rahma, S.Pd., M.Pd.");
+  const synced = syncDapodikGtk(admin, [
+    { id: "ptk-gelar-1", name: "Ahmad Fauzi", titlePrefix: "Dr.", titleSuffix: "M.Pd.", email: "ahmad.gelar@test.id", role: "tutor", nip: "198505052010011001" }
+  ]);
+  assert.equal(synced.created, 1);
+  const acc = all<Account>("users").find(u => u.email === "ahmad.gelar@test.id");
+  assert.equal(acc?.titlePrefix, "Dr.");
+  assert.equal(acc?.titleSuffix, "M.Pd.");
+  // Toggle visibilitas pelengkap rapor per siswa
+  const visOff = mutate(admin, "toggle-supplement-visibility", { studentId: student.id, visible: false }) as { visible: boolean };
+  assert.equal(visOff.visible, false);
+  assert.equal(boot(admin).supplementVisibility?.[student.id], false);
+  const visOn = mutate(admin, "toggle-supplement-visibility", { studentId: student.id, visible: true }) as { visible: boolean };
+  assert.equal(visOn.visible, true);
+  assert.equal(boot(admin).supplementVisibility?.[student.id], true);
+});
+after(() => { db().close(); rmSync(folder, { recursive: true, force: true }); });

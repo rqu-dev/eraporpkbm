@@ -1,0 +1,117 @@
+export type Role = "admin" | "operator" | "tutor" | "wali" | "kepala";
+export type Kind = "classrooms" | "students" | "subjects" | "objectives" | "assessments" | "assessmentScores" | "grades" | "homeroom" | "reports" | "users" | "assignments";
+export interface Base { id: string; version: number; updatedAt: string; source?: string }
+export interface Classroom extends Base { name: string; program: "A" | "B" | "C"; phase: string; level: string; semester: string; tutorId: string; waliId: string }
+export interface Student extends Base {
+  name: string;
+  nisn: string;
+  nis: string;
+  gender: "L" | "P";
+  birthPlace: string;
+  birthDate: string;
+  classroomId: string;
+  guardian: string;
+  religion?: string;
+  familyStatus?: string;
+  childOrder?: string;
+  address?: string;
+  phone?: string;
+  originSchool?: string;
+  acceptedClass?: string;
+  acceptedDate?: string;
+  fatherName?: string;
+  motherName?: string;
+  parentAddress?: string;
+  parentPhone?: string;
+  fatherJob?: string;
+  motherJob?: string;
+  guardianAddress?: string;
+  guardianPhone?: string;
+  guardianJob?: string;
+}
+export interface Subject extends Base { name: string; code: string; dapodikId?: string; program: "A" | "B" | "C"; group: "Umum" | "Pemberdayaan" | "Keterampilan"; skk: number; teacherId: string; semester: string; order?: number; reportName?: string }
+export interface Objective extends Base { subjectId: string; code: string; description: string; criterion: string; experience: "Memahami" | "Mengaplikasi" | "Merefleksi"; learningOutcome?: string; reference?: string; curriculumVersionId?: string }
+export interface Assessment extends Base { name: string; classroomId: string; subjectId: string; objectiveId: string; type: "Formatif" | "Sumatif"; weight: number; date: string }
+export interface AssessmentScore extends Base { assessmentId: string; studentId: string; score: number | null; feedback: string }
+export interface GradeCalculation { formula: string; at: string; inputs: { assessmentId: string; version: number; weight: number; score?: AssessmentScore }[] }
+export interface Grade extends Base { studentId: string; subjectId: string; semester: string; score: number | null; description: string; calculation?: GradeCalculation; achievedObjectiveIds?: string[]; improvementObjectiveIds?: string[] }
+export interface Homeroom extends Base { studentId: string; semester: string; sick: number; permitted: number; absent: number; note: string; extracurricular: string; cocurricular: string; achievement: string; decision: string; rubric?: Record<string, string> }
+export interface Account extends Base { name: string; titlePrefix?: string; titleSuffix?: string; email: string; role: Role; extraRoles?: Role[]; active: boolean; nip?: string; username?: string; mustChangePassword?: boolean }
+export interface CurriculumVersion { id: string; title: string; edition: string; source: string; program: string; content: string; at: string }
+export interface Assignment extends Base { userId: string; subjectId: string; classroomId: string }
+export interface BootUser extends Account { hasPassword: boolean }
+export interface Institution {
+  name: string;
+  npsn: string;
+  nss?: string;
+  address: string;
+  village?: string;
+  district?: string;
+  city: string;
+  province?: string;
+  website?: string;
+  head: string;
+  headNip: string;
+  headTitle?: string;
+  signatureLayout?: "resmi-2-baris" | "sejajar-3-kolom";
+  headSignature?: string;
+  showSkkOnReport?: boolean;
+  phone: string;
+  email: string;
+  semester: string;
+  reportDate: string;
+  curriculum: string;
+  logo: string;
+}
+export interface ReportSnapshot { institution: Institution; supplementSchool?: Partial<Institution>; student: Student; classroom: Classroom; grades: (Grade & { subject: Subject })[]; homeroom: Homeroom; waliName: string; waliNip?: string; templateVersion: string }
+export interface Report extends Base { studentId: string; semester: string; revision: number; status: "SUBMITTED" | "REVIEWED" | "PUBLISHED"; reason: string; snapshot: ReportSnapshot; checksum: string; publishedAt: string }
+export interface Audit { id: string; at: string; actor: string; action: string; detail: string }
+// mode "test": tes koneksi; "semester": ambil data semester aktif; "all": ambil semua data.
+// Token Web Service TIDAK pernah disimpan di sini; hanya penanda hasToken.
+export interface Connection { name?: string; url: string; npsn?: string; mode?: "test" | "semester" | "all"; status: string; checkedAt: string; lastSync: string; hasToken?: boolean; lastCounts?: Record<string, number> }
+export interface StageDiffChange { field: string; label: string; before: string; after: string }
+export interface StageDiffItem { entity: "classrooms" | "students" | "gtk"; id: string; name: string; status: "new" | "updated" | "missing" | "conflict"; changes?: StageDiffChange[]; note?: string }
+export interface StageDiffSummary { newCount: number; updatedCount: number; unchangedCount: number; missingCount: number; conflictCount: number; items: StageDiffItem[] }
+export interface DapodikLesson { id: string; classroomId: string; subjectCode: string; subjectName: string; teacherPtkId: string; jamPerMinggu: string; statusKurikulum: string; indukId: string }
+export interface BatchJob { id: string; kind: "pdf-zip"; status: "queued" | "running" | "done" | "failed"; progress: number; total: number; classroomId?: string; docType: string; error?: string; createdAt: string; updatedAt: string; fileName?: string }
+export type AiProvider = "local" | "gemini" | "openai";
+export interface AiRolePolicy { enabled: boolean; generateTp: boolean; analyzeLearning: boolean; draftDescription: boolean; dailyLimit: number }
+export interface AiConfig { provider: AiProvider; model: string; baseUrl: string; hasApiKey: boolean; rolePolicies: Record<Role, AiRolePolicy> }
+export interface GeneratedTpDraft { code: string; description: string; criterion: string; experience: "Memahami" | "Mengaplikasi" | "Merefleksi"; learningOutcome: string; reference: string }
+export interface LearningAnalysisReport {
+  generatedAt: string;
+  provider: AiProvider;
+  scopeLabel: string;
+  summary: string;
+  strengths: string[];
+  priorities: string[];
+  recommendations: string[];
+  metrics: {
+    studentCount: number;
+    subjectCount: number;
+    gradeCount: number;
+    averageScore: number | null;
+    masteryHigh: number;
+    masteryMid: number;
+    masteryLow: number;
+    emptyGrades: number;
+    atRiskCount: number;
+  };
+}
+export interface Boot {
+  user: Account; institution: Institution; classrooms: Classroom[]; students: Student[]; subjects: Subject[];
+  curriculumVersions: CurriculumVersion[]; objectives: Objective[]; assessments: Assessment[]; assessmentScores: AssessmentScore[];
+  grades: Grade[]; homeroom: Homeroom[]; reports: Report[]; users: BootUser[]; assignments: Assignment[]; audit: Audit[];
+  connection: Connection;
+  staged: { id: string; at: string; counts: Record<string, number>; warnings?: string[]; diff?: StageDiffSummary } | null;
+  revisions?: Record<string, string>;
+  portalKeys?: Record<string, number>;
+  dapodikLessons?: DapodikLesson[];
+  jobs?: BatchJob[];
+  sentReceipts?: Record<string, { sent: number; total: number }>;
+  aiPolicy: AiRolePolicy;
+  aiConfig?: AiConfig;
+  serverHost?: string;
+  impersonator?: { id: string; name: string } | null;
+  supplementVisibility?: Record<string, boolean>;
+}

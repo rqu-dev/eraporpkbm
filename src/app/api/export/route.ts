@@ -1,0 +1,94 @@
+import { NextRequest, NextResponse } from "next/server";
+import writeExcelFile from "write-excel-file/node";
+import { requireUser } from "@/lib/auth";
+import { boot } from "@/lib/service";
+import { canTeach } from "@/lib/domain";
+import { accessibleReports } from "@/lib/report-access";
+import { errorMessage } from "@/lib/validation";
+export const runtime = "nodejs";
+export async function GET(req: NextRequest) {
+  try {
+    const user = await requireUser();
+    const data = boot(user);
+    const type = req.nextUrl.searchParams.get("type") || "leger";
+    const classroom = req.nextUrl.searchParams.get("classroom");
+    const subjectId = req.nextUrl.searchParams.get("subject");
+    const students = data.students.filter(s => data.classrooms.some(c => c.id === s.classroomId && c.semester === data.institution.semester) && (!classroom || s.classroomId === classroom));
+    let headers: string[]; const rows: (string | number | null)[][] = [];
+    if (type === "template") {
+      if (!["admin", "tutor"].includes(user.role)) throw new Error("Akses template nilai hanya untuk tutor/admin.");
+      headers = ["ID_WARGA_BELAJAR", "NAMA", "ID_MAPEL", "MATA_PELAJARAN", "SEMESTER", "NILAI", "DESKRIPSI", "VERSI"];
+      for (const student of students) {
+        const c = data.classrooms.find(c => c.id === student.classroomId)!;
+        for (const subject of data.subjects.filter(s => s.program === c.program && s.semester === data.institution.semester && (!subjectId || s.id === subjectId) && canTeach(user, s, c, data.assignments))) {
+          const grade = data.grades.find(g => g.studentId === student.id && g.subjectId === subject.id && g.semester === data.institution.semester);
+          rows.push([student.id, student.name, subject.id, subject.name, data.institution.semester, grade?.score ?? null, grade?.description || "", grade?.version || 0]);
+        }
+      }
+    } else if (type === "attendance") {
+      const waliClassIds = new Set(data.classrooms.filter(c => c.waliId === user.id).map(c => c.id));
+      if (user.role === "tutor" && !waliClassIds.size) throw new Error("Akses rekap hanya untuk wali kelas dan pengelola.");
+      headers = ["NISN", "NAMA", "ROMBEL", "SEMESTER", "SAKIT", "IZIN", "TANPA_KETERANGAN", "EKSTRAKURIKULER", "PRESTASI", "CATATAN", "KEPUTUSAN"];
+      for (const s of students.filter(st => user.role !== "tutor" || waliClassIds.has(st.classroomId))) {
+        const h = data.homeroom.find(h => h.studentId === s.id && h.semester === data.institution.semester);
+        rows.push([s.nisn, s.name, data.classrooms.find(c => c.id === s.classroomId)!.name, data.institution.semester, h?.sick ?? null, h?.permitted ?? null, h?.absent ?? null, h?.extracurricular || "", h?.achievement || "", h?.note || "", h?.decision || ""]);
+      }
+    } else if (type === "leger") {
+      const reports = accessibleReports(user, null, classroom).sort((a, b) => a.snapshot.classroom.name.localeCompare(b.snapshot.classroom.name, "id") || a.snapshot.student.name.localeCompare(b.snapshot.student.name, "id"));
+      const subjectMap = new Map<string, { id: string; label: string; order: number }>();
+      for (const r of reports) {
+        for (const g of r.snapshot.grades) {
+          if (!subjectMap.has(g.subject.id)) {
+            subjectMap.set(g.subject.id, { id: g.subject.id, label: (g.subject.reportName || "").trim() || g.subject.name, order: g.subject.order ?? 999 });
+          }
+        }
+      }
+      const subjects = [...subjectMap.values()].sort((a, b) => a.order - b.order || a.label.localeCompare(b.label, "id"));
+      headers = ["NISN", "NAMA", "ROMBEL", "PAKET", "SEMESTER", ...subjects.map(s => s.label), "JUMLAH", "RATA_RATA", "SAKIT", "IZIN", "ALPHA", "KEPUTUSAN", "REVISI"];
+      for (const r of reports) {
+        const scoresBySubj = new Map(r.snapshot.grades.map(g => [g.subject.id, g.score]));
+        const vals = subjects.map(s => scoresBySubj.get(s.id) ?? null);
+        const nums = vals.filter((v): v is number => v !== null);
+        const sum = nums.length ? Math.round(nums.reduce((a, b) => a + b, 0) * 100) / 100 : null;
+        const avg = nums.length ? Math.round((nums.reduce((a, b) => a + b, 0) / nums.length) * 100) / 100 : null;
+        rows.push([
+          r.snapshot.student.nisn,
+          r.snapshot.student.name,
+          r.snapshot.classroom.name,
+          r.snapshot.classroom.program,
+          r.semester,
+          ...vals,
+          sum,
+          avg,
+          r.snapshot.homeroom.sick,
+          r.snapshot.homeroom.permitted,
+          r.snapshot.homeroom.absent,
+          r.snapshot.homeroom.decision || "",
+          r.revision
+        ]);
+      }
+    } else if (type === "leger-detail") {
+      headers = ["NISN", "NAMA", "ROMBEL", "PAKET", "SEMESTER", "MAPEL", "KELOMPOK", "SKK", "NILAI_FINAL", "DESKRIPSI", "REVISI"];
+      for (const r of accessibleReports(user, null, classroom)) for (const g of r.snapshot.grades) rows.push([r.snapshot.student.nisn, r.snapshot.student.name, r.snapshot.classroom.name, r.snapshot.classroom.program, r.semester, (g.subject.reportName || "").trim() || g.subject.name, g.subject.group, g.subject.skk, g.score, g.description, r.revision]);
+    } else if (type === "gtk") {
+      if (user.role !== "admin") throw new Error("Akses template GTK hanya untuk administrator.");
+      headers = ["NAMA", "EMAIL", "PERAN", "NIP", "PAKET", "KODE_MAPEL", "ROMBEL", "VERSI"];
+      const gtkSemester = data.institution.semester;
+      for (const u of data.users) {
+        const pairs = data.assignments.filter(a => a.userId === u.id)
+          .map(a => ({ subject: data.subjects.find(s => s.id === a.subjectId), classroom: data.classrooms.find(c => c.id === a.classroomId) }))
+          .filter(p => p.subject && p.classroom && p.subject.semester === gtkSemester && p.classroom.semester === gtkSemester);
+        if (!pairs.length) { rows.push([u.name, u.email, u.role, u.nip || "", "", "", "", u.version]); continue; }
+        for (const p of pairs) rows.push([u.name, u.email, u.role, u.nip || "", p.subject!.program, p.subject!.code, p.classroom!.name, u.version]);
+      }
+    } else throw new Error("Jenis ekspor tidak didukung.");
+    const safeCell = (cell: string | number | null): string | number | null => {
+      if (typeof cell !== "string") return cell;
+      return /^[=+\-@\t\r]/.test(cell) ? `'${cell}` : cell;
+    };
+    const sanitizedRows = rows.map(r => r.map(safeCell));
+    const headerRow = headers.map(value => ({ value, fontWeight: "bold" as const, backgroundColor: "#3267E3", textColor: "#FFFFFF", height: 25 }));
+    const buffer = await writeExcelFile([headerRow, ...sanitizedRows], { sheet: type === "template" ? "Nilai" : type === "attendance" ? "Kehadiran" : type === "gtk" ? "GTK" : "Leger", stickyRowsCount: 1, columns: headers.map(h => ({ width: ["DESKRIPSI", "CATATAN"].includes(h) ? 65 : h.includes("ID_") ? 42 : 24 })), orientation: "landscape" }).toBuffer();
+    return new NextResponse(new Uint8Array(buffer), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${type}-pkbm.xlsx"`, "Cache-Control": "no-store" } });
+  } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 400 }); }
+}

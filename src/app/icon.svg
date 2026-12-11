@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="5" y1="4" x2="27" y2="28" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#1E5FD9"/>
+      <stop offset="1" stop-color="#1649B8"/>
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="10" fill="url(#bg)"/>
+  <text x="16" y="18.8" text-anchor="middle" fill="white" font-size="8.6" font-weight="800" font-family="Arial, Helvetica, sans-serif" letter-spacing="0.3">PKBM</text>
+  <rect x="8.8" y="22.2" width="14.4" height="1.4" rx="0.7" fill="#86EFAC" opacity="0.95"/>
+</svg>
