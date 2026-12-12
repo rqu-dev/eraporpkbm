@@ -133,7 +133,7 @@ export function HomeroomPanel({
       <section className="card">
         <div className="card-heading">
           <div>
-            <h2>{titleMap[activeTab] || "Data Wali Kelas"} ? Semester {semester}</h2>
+            <h2>{titleMap[activeTab] || "Data Wali Kelas"} · Semester {semester}</h2>
             <p>{descMap[activeTab] || "Data wali kelas per siswa."} {isPeriodLocked && <span className="badge amber" style={{ marginLeft: 8 }}>Periode terkunci</span>}</p>
           </div>
           <div className="button-group">
@@ -146,7 +146,7 @@ export function HomeroomPanel({
           <div className="users-toolbar-left">
             <select aria-label="Pilih rombongan belajar" className="users-class-select" value={classroomId} onChange={e => setClassroom(e.target.value)}>
               {activeClasses.length > 1 && <option value="">Semua rombel ({activeClasses.length})</option>}
-              {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} ? Paket {c.program}</option>)}
+              {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
               {!activeClasses.length && <option value="">Belum ada rombel perwalian</option>}
             </select>
             <span className="muted" style={{ fontSize: 12 }}>{sortedStudents.length} warga belajar</span>
@@ -190,11 +190,11 @@ export function HomeroomPanel({
                   </div></div>}
                 <table className="responsive-table ta-table">
                   <thead><tr><th style={{ width: 52 }}>No</th><th style={{ width: 220 }}>Warga belajar</th><th>Ekstrakurikuler (nama, predikat &amp; keterangan)</th></tr></thead>
-                  <tbody>{inputPager.paged.map((s, idx) => { const locked = isLocked(s.id); const d = getDraft(s.id); const appendEkskul = () => { const entry = `${ekskulName} (${ekskulPredikat})${ekskulKet.trim() ? ` ? ${ekskulKet.trim()}` : ""}`; patchDraft(s.id, { extracurricular: d.extracurricular.trim() ? `${d.extracurricular.trim()}\n${entry}` : entry }); }; return (
+                  <tbody>{inputPager.paged.map((s, idx) => { const locked = isLocked(s.id); const d = getDraft(s.id); const appendEkskul = () => { const entry = `${ekskulName} (${ekskulPredikat})${ekskulKet.trim() ? ` — ${ekskulKet.trim()}` : ""}`; patchDraft(s.id, { extracurricular: d.extracurricular.trim() ? `${d.extracurricular.trim()}\n${entry}` : entry }); }; return (
                     <tr key={s.id}>
                       <td data-label="No" className="ta-no-cell">{inputPager.startIdx + idx + 1}</td>
                       <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small>{canEdit && !locked && <button type="button" className="button tiny secondary" style={{ marginTop: 6 }} onClick={appendEkskul}>+ {ekskulName.split(" ")[0]} ({ekskulPredikat})</button>}</td>
-                      <td data-label="Ekstrakurikuler" className="description-cell">{canEdit && !locked ? <textarea className="inline-desc-input" rows={2} placeholder="Contoh: Pramuka (Baik) ? aktif mengikuti kegiatan latihan rutin" value={d.extracurricular} onChange={e => patchDraft(s.id, { extracurricular: e.target.value })} /> : (d.extracurricular || <span className="muted">?</span>)}</td>
+                      <td data-label="Ekstrakurikuler" className="description-cell">{canEdit && !locked ? <textarea className="inline-desc-input" rows={2} placeholder="Contoh: Pramuka (Baik) — aktif mengikuti kegiatan latihan rutin" value={d.extracurricular} onChange={e => patchDraft(s.id, { extracurricular: e.target.value })} /> : (d.extracurricular || <span className="muted">?</span>)}</td>
                     </tr>); })}</tbody>
                 </table>
               </>
