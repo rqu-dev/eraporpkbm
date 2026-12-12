@@ -74,7 +74,7 @@ function sortGrades<T extends { subject: Subject }>(grades: T[]): T[] {
 export const printStyles = `
 @page{size:A4;margin:20mm 20mm 10mm 20mm}
 *{box-sizing:border-box}body{font-family:"Segoe UI",Arial,sans-serif;color:#0f172a;margin:0;background:#fff;font-size:10.5px;line-height:1.45}
-.sheet{break-after:page}.sheet:last-child{break-after:auto}h1{font-size:14.5px;text-align:center;margin:4px 0 10px;letter-spacing:.6px;font-weight:700;text-transform:uppercase;color:#0f172a}.report-title{margin:0 0 10px;padding-bottom:6px;border-bottom:2px solid #0f172a}h2{font-size:11px;margin:12px 0 5px;break-after:avoid;font-weight:700;color:#0f172a}p{margin:3px 0;line-height:1.5}.header{text-align:center;border-bottom:3px double #0f172a;padding-bottom:8px;margin-bottom:6px}.header h2{font-size:15px;margin:4px 0 2px;letter-spacing:.3px}.header p{font-size:9.5px;color:#334155}.header img{height:50px;max-width:100px;object-fit:contain;margin-bottom:3px}.identity{display:grid;grid-template-columns:1.15fr 1fr;gap:4px 18px;margin:8px 0 12px;padding:8px 11px;border:1px solid #cbd5e1;border-radius:4px;background:#fafcff}.identity div{display:flex;line-height:1.4;gap:6px;font-size:10px}.identity span{min-width:108px;color:#334155;font-weight:600;flex-shrink:0}
+.sheet{break-after:page}.sheet:last-child{break-after:auto}h1{font-size:14.5px;text-align:center;margin:4px 0 10px;letter-spacing:.6px;font-weight:700;text-transform:uppercase;color:#0f172a}.report-title{margin:2px 0 10px;padding-bottom:0;border-bottom:0}h2{font-size:11px;margin:12px 0 5px;break-after:avoid;font-weight:700;color:#0f172a}p{margin:3px 0;line-height:1.5}.header{text-align:center;border-bottom:3px double #0f172a;padding-bottom:8px;margin-bottom:8px;position:relative}.header h2{font-size:15px;margin:2px 0 2px;letter-spacing:.4px;text-transform:uppercase}.header p{font-size:9.5px;color:#334155;margin:1px 0}.header .kop-instansi{font-size:10px;font-weight:700;letter-spacing:1px;color:#0f172a;margin:0}.header img{height:54px;max-width:100px;object-fit:contain;position:absolute;left:0;top:2px}.identity{display:grid;grid-template-columns:1fr 1fr;gap:3px 22px;margin:8px 0 12px;padding:0 2px}.identity div{display:flex;line-height:1.45;gap:6px;font-size:10px}.identity span{min-width:132px;color:#1f2937;flex-shrink:0}.identity b{flex-shrink:0}
 table{border-collapse:collapse;width:100%;font-size:10px;table-layout:fixed;border:1.15px solid #1e293b}
 th,td{border:0.85px solid #334155;padding:5px 7px;line-height:1.45;vertical-align:top;overflow-wrap:anywhere}
 th{background:#edf2f7;color:#0f172a;font-weight:700;text-align:left;border-bottom:1.4px solid #1e293b}
@@ -117,17 +117,22 @@ thead{display:table-header-group}tr{break-inside:avoid}
 
 function header(report: Report) {
   const p = report.snapshot.institution;
-  return `<header class="header">${p.logo ? `<img src="${e(p.logo)}" alt="Logo PKBM">` : ""}<h2>${e(p.name)}</h2><p>NPSN ${e(p.npsn)} · ${e(p.address)}</p><p>${e([p.phone, p.email].filter(Boolean).join(" · "))}</p></header>`;
+  const contact = [p.phone, p.email].filter(Boolean).join(" · ");
+  const address = [p.address, p.village ? `Kel. ${p.village}` : "", p.district ? `Kec. ${p.district}` : "", p.city, p.province].filter(Boolean).join(", ");
+  return `<header class="header">${p.logo ? `<img src="${e(p.logo)}" alt="Logo PKBM">` : ""}<p class="kop-instansi">PENDIDIKAN KESETARAAN</p><h2>${e(p.name)}</h2><p>${e(address || p.address)}</p><p>NPSN ${e(p.npsn || "—")}${contact ? ` · ${e(contact)}` : ""}</p></header>`;
 }
 
 function identities(r: Report) {
   const s = r.snapshot;
+  const tahun = r.semester.replace(/\s+(Ganjil|Genap)$/i, "").trim();
+  const sem = /Genap/i.test(r.semester) ? "Genap" : /Ganjil/i.test(r.semester) ? "Ganjil" : r.semester;
   return `<div class="identity">${[
-    ["Nama Peserta Didik", s.student.name], ["Kelas / Paket", `${s.classroom.name} · Paket ${s.classroom.program}`],
-    ["NISN / NIS", `${s.student.nisn || "—"} / ${s.student.nis || "—"}`], ["Fase / Tingkat", `${s.classroom.phase || "—"} / ${s.classroom.level || "—"}`],
-    ["Satuan Pendidikan", s.institution.name], ["Semester", r.semester],
-    ["Alamat", [s.institution.address, s.institution.city].filter(Boolean).join(", ") || "—"], ["Kurikulum", s.institution.curriculum]
-  ].map(([k, v]) => `<div><span>${e(k)}</span><b>:</b> <div>${e(v)}</div></div>`).join("")}</div>`;
+    ["Nama Satuan Pendidikan", s.institution.name], ["Kelas", `${s.classroom.level || s.classroom.name}`],
+    ["Nama Peserta Didik", s.student.name], ["Fase", s.classroom.phase || "—"],
+    ["NISN / NIS", `${s.student.nisn || "—"} / ${s.student.nis || "—"}`], ["Semester", sem],
+    ["Program", `Paket ${s.classroom.program}`], ["Tahun Pelajaran", tahun || r.semester],
+    ["Kurikulum", s.institution.curriculum], ["Rombel", s.classroom.name]
+  ].map(([k, v]) => `<div><span>${e(k)}</span><b>:</b> <div>${e(String(v || "—"))}</div></div>`).join("")}</div>`;
 }
 
 function formatReportDate(reportDate: string) {
@@ -298,7 +303,8 @@ export function reportHtml(r: Report, opts?: PrintOptions, pageIndex = 0) {
   rows += `<tr class="group"><td colspan="2">Ringkasan capaian</td>${showSkk ? `<td class="center">${totalSkk}</td>` : ""}<td class="center">${e(avg)}</td><td>Rata-rata dari ${numericScores.length} mata pelajaran${showSkk ? ` · Total beban ${totalSkk} SKK` : ""}</td></tr>`;
   const pageNumber = opts?.pageStart ? opts.pageStart + pageIndex : undefined;
 
-  return `<section class="sheet report-sheet">${r.status !== "PUBLISHED" ? '<div class="draft">DRAF — BELUM DITERBITKAN</div>' : ""}<h1 class="report-title">LAPORAN HASIL BELAJAR</h1>${identities(r)}<h2>A. Capaian hasil belajar</h2><table><thead><tr><th style="width:5%" class="center">No.</th><th style="width:27%">Mata pelajaran</th>${showSkk ? '<th style="width:7%" class="center">SKK</th>' : ""}<th style="width:9%" class="center">Nilai</th><th>Capaian kompetensi</th></tr></thead><tbody>${rows}</tbody></table>
+  const tahun = r.semester.replace(/\s+(Ganjil|Genap)$/i, "").trim();
+  return `<section class="sheet report-sheet">${r.status !== "PUBLISHED" ? '<div class="draft">DRAF — BELUM DITERBITKAN</div>' : ""}<h1 class="report-title">LAPORAN HASIL BELAJAR<br><span style="font-size:11px;font-weight:600;letter-spacing:.2px">TAHUN PELAJARAN ${e(tahun || r.semester)}</span></h1>${identities(r)}<h2>A. Capaian hasil belajar</h2><table><thead><tr><th style="width:5%" class="center">No.</th><th style="width:27%">Mata pelajaran</th>${showSkk ? '<th style="width:7%" class="center">SKK</th>' : ""}<th style="width:9%" class="center">Nilai</th><th>Capaian kompetensi</th></tr></thead><tbody>${rows}</tbody></table>
   <h2>B. Kokurikuler</h2><table><tbody><tr><td class="description">${e(s.homeroom.cocurricular || "Belum ada kegiatan yang dilaporkan.")}</td></tr></tbody></table>
   ${Object.keys(s.homeroom.rubric || {}).length ? `<table><thead><tr><th>Dimensi profil lulusan</th><th>Hasil pengamatan</th></tr></thead><tbody>${Object.entries(s.homeroom.rubric || {}).map(([name, value]) => `<tr><td>${e(name)}</td><td>${e(value)}</td></tr>`).join("")}</tbody></table>` : ""}
   <h2>C. Ekstrakurikuler dan prestasi</h2><table><tbody><tr><td style="width:28%">Ekstrakurikuler</td><td class="description">${e(s.homeroom.extracurricular || "—")}</td></tr><tr><td>Prestasi</td><td class="description">${e(s.homeroom.achievement || "—")}</td></tr></tbody></table>
