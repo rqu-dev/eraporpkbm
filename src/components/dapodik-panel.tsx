@@ -300,7 +300,7 @@ export function DapodikPanel({
                   padding: "11px 13px",
                   borderRadius: 11,
                   border: `1px solid ${st.active ? "var(--primary)" : st.done ? "color-mix(in srgb, var(--green, #16a34a) 40%, var(--border))" : "var(--border)"}`,
-                  background: st.active ? "var(--primary-soft)" : "var(--surface-alt, #f8fafc)"
+                  background: st.active ? "var(--primary-soft)" : "var(--surface-alt)"
                 }}
               >
                 <span
@@ -313,7 +313,7 @@ export function DapodikPanel({
                     fontSize: 12,
                     fontWeight: 700,
                     flexShrink: 0,
-                    background: st.active ? "var(--primary)" : st.done ? "#16a34a" : "var(--border)",
+                    background: st.active ? "var(--primary)" : st.done ? "var(--green, #16a34a)" : "var(--border)",
                     color: st.active || st.done ? "#fff" : "var(--muted)"
                   }}
                 >
@@ -344,7 +344,7 @@ export function DapodikPanel({
                   const done = idx < stepIndex || progressPct === 100;
                   const current = idx === stepIndex && progressPct < 100;
                   return (
-                    <div key={label} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: done ? "#15803d" : current ? "var(--text)" : "var(--muted)", fontWeight: current ? 600 : 400 }}>
+                    <div key={label} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: done ? "var(--green)" : current ? "var(--text)" : "var(--muted)", fontWeight: current ? 600 : 400 }}>
                       {done ? <CheckCircle2 size={14} /> : current ? <LoaderCircle size={14} className="spin" /> : <span style={{ width: 14, textAlign: "center" }}>•</span>}
                       <span>{label}</span>
                     </div>
@@ -364,9 +364,9 @@ export function DapodikPanel({
                 gap: 10,
                 padding: "10px 14px",
                 borderRadius: 10,
-                border: `1px solid ${lastResult.ok ? "#bbf7d0" : "#fecaca"}`,
-                background: lastResult.ok ? "#f0fdf4" : "#fef2f2",
-                color: lastResult.ok ? "#166534" : "#991b1b",
+                border: `1px solid ${lastResult.ok ? "color-mix(in srgb, var(--green) 35%, var(--border))" : "color-mix(in srgb, #dc2626 35%, var(--border))"}`,
+                background: lastResult.ok ? "color-mix(in srgb, var(--green) 10%, var(--surface))" : "color-mix(in srgb, #dc2626 10%, var(--surface))",
+                color: lastResult.ok ? "var(--green)" : "#dc2626",
                 fontSize: 13
               }}
             >

@@ -584,7 +584,7 @@ export function ObjectivesPanel({
         )}
 
         {/* Baris filter terstruktur dengan label jelas */}
-        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", background: "var(--surface-muted, #f8fafc)", display: "grid", gap: 12 }}>
+        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", background: "var(--surface-alt)", display: "grid", gap: 12 }}>
           <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", alignItems: "end" }}>
             {programs.length > 1 && (
               <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>

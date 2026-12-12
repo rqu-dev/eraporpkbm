@@ -266,7 +266,7 @@ export function AnalyticsPanel({
           </div>
         </div>
 
-        <div style={{ padding: "12px 18px", borderTop: "1px solid var(--border)", background: "var(--surface-muted, #f8fafc)", display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+        <div style={{ padding: "12px 18px", borderTop: "1px solid var(--border)", background: "var(--surface-alt)", display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
           <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
             Jenjang Paket
             <select value={program} onChange={e => { setProgram(e.target.value); setClassroom(""); setSubject(""); }}>

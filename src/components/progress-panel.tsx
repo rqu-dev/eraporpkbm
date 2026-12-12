@@ -242,8 +242,8 @@ export function ProgressPanel({
               <table className="ta-table">
                 <thead>
                   <tr>
-                    <th style={{ width: "44px", position: "sticky", left: 0, zIndex: 2, background: "var(--surface-2, #f8fafc)" }}>No</th>
-                    <th style={{ minWidth: "185px", position: "sticky", left: 44, zIndex: 2, background: "var(--surface-2, #f8fafc)", boxShadow: "2px 0 6px -2px rgba(15,23,42,.08)" }}>Warga belajar</th>
+                    <th style={{ width: "44px", position: "sticky", left: 0, zIndex: 2, background: "var(--surface-alt)" }}>No</th>
+                    <th style={{ minWidth: "185px", position: "sticky", left: 44, zIndex: 2, background: "var(--surface-alt)", boxShadow: "2px 0 6px -2px rgba(15,23,42,.08)" }}>Warga belajar</th>
                     {classSubjects.map(s => (
                       <th key={s.id} title={subjectTitle(s)} style={{ textAlign: "center", minWidth: "96px", maxWidth: "135px", whiteSpace: "normal", lineHeight: 1.3 }}>
                         {subjectTitle(s)}

@@ -94,16 +94,16 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
   return (
     <main>
       <style>{`${printStyles}\n${paperCss("a4")}`}</style>
-      <header className="guide-page no-print" style={{ maxWidth: 880, margin: "20px auto", padding: "22px 24px", background: "#fff", borderRadius: 14, border: "1px solid #e2e8f0" }}>
+      <header className="guide-page no-print" style={{ maxWidth: 880, margin: "20px auto", padding: "22px 24px", background: "var(--surface)", borderRadius: 14, border: "1px solid var(--border)" }}>
         <div className="card-heading" style={{ padding: 0, flexWrap: "wrap", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
             {student.photo && (
-              <img src={student.photo} alt={`Foto ${student.name}`} style={{ width: 54, height: 72, objectFit: "cover", borderRadius: 8, border: "1px solid #cbd5e1", flexShrink: 0 }} />
+              <img src={student.photo} alt={`Foto ${student.name}`} style={{ width: 54, height: 72, objectFit: "cover", borderRadius: 8, border: "1px solid var(--border)", flexShrink: 0 }} />
             )}
             <div>
               <span className="eyebrow">PORTAL WARGA BELAJAR &amp; ORANG TUA</span>
               <h1 style={{ margin: "6px 0 4px", textAlign: "left", fontSize: 22 }}>{student.name}</h1>
-              <p style={{ margin: 0, color: "#475569" }}>
+              <p style={{ margin: 0, color: "var(--muted)" }}>
                 NISN {student.nisn || "—"} · Orang tua/wali: {student.guardian || "—"} · {latestPerSem.length} semester terbit
               </p>
             </div>
@@ -116,7 +116,7 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
           </div>
         </div>
 
-        <nav aria-label="Menu Portal Siswa" className="subtab-bar" style={{ marginTop: 16, padding: "8px 0 0", borderTop: "1px solid #e2e8f0", borderBottom: 0, background: "transparent" }}>
+        <nav aria-label="Menu Portal Siswa" className="subtab-bar" style={{ marginTop: 16, padding: "8px 0 0", borderTop: "1px solid var(--border)", borderBottom: 0, background: "transparent" }}>
           <a className={`subtab-btn ${activeTab === "overview" ? "active" : ""}`} href="/portal">
             1. Profil &amp; Perkembangan
           </a>
@@ -132,29 +132,29 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
 
         {activeTab === "overview" && latest && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 10, marginTop: 18 }}>
-            <div style={{ padding: "12px 14px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
-              <small style={{ color: "#64748b", display: "block" }}>Rata-rata Kumulatif</small>
-              <strong style={{ fontSize: 20, color: "#0f172a" }}>{cumulativeAvg}</strong>
+            <div style={{ padding: "12px 14px", borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+              <small style={{ color: "var(--muted)", display: "block" }}>Rata-rata Kumulatif</small>
+              <strong style={{ fontSize: 20, color: "var(--text)" }}>{cumulativeAvg}</strong>
             </div>
-            <div style={{ padding: "12px 14px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
-              <small style={{ color: "#64748b", display: "block" }}>Total SKK Terbit</small>
-              <strong style={{ fontSize: 20, color: "#0f172a" }}>{totalSkk} SKK</strong>
+            <div style={{ padding: "12px 14px", borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+              <small style={{ color: "var(--muted)", display: "block" }}>Total SKK Terbit</small>
+              <strong style={{ fontSize: 20, color: "var(--text)" }}>{totalSkk} SKK</strong>
             </div>
-            <div style={{ padding: "12px 14px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
-              <small style={{ color: "#64748b", display: "block" }}>Kehadiran Terakhir</small>
-              <strong style={{ fontSize: 16, color: "#0f172a" }}>
+            <div style={{ padding: "12px 14px", borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+              <small style={{ color: "var(--muted)", display: "block" }}>Kehadiran Terakhir</small>
+              <strong style={{ fontSize: 16, color: "var(--text)" }}>
                 {latest.snapshot.homeroom.sick}S · {latest.snapshot.homeroom.permitted}I · {latest.snapshot.homeroom.absent}A
               </strong>
             </div>
-            <div style={{ padding: "12px 14px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
-              <small style={{ color: "#64748b", display: "block" }}>Rombel Terakhir</small>
-              <strong style={{ fontSize: 16, color: "#0f172a" }}>{latest.snapshot.classroom.name} (Paket {latest.snapshot.classroom.program})</strong>
+            <div style={{ padding: "12px 14px", borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
+              <small style={{ color: "var(--muted)", display: "block" }}>Rombel Terakhir</small>
+              <strong style={{ fontSize: 16, color: "var(--text)" }}>{latest.snapshot.classroom.name} (Paket {latest.snapshot.classroom.program})</strong>
             </div>
           </div>
         )}
 
         {activeTab === "overview" && trendPoints.length > 0 && (
-          <div style={{ marginTop: 18, padding: "14px 16px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
+          <div style={{ marginTop: 18, padding: "14px 16px", borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)" }}>
             <strong style={{ display: "block", marginBottom: 8, fontSize: 13 }}>Grafik Perkembangan Rata-rata Nilai</strong>
             <PortalTrendSvg points={trendPoints} />
           </div>
