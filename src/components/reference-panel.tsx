@@ -6,7 +6,7 @@ import type { Boot, Classroom, Student, Subject } from "@/lib/types";
 import { AlpineModal, confirmAction } from "./alpine-dialog";
 import { TablePaginationBar } from "./table-pagination";
 
-type RefTab = "subjects" | "curriculum" | "calendar";
+type RefTab = "subjects" | "curriculum";
 type RefSource = "local" | "lessons" | "dapodik";
 
 export function ReferencePanel({
@@ -43,8 +43,8 @@ export function ReferencePanel({
   const [addVersionOpen, setAddVersionOpen] = useState(false);
 
   const lessonsCount = data.dapodikLessons?.length || 0;
-  const activeSubjectIds = new Set(activeSubjects.map(s => s.id));
-  const activeObjectivesCount = data.objectives.filter(o => activeSubjectIds.has(o.subjectId)).length;
+  void activeClasses;
+  void activeStudents;
 
   useEffect(() => {
     if (tab !== "subjects") return;
@@ -138,9 +138,6 @@ export function ReferencePanel({
           </button>
           <button type="button" className={`subtab-btn ${tab === "curriculum" ? "active" : ""}`} onClick={() => setTab("curriculum")}>
             2. Acuan Kurikulum &amp; Regulasi ({data.curriculumVersions.length})
-          </button>
-          <button type="button" className={`subtab-btn ${tab === "calendar" ? "active" : ""}`} onClick={() => setTab("calendar")}>
-            3. Tanggal Rapor &amp; Kesiapan Semester
           </button>
         </div>
 
@@ -398,84 +395,6 @@ export function ReferencePanel({
           </>
         )}
 
-        {tab === "calendar" && (
-          <div className="form-panel stack" style={{ paddingTop: 18 }}>
-            <div className="settings-columns">
-              <form
-                className="card"
-                style={{ boxShadow: "none" }}
-                onSubmit={e => {
-                  e.preventDefault();
-                  void onAct(
-                    { action: "report-date", semester, previous: data.institution.reportDate, date: new FormData(e.currentTarget).get("date") },
-                    "Tanggal penerbitan rapor berhasil disimpan."
-                  );
-                }}
-              >
-                <div className="card-heading">
-                  <div>
-                    <h2>Tanggal Penerbitan Rapor · {semester}</h2>
-                    <p>Dicetak pada blok tanda tangan Wali Kelas &amp; Kepala PKBM untuk semester aktif.</p>
-                  </div>
-                </div>
-                <div className="form-panel stack">
-                  <label>
-                    Tanggal Rapor Semester {semester}
-                    <input
-                      key={`${semester}:${data.institution.reportDate}`}
-                      name="date"
-                      type="date"
-                      defaultValue={data.institution.reportDate}
-                      required
-                    />
-                    <small>Setiap pergantian semester menyimpan tanggal rapor tersendiri dan tidak mengubah snapshot rapor lama.</small>
-                  </label>
-                  <button className="button primary align-start" disabled={busy}>
-                    <Check size={16} />Simpan Tanggal Rapor
-                  </button>
-                </div>
-              </form>
-
-              <section className="card" style={{ boxShadow: "none" }}>
-                <div className="card-heading">
-                  <div>
-                    <h2>Kesiapan Struktur Akademik · {semester}</h2>
-                    <p>Ringkasan referensi per jenjang paket pada semester aktif ({activeObjectivesCount} total TP).</p>
-                  </div>
-                </div>
-                <div className="table-scroll">
-                  <table>
-                    <thead>
-                      <tr><th>Paket</th><th>Rombel</th><th>Warga</th><th>Mapel</th><th>Acuan CP</th></tr>
-                    </thead>
-                    <tbody>
-                      {(["A", "B", "C"] as const).map(pkg => {
-                        const cls = activeClasses.filter(c => c.program === pkg);
-                        const clsIds = new Set(cls.map(c => c.id));
-                        const stds = activeStudents.filter(s => clsIds.has(s.classroomId));
-                        const subjs = activeSubjects.filter(s => s.program === pkg);
-                        const refs = data.curriculumVersions.filter(v => v.program === pkg);
-                        return (
-                          <tr key={pkg}>
-                            <td><span className="badge blue">Paket {pkg}</span></td>
-                            <td><strong>{cls.length}</strong></td>
-                            <td>{stds.length}</td>
-                            <td>{subjs.length}</td>
-                            <td>
-                              <span className={`badge ${refs.length > 0 ? "green" : "neutral"}`}>
-                                {refs.length > 0 ? `${refs.length} versi` : "Belum ada"}
-                              </span>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              </section>
-            </div>
-          </div>
-        )}
       </section>
 
       <AlpineModal

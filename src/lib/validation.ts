@@ -2,6 +2,7 @@ import { z } from "zod";
 const text = z.string().trim().max(300);
 const id = z.string().min(1).max(150);
 const program = z.enum(["A", "B", "C"]);
+export const rasterDataUri = z.string().max(500_000).refine(v => !v || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v), "Gambar harus PNG/JPEG/WebP");
 export const schemas = {
   classrooms: z.object({ name: text.min(1), program, phase: text, level: text, semester: text.min(1), tutorId: text, waliId: text }),
   students: z.object({
@@ -29,13 +30,37 @@ export const schemas = {
     motherJob: text.optional(),
     guardianAddress: z.string().trim().max(500).optional(),
     guardianPhone: text.optional(),
-    guardianJob: text.optional()
+    guardianJob: text.optional(),
+    photo: rasterDataUri.optional()
   }),
-  subjects: z.object({ name: text.min(1), code: text.min(1), dapodikId: z.string().trim().max(120).regex(/^[0-9]*$/, "ID mapel Dapodik harus berupa angka.").optional(), program, group: z.enum(["Umum", "Pemberdayaan", "Keterampilan"]), skk: z.coerce.number().min(0).max(1000), teacherId: text, semester: text.min(1), order: z.coerce.number().int().min(0).max(999).optional(), reportName: text.optional() }),
-  objectives: z.object({ subjectId: id, code: text.min(1), description: z.string().trim().min(1).max(3000), criterion: z.string().max(3000), experience: z.enum(["Memahami", "Mengaplikasi", "Merefleksi"]), learningOutcome: z.string().max(5000).optional(), reference: text.optional() }),
+  subjects: z.object({ name: text.min(1), code: text.min(1), dapodikId: z.string().trim().max(120).regex(/^[0-9]*$/, "ID mapel Dapodik harus berupa angka.").optional(), program, group: z.enum(["Umum", "Pilihan", "Pemberdayaan", "Keterampilan"]), skk: z.coerce.number().min(0).max(1000), teacherId: text, semester: text.min(1), order: z.coerce.number().int().min(0).max(999).optional(), reportName: text.optional() }),
+  objectives: z.object({
+    subjectId: id,
+    code: text.min(1),
+    description: z.string().trim().min(1).max(3000),
+    criterion: z.string().max(3000),
+    experience: z.enum(["Memahami", "Mengaplikasi", "Merefleksi"]),
+    phase: z.union([z.enum(["A", "B", "C", "D", "E", "F"]), z.literal("")]).optional().transform(v => v || undefined),
+    kktpType: z.enum(["deskripsi", "rubrik", "interval"]).optional(),
+    kktpMinScore: z.union([z.coerce.number().min(0).max(100), z.null()]).optional(),
+    learningOutcome: z.string().max(5000).optional(),
+    reference: text.optional()
+  }),
   assessments: z.object({ name: text.min(1), classroomId: id, subjectId: id, objectiveId: text, type: z.enum(["Formatif", "Sumatif"]), weight: z.coerce.number().min(0).max(1000), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }).refine(a => a.type !== "Sumatif" || a.weight > 0, "Bobot sumatif harus lebih besar dari nol"),
   assessmentScores: z.object({ assessmentId: id, studentId: id, score: z.number().min(0).max(100).nullable(), feedback: z.string().max(3000) }),
-  grades: z.object({ studentId: id, subjectId: id, semester: text.min(1), score: z.number().min(0).max(100).nullable(), description: z.string().trim().max(3000), achievedObjectiveIds: z.array(id).max(30).optional(), improvementObjectiveIds: z.array(id).max(30).optional() }),
+  grades: z.object({
+    studentId: id,
+    subjectId: id,
+    semester: text.min(1),
+    score: z.number().min(0).max(100).nullable(),
+    description: z.string().trim().max(3000),
+    achievedObjectiveIds: z.array(id).max(30).optional(),
+    improvementObjectiveIds: z.array(id).max(30).optional(),
+    originalScore: z.number().min(0).max(100).nullable().optional(),
+    remedialScore: z.number().min(0).max(100).nullable().optional(),
+    remedialPolicy: z.enum(["tertinggi", "terbaru"]).optional(),
+    remedialNote: z.string().trim().max(500).optional()
+  }),
   homeroom: z.object({ studentId: id, semester: text.min(1), sick: z.coerce.number().int().min(0).max(366), permitted: z.coerce.number().int().min(0).max(366), absent: z.coerce.number().int().min(0).max(366), note: z.string().max(3000), extracurricular: z.string().max(3000), cocurricular: z.string().max(3000), achievement: z.string().max(3000), decision: text }),
   users: z.object({ name: text.min(1), titlePrefix: z.string().trim().max(40).optional(), titleSuffix: z.string().trim().max(80).optional(), email: z.email().max(254).transform(s => s.toLowerCase()), username: z.string().trim().toLowerCase().max(64).regex(/^(?:[a-z0-9][a-z0-9._-]*)?$/, "Username hanya boleh berisi huruf kecil, angka, titik, garis bawah atau tanda hubung.").optional(), role: z.enum(["admin", "operator", "tutor", "wali", "kepala"]), active: z.boolean(), nip: z.string().trim().max(30).optional(), password: z.string().min(10).max(128).optional() }),
   assignments: z.object({ userId: id, subjectId: id, classroomId: id })
@@ -51,7 +76,6 @@ export const gtkRecordSchema = z.object({
   version: z.number().int().min(0),
   assignments: z.array(z.object({ subjectId: id, classroomId: id })).max(100)
 });
-const rasterDataUri = z.string().max(500_000).refine(v => !v || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v), "Gambar harus PNG/JPEG/WebP");
 export const institutionSchema = z.object({
   name: text.min(1),
   npsn: z.string().regex(/^([A-Za-z0-9]{1,20})?$/, "NPSN maksimal 20 karakter huruf/angka atau kosong"),
@@ -68,6 +92,7 @@ export const institutionSchema = z.object({
   signatureLayout: z.enum(["resmi-2-baris", "sejajar-3-kolom"]).optional(),
   headSignature: rasterDataUri.optional(),
   showSkkOnReport: z.boolean().optional(),
+  enabledPrograms: z.array(program).min(1).max(3).optional(),
   phone: text,
   email: z.union([z.email(), z.literal("")]),
   semester: text.min(1),

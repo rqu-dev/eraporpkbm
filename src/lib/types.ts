@@ -28,14 +28,63 @@ export interface Student extends Base {
   guardianAddress?: string;
   guardianPhone?: string;
   guardianJob?: string;
+  photo?: string;
 }
-export interface Subject extends Base { name: string; code: string; dapodikId?: string; program: "A" | "B" | "C"; group: "Umum" | "Pemberdayaan" | "Keterampilan"; skk: number; teacherId: string; semester: string; order?: number; reportName?: string }
-export interface Objective extends Base { subjectId: string; code: string; description: string; criterion: string; experience: "Memahami" | "Mengaplikasi" | "Merefleksi"; learningOutcome?: string; reference?: string; curriculumVersionId?: string }
+export interface Subject extends Base { name: string; code: string; dapodikId?: string; program: "A" | "B" | "C"; group: "Umum" | "Pilihan" | "Pemberdayaan" | "Keterampilan"; skk: number; teacherId: string; semester: string; order?: number; reportName?: string }
+export type KktpApproach = "deskripsi" | "rubrik" | "interval";
+export interface KktpIntervalBand {
+  min: number;
+  max: number;
+  label: string;
+  followUp: string;
+}
+export interface KktpConfig {
+  approach: KktpApproach;
+  passThreshold?: number;
+  minRubricLevel?: "Layak" | "Cakap" | "Mahir";
+  criteriaText?: string;
+  intervals?: KktpIntervalBand[];
+  updatedAt?: string;
+}
+export interface Objective extends Base {
+  subjectId: string;
+  code: string;
+  description: string;
+  criterion: string;
+  experience: "Memahami" | "Mengaplikasi" | "Merefleksi";
+  phase?: "A" | "B" | "C" | "D" | "E" | "F";
+  kktpType?: KktpApproach;
+  kktpMinScore?: number | null;
+  learningOutcome?: string;
+  reference?: string;
+  curriculumVersionId?: string;
+}
 export interface Assessment extends Base { name: string; classroomId: string; subjectId: string; objectiveId: string; type: "Formatif" | "Sumatif"; weight: number; date: string }
 export interface AssessmentScore extends Base { assessmentId: string; studentId: string; score: number | null; feedback: string }
 export interface GradeCalculation { formula: string; at: string; inputs: { assessmentId: string; version: number; weight: number; score?: AssessmentScore }[] }
-export interface Grade extends Base { studentId: string; subjectId: string; semester: string; score: number | null; description: string; calculation?: GradeCalculation; achievedObjectiveIds?: string[]; improvementObjectiveIds?: string[] }
-export interface Homeroom extends Base { studentId: string; semester: string; sick: number; permitted: number; absent: number; note: string; extracurricular: string; cocurricular: string; achievement: string; decision: string; rubric?: Record<string, string> }
+export type GradeWorkflowStatus = "DRAF" | "TERKIRIM" | "PERLU_REVISI" | "TERVERIFIKASI";
+export interface Grade extends Base {
+  studentId: string;
+  subjectId: string;
+  semester: string;
+  score: number | null;
+  description: string;
+  calculation?: GradeCalculation;
+  achievedObjectiveIds?: string[];
+  improvementObjectiveIds?: string[];
+  originalScore?: number | null;
+  remedialScore?: number | null;
+  remedialPolicy?: "tertinggi" | "terbaru";
+  remedialNote?: string;
+  workflowStatus?: GradeWorkflowStatus;
+  reviewNote?: string;
+  submittedAt?: string;
+  reviewedBy?: string;
+  reviewedAt?: string;
+}
+export type HabitCode = "K1" | "K2" | "K3" | "K4" | "K5" | "K6" | "K7";
+export type HabitRating = "SB" | "B" | "MB" | "PB" | "BT";
+export interface Homeroom extends Base { studentId: string; semester: string; sick: number; permitted: number; absent: number; note: string; extracurricular: string; cocurricular: string; achievement: string; decision: string; rubric?: Record<string, string>; habits?: Partial<Record<HabitCode, HabitRating>> }
 export interface Account extends Base { name: string; titlePrefix?: string; titleSuffix?: string; email: string; role: Role; extraRoles?: Role[]; active: boolean; nip?: string; username?: string; mustChangePassword?: boolean }
 export interface CurriculumVersion { id: string; title: string; edition: string; source: string; program: string; content: string; at: string }
 export interface Assignment extends Base { userId: string; subjectId: string; classroomId: string }
@@ -56,6 +105,7 @@ export interface Institution {
   signatureLayout?: "resmi-2-baris" | "sejajar-3-kolom";
   headSignature?: string;
   showSkkOnReport?: boolean;
+  enabledPrograms?: ("A" | "B" | "C")[];
   phone: string;
   email: string;
   semester: string;
@@ -98,6 +148,18 @@ export interface LearningAnalysisReport {
     atRiskCount: number;
   };
 }
+export interface GradingLock {
+  locked: boolean;
+  lockDate?: string;
+  lockedClassIds?: string[];
+  note?: string;
+}
+export interface CentralSyncConfirmation {
+  status: "unconfirmed" | "confirmed" | "failed";
+  actor: string;
+  at: string;
+  note?: string;
+}
 export interface Boot {
   user: Account; institution: Institution; classrooms: Classroom[]; students: Student[]; subjects: Subject[];
   curriculumVersions: CurriculumVersion[]; objectives: Objective[]; assessments: Assessment[]; assessmentScores: AssessmentScore[];
@@ -109,9 +171,13 @@ export interface Boot {
   dapodikLessons?: DapodikLesson[];
   jobs?: BatchJob[];
   sentReceipts?: Record<string, { sent: number; total: number }>;
+  centralSyncConfirmations?: Record<string, CentralSyncConfirmation>;
   aiPolicy: AiRolePolicy;
   aiConfig?: AiConfig;
   serverHost?: string;
   impersonator?: { id: string; name: string } | null;
   supplementVisibility?: Record<string, boolean>;
+  gradingLock?: GradingLock;
+  extracurricularCatalog?: string[];
+  kktpConfigs?: Record<string, KktpConfig>;
 }

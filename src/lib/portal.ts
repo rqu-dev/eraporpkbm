@@ -1,5 +1,5 @@
 import { createHash, randomBytes } from "node:crypto";
-import { all, audit, db, get, institution, transaction } from "./db";
+import { all, audit, db, get, institution, setting, transaction } from "./db";
 import { assertRole } from "./service";
 import type { Account, Classroom, Report, Student } from "./types";
 
@@ -80,6 +80,11 @@ export function batchPortalKeys(
 export function portalStudent(key: string) {
   const row = db().prepare("SELECT student_id FROM portal_keys WHERE hash=? AND expires>?").get(digest(key), Date.now()) as { student_id: string } | undefined;
   return row && get<Student>("students", row.student_id);
+}
+
+export function portalSupplementVisible(studentId: string) {
+  const map = setting<Record<string, boolean>>("supplementVisibility", {});
+  return map[studentId] !== false;
 }
 
 export function portalReports(student: Student) {

@@ -406,11 +406,9 @@ export async function analyzeLearningWithAi(user: Account, raw: unknown): Promis
   // Scoped strictly to user's role & assignments
   const visibleClasses = all<Classroom>("classrooms").filter(c =>
     c.semester === semester && (
-      canAccessClass(user, c) ||
-      (user.role === "tutor" && (
-        assignments.some(a => a.userId === user.id && a.classroomId === c.id) ||
-        allSubjects.some(s => s.teacherId === user.id && s.program === c.program)
-      ))
+      user.role === "tutor"
+        ? allSubjects.some(s => s.program === c.program && canTeach(user, s, c, assignments))
+        : canAccessClass(user, c)
     )
   ).filter(c => (!input.program || c.program === input.program) && (!input.classroomId || c.id === input.classroomId));
 
@@ -419,13 +417,19 @@ export async function analyzeLearningWithAi(user: Account, raw: unknown): Promis
   const studentIds = new Set(students.map(s => s.id));
 
   const visibleSubjects = allSubjects.filter(s =>
-    visibleClasses.some(c => c.program === s.program) &&
+    visibleClasses.some(c => c.program === s.program && (user.role !== "tutor" || canTeach(user, s, c, assignments))) &&
     (!input.subjectId || s.id === input.subjectId) &&
     (user.role !== "tutor" || s.teacherId === user.id || assignments.some(a => a.userId === user.id && a.subjectId === s.id))
   );
   const subjectIds = new Set(visibleSubjects.map(s => s.id));
 
-  const grades = all<Grade>("grades").filter(g => g.semester === semester && studentIds.has(g.studentId) && subjectIds.has(g.subjectId));
+  const grades = all<Grade>("grades").filter(g => {
+    const student = students.find(s => s.id === g.studentId);
+    const subject = visibleSubjects.find(s => s.id === g.subjectId);
+    const classroom = student ? classMap.get(student.classroomId) : undefined;
+    return g.semester === semester && studentIds.has(g.studentId) && subjectIds.has(g.subjectId) &&
+      !!classroom && !!subject && (user.role !== "tutor" || canTeach(user, subject, classroom, assignments));
+  });
   const scoredGrades = grades.filter(g => g.score !== null);
   const scores = scoredGrades.map(g => g.score as number);
   const averageScore = scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 100) / 100 : null;
@@ -435,7 +439,8 @@ export async function analyzeLearningWithAi(user: Account, raw: unknown): Promis
 
   const expectedGrades = students.reduce((sum, st) => {
     const cls = classMap.get(st.classroomId);
-    return sum + visibleSubjects.filter(s => s.program === cls?.program).length;
+    return sum + visibleSubjects.filter(s => s.program === cls?.program &&
+      (user.role !== "tutor" || (!!cls && canTeach(user, s, cls, assignments)))).length;
   }, 0);
   const emptyGrades = Math.max(0, expectedGrades - scoredGrades.length);
 

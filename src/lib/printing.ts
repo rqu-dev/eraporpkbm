@@ -83,11 +83,36 @@ thead{display:table-header-group}tr{break-inside:avoid}
 .group td{font-weight:700;background:#f1f5f9;color:#0f172a;border-top:1.2px solid #1e293b}
 .summary-row td{font-weight:700;background:#f8fafc;color:#0f172a;border-top:1.4px solid #1e293b}
 .description{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left}.center{text-align:center}
-.signatures{display:flex;justify-content:space-between;gap:15px;margin-top:26px;break-inside:avoid}.signatures>div{text-align:center;width:31%;line-height:1.6}.signatures strong{display:block;margin-top:50px;text-decoration:underline}.signatures-official{margin-top:24px;break-inside:avoid}.sig-row{display:flex;justify-content:space-between;gap:24px}.sig-row>div{text-align:center;width:44%;line-height:1.6}.sig-center{text-align:center;width:48%;margin:20px auto 0;line-height:1.6}.sig-name{display:block;margin-top:50px;font-weight:700;text-decoration:underline}.sig-name-img{display:block;margin-top:6px;font-weight:700;text-decoration:underline}.sig-img{display:block;height:46px;max-width:155px;object-fit:contain;margin:4px auto 0}.sig-nip{display:block;font-size:9.5px;color:#334155}.doc-footer{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;border-top:1px solid #94a3b8;margin-top:22px;padding-top:8px;break-inside:avoid}.doc-id{font-size:7.5px;color:#475569;overflow-wrap:anywhere;line-height:1.55}.doc-footer .doc-id{border-top:0;margin-top:0;padding-top:0}.doc-qr{flex-shrink:0;border:1px solid #cbd5e1;padding:3px;background:#fff}.doc-id-standalone{font-size:7.5px;color:#475569;border-top:1px solid #94a3b8;margin-top:20px;padding-top:8px;overflow-wrap:anywhere;line-height:1.55}.print-version{margin-top:10px;padding-top:6px;border-top:1px solid #e2e8f0;font-size:7.5px;color:#64748b;text-align:right;break-inside:avoid}.supplement .print-version{margin-top:8mm;border-top-color:#cbd5e1}.draft{border:1.5px dashed #b45309;background:#fffbeb;text-align:center;padding:6px;letter-spacing:2.5px;color:#92400e;font-weight:700;margin-bottom:12px}.cover{text-align:center;padding-top:72px;min-height:940px;border:2px double #1e293b;padding-left:24px;padding-right:24px;padding-bottom:30px}.cover h1{font-size:23px;line-height:1.55;letter-spacing:1.8px}.cover h2{font-size:19px;margin:16px 0}.cover img{width:118px;height:118px;object-fit:contain;margin:48px auto}.cover .cover-placeholder{height:130px;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:56px;margin:30px 0}.cover .student-box{border:1.5px solid #1e293b;max-width:340px;padding:18px 22px;margin:30px auto;border-radius:4px}.student-box strong{font-size:15px;display:block;margin:6px 0 8px}.report-long td{break-inside:auto}h2+table{break-before:avoid}
+.signatures{display:flex;justify-content:space-between;gap:15px;margin-top:26px;break-inside:avoid}.signatures>div{text-align:center;width:31%;line-height:1.6}.signatures strong{display:block;margin-top:50px;text-decoration:underline}.signatures-official{margin-top:24px;break-inside:avoid}.sig-row{display:flex;justify-content:space-between;gap:24px}.sig-row>div{text-align:center;width:44%;line-height:1.6}.sig-center{text-align:center;width:48%;margin:20px auto 0;line-height:1.6}.sig-name{display:block;margin-top:50px;font-weight:700;text-decoration:underline}.sig-name-img{display:block;margin-top:6px;font-weight:700;text-decoration:underline}.sig-img{display:block;height:46px;max-width:155px;object-fit:contain;margin:4px auto 0}.sig-nip{display:block;font-size:9.5px;color:#334155}.doc-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;border-top:0.75px solid #cbd5e1;margin-top:18px;padding-top:6px;break-inside:avoid;font-size:8px;color:#64748b}.doc-id{display:flex;justify-content:space-between;align-items:center;gap:12px;flex:1;line-height:1.4}.doc-ver{font-weight:600;color:#475569}.doc-qr{flex-shrink:0;border:1px solid #e2e8f0;padding:2px;background:#fff}.doc-qr svg{width:54px;height:54px;display:block}.doc-id-standalone{display:flex;justify-content:space-between;align-items:center;font-size:8px;color:#64748b;border-top:0.75px solid #cbd5e1;margin-top:16px;padding-top:6px}.print-version{margin-top:8px;padding-top:5px;border-top:0.75px solid #e2e8f0;font-size:8px;color:#64748b;text-align:right;break-inside:avoid}.supplement .print-version{margin-top:6mm;border-top-color:#cbd5e1}.draft{border:1.5px dashed #b45309;background:#fffbeb;text-align:center;padding:6px;letter-spacing:2.5px;color:#92400e;font-weight:700;margin-bottom:12px}.cover{text-align:center;padding-top:72px;min-height:940px;border:2px double #1e293b;padding-left:24px;padding-right:24px;padding-bottom:30px}.cover h1{font-size:23px;line-height:1.55;letter-spacing:1.8px}.cover h2{font-size:19px;margin:16px 0}.cover img{width:118px;height:118px;object-fit:contain;margin:48px auto}.cover .cover-placeholder{height:130px;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:56px;margin:30px 0}.cover .student-box{border:1.5px solid #1e293b;max-width:340px;padding:18px 22px;margin:30px auto;border-radius:4px}.student-box strong{font-size:15px;display:block;margin:6px 0 8px}.report-long td{break-inside:auto}h2+table{break-before:avoid}
 .receipt{margin-top:12px}.receipt td{height:9mm;vertical-align:middle}.receipt th{text-align:center}.receipt-sign{margin:14mm 0 0 auto;width:42%;break-inside:avoid;line-height:1.7}.receipt-sign p{margin:0}.receipt-sign .sig-name{margin-top:16mm}
 .leger-sheet table{font-size:8.6px;table-layout:auto}.leger-sheet th,.leger-sheet td{padding:4px 5px}
-@media screen{body{background:#eef2f7}.sheet{background:#fff;max-width:820px;margin:20px auto;padding:38px;box-shadow:0 4px 24px rgba(15,23,42,.08);border-radius:4px}.sheet.leger-sheet{max-width:1140px}.cover{min-height:980px}}
-@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.no-print{display:none!important}.sheet{padding:0;margin:0;width:auto;box-shadow:none;border-radius:0}.cover{border:2px double #0f172a;padding:60px 24px 28px}}
+@media screen{
+  body{background:#dde4ee;color:#0f172a;padding-bottom:48px}
+  .print-studio-header{position:sticky;top:0;z-index:50;background:rgba(255,255,255,.94);backdrop-filter:blur(10px);border-bottom:1px solid #cbd5e1;box-shadow:0 2px 12px rgba(15,23,42,.06)}
+  .print-studio-bar{max-width:1180px;margin:0 auto;padding:10px 18px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+  .print-studio-left,.print-studio-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .ps-divider{width:1px;height:24px;background:#e2e8f0;margin:0 2px}
+  .ps-doc-meta{display:flex;align-items:center;gap:10px}
+  .ps-doc-icon{width:32px;height:32px;border-radius:8px;background:#eff6ff;color:#2563eb;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+  .ps-doc-meta strong{display:block;font-size:13px;color:#0f172a;line-height:1.25}
+  .ps-doc-meta small{display:block;font-size:11px;color:#64748b;margin-top:1px}
+  .ps-btn{display:inline-flex;align-items:center;gap:6px;padding:7px 13px;border-radius:8px;font-size:12px;font-weight:600;text-decoration:none;border:1px solid transparent;cursor:pointer;transition:all .15s;line-height:1.3}
+  .ps-btn-primary{background:#2563eb;color:#fff;border-color:#2563eb}.ps-btn-primary:hover{background:#1d4ed8}
+  .ps-btn-secondary{background:#0f172a;color:#fff;border-color:#0f172a}.ps-btn-secondary:hover{background:#1e293b}
+  .ps-btn-ghost{background:#fff;color:#334155;border-color:#cbd5e1}.ps-btn-ghost:hover,.ps-btn-ghost.is-open{background:#f1f5f9;color:#0f172a;border-color:#94a3b8}
+  .ps-zoom-group{display:inline-flex;align-items:center;gap:4px;padding:3px 6px;border-radius:8px;border:1px solid #cbd5e1;background:#f8fafc;font-size:11.5px;font-weight:600;color:#334155}
+  .ps-icon-btn{width:24px;height:24px;border-radius:6px;border:0;background:transparent;color:#475569;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}.ps-icon-btn:hover{background:#e2e8f0;color:#0f172a}
+  .print-studio-drawer{max-width:1180px;margin:0 auto;padding:10px 18px 14px;border-top:1px solid #e2e8f0;display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;background:#f8fafc}
+  .print-studio-drawer label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;color:#475569}
+  .print-studio-drawer select{padding:7px 9px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-family:inherit}
+  .print-studio-hint{max-width:1180px;margin:0 auto;padding:6px 18px 8px;font-size:11px;color:#475569;border-top:1px solid #f1f5f9;background:#f8fafc}
+  .paper-preview{padding:24px 14px 40px;transition:transform .15s ease}
+  .sheet{background:#fff;width:210mm;max-width:calc(100vw - 28px);min-height:297mm;margin:0 auto 24px;padding:18mm 18mm 14mm;box-shadow:0 12px 32px rgba(15,23,42,.12),0 2px 6px rgba(15,23,42,.06);border:1px solid #cbd5e1;border-radius:4px}
+  .sheet.leger-sheet{width:297mm;max-width:calc(100vw - 28px);min-height:210mm}
+  .cover{min-height:260mm}
+  @media(max-width:768px){.sheet{padding:16px 14px;min-height:auto}.print-studio-bar{padding:10px 12px}.ps-divider{display:none}}
+}
+@media print{*{-webkit-print-color-adjust:exact;print-color-adjust:exact}.no-print{display:none!important}.paper-preview{padding:0!important;transform:none!important}.sheet{padding:0;margin:0;width:auto;max-width:none;min-height:0;box-shadow:none;border:0;border-radius:0}.cover{border:2px double #0f172a;padding:60px 24px 28px}}
 `;
 
 function header(report: Report) {
@@ -162,8 +187,8 @@ function printVersion() {
 }
 
 function docId(r: Report, pageNumber?: number) {
-  const pageTag = pageNumber ? ` · Hal. ${pageNumber}` : "";
-  return `<div class="doc-id">e-Rapor PKBM v${e(APP_VERSION)} · ${e(r.snapshot.templateVersion)} · Dokumen ${e(r.id)} · Revisi ${r.revision}${pageTag}<br>SHA-256 snapshot: ${e(r.checksum)}${r.status === "PUBLISHED" ? "<br>Verifikasi checksum melalui QR (bukan tanda tangan elektronik tersertifikasi)." : ""}</div>`;
+  const pageLabel = `Halaman ${pageNumber || 1}`;
+  return `<div class="doc-id"><span class="doc-ver">e-Rapor PKBM v${e(APP_VERSION)}</span><span>${e(pageLabel)}</span></div>`;
 }
 
 const supplementParts = ["front", "institution", "student", "out", "in"] as const;
@@ -202,7 +227,7 @@ export function identityHtml(r: Report, opts?: PrintOptions) {
     ["14.", "Pekerjaan Orang Tua"], ["", "a. Ayah", s.fatherJob], ["", "b. Ibu", s.motherJob],
     ["15.", "Nama Wali Peserta Didik", s.guardian], ["16.", "Alamat Wali Peserta Didik", s.guardianAddress],
     ["", "Nomor Telepon Rumah", s.guardianPhone], ["17.", "Pekerjaan Wali Peserta Didik", s.guardianJob]
-  ])}<div class="bio-sign"><div class="photo-space">Pas Foto<br>3 x 4 cm</div><div class="bio-signature">${dateLine}<br>${e(p.headTitle || "Kepala PKBM")},${opts?.sigMode === "image" && p.headSignature ? `<img class="sig-img" src="${e(p.headSignature)}" alt="Tanda tangan">` : ""}<strong class="${opts?.sigMode === "image" && p.headSignature ? "sig-name-img" : "sig-name"}">${e(p.head || "................................")}</strong>${showNip(opts) ? `<span class="sig-nip">NIP. ${e(p.headNip || "................................")}</span>` : ""}</div></div></section>`;
+  ])}<div class="bio-sign"><div class="photo-space">${s.photo ? `<img class="student-photo" src="${e(s.photo)}" alt="Pas Foto ${e(s.name)}">` : `Pas Foto<br>3 x 4 cm`}</div><div class="bio-signature">${dateLine}<br>${e(p.headTitle || "Kepala PKBM")},${opts?.sigMode === "image" && p.headSignature ? `<img class="sig-img" src="${e(p.headSignature)}" alt="Tanda tangan">` : ""}<strong class="${opts?.sigMode === "image" && p.headSignature ? "sig-name-img" : "sig-name"}">${e(p.head || "................................")}</strong>${showNip(opts) ? `<span class="sig-nip">NIP. ${e(p.headNip || "................................")}</span>` : ""}</div></div></section>`;
 }
 
 function supplementHtml(r: Report, opts?: PrintOptions, allPages = false) {
@@ -257,10 +282,10 @@ export function reportHtml(r: Report, opts?: PrintOptions, pageIndex = 0) {
   let rows = "";
   let totalSkk = 0;
   const numericScores: number[] = [];
-  for (const group of ["Umum", "Pemberdayaan", "Keterampilan"]) {
+  for (const group of ["Umum", "Pilihan", "Pemberdayaan", "Keterampilan"]) {
     const grades = sortGrades(s.grades.filter(g => g.subject.group === group));
     if (!grades.length) continue;
-    rows += `<tr class="group"><td colspan="${colSpan}">${e(group)}</td></tr>`;
+    rows += `<tr class="group"><td colspan="${colSpan}">${e(group === "Pilihan" ? "Mata Pelajaran Pilihan" : group)}</td></tr>`;
     rows += grades.map((g, i) => {
       totalSkk += Number(g.subject.skk) || 0;
       if (g.score !== null) numericScores.push(g.score);
@@ -374,7 +399,7 @@ export function legerHtml(reports: Report[], opts?: PrintOptions) {
     const waliNipLine = showNip(opts) && showWali && first.snapshot.waliNip ? `<span class="sig-nip">NIP ${e(first.snapshot.waliNip)}</span>` : "";
     const footerSigs = `<div class="signatures-official"><div class="sig-row"><div>${headSignatureBlock(first, false, opts)}</div><div>${e(first.snapshot.institution.city)}, ${e(date)}<br>Wali Kelas<span class="sig-name">${e(waliDisplay)}</span>${waliNipLine}</div></div></div>`;
 
-    sheets.push(`<section class="sheet leger-sheet">${header(first)}<h1>LEGER NILAI FINAL PER ROMBEL</h1><div class="identity"><div><span>Rombel</span><b>:</b> ${e(first.snapshot.classroom.name)}</div><div><span>Paket / Fase</span><b>:</b> Paket ${e(first.snapshot.classroom.program)} / ${e(first.snapshot.classroom.phase || "—")}</div><div><span>Semester</span><b>:</b> ${e(first.semester)}</div><div><span>Wali Kelas</span><b>:</b> ${e(resolvedWali)}</div></div><table><thead><tr><th>No</th><th>NISN</th><th>Nama Warga Belajar</th>${subjects.map(s => `<th class="center" title="${e(subjectLabel(s))}">${e(s.code || subjectLabel(s).slice(0, 8))}</th>`).join("")}<th class="center">Jml</th><th class="center">Rata</th><th class="center">S</th><th class="center">I</th><th class="center">A</th><th>Keputusan</th></tr></thead><tbody>${bodyRows}<tr class="group"><td colspan="3">Rata-rata Kelas (${sortedReports.length} warga belajar)</td>${classAvgCells}<td colspan="6">Keterangan: S=Sakit, I=Izin, A=Alpha</td></tr></tbody></table>${footerSigs}${printVersion()}</section>`);
+    sheets.push(`<section class="sheet leger-sheet">${header(first)}<h1>LEGER NILAI FINAL PER ROMBEL</h1><div class="identity"><div><span>Rombel</span><b>:</b> ${e(first.snapshot.classroom.name)}</div><div><span>Paket / Fase</span><b>:</b> Paket ${e(first.snapshot.classroom.program)} / ${e(first.snapshot.classroom.phase || "—")}</div><div><span>Semester</span><b>:</b> ${e(first.semester)}</div><div><span>Wali Kelas</span><b>:</b> ${e(resolvedWali)}</div></div><table><thead><tr><th>No</th><th>NISN</th><th>Nama Warga Belajar</th>${subjects.map(s => `<th class="center" title="${e(subjectLabel(s))}">${e(subjectLabel(s))}</th>`).join("")}<th class="center">Jml</th><th class="center">Rata</th><th class="center">S</th><th class="center">I</th><th class="center">A</th><th>Keputusan</th></tr></thead><tbody>${bodyRows}<tr class="group"><td colspan="3">Rata-rata Kelas (${sortedReports.length} warga belajar)</td>${classAvgCells}<td colspan="6">Keterangan: S=Sakit, I=Izin, A=Alpha</td></tr></tbody></table>${footerSigs}${printVersion()}</section>`);
   }
   return sheets.join("");
 }
@@ -395,9 +420,10 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
   .supplement h1{font-size:15pt;margin:0 0 6mm;letter-spacing:.5px}.front{text-align:center;display:flex;flex-direction:column;justify-content:space-between;min-height:${height-mt-mb-4}mm;padding:6mm 4mm}
   .front img{height:38mm;max-width:60%;object-fit:contain;margin-bottom:5mm}.front strong{display:block;border:1.25px solid #0f172a;border-radius:3px;margin:2mm auto 6mm;padding:2.5mm 4mm;max-width:82%;font-size:12pt}
   .front footer,.front p{font-weight:700;letter-spacing:.3px}.bio,.bio td{border:0;font-size:10pt;padding:1.15mm 1mm;line-height:1.3}.bio td:first-child{width:6%}.bio td:nth-child(2){width:40%}.bio td:nth-child(3){width:3%}
-  .bio-sign{display:grid;grid-template-columns:30mm minmax(68mm,max-content);justify-content:space-between;align-items:start;gap:12mm;margin:7mm 10mm 0 16mm;break-inside:avoid}
-  .photo-space{width:30mm;height:40mm;border:1px solid #475569;display:flex;align-items:center;justify-content:center;text-align:center;color:#64748b;font-size:9.5pt}
-  .bio-signature{line-height:1.65}
+  .bio-sign{display:flex;justify-content:flex-end;align-items:flex-start;gap:10mm;margin:7mm 6mm 0 0;break-inside:avoid}
+  .photo-space{width:30mm;height:40mm;flex:0 0 30mm;border:1px solid #475569;display:flex;align-items:center;justify-content:center;text-align:center;color:#64748b;font-size:9.5pt;overflow:hidden}
+  .student-photo{width:100%;height:100%;object-fit:cover;display:block}
+  .bio-signature{min-width:66mm;line-height:1.65}
   .bio-signature .sig-name,.bio-signature .sig-name-img{margin-top:16mm}
   .transfer-sheet h1{margin-bottom:3mm;font-size:13.5pt}.transfer-name{margin:0 0 3mm;font-size:10pt}
   .move{margin-top:0;margin-bottom:2.5mm;width:100%;table-layout:fixed}.move th{text-align:center;background:#f1f5f9;padding:1.2mm 1.5mm}.move td,.move th{font-size:8.8pt;padding:0.9mm 1.5mm;vertical-align:top;line-height:1.25}

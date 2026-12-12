@@ -1,11 +1,11 @@
 "use client";
 import { useRef, useState } from "react";
-import { ArrowDownToLine, Building2, Check, CheckCircle2, Database, FileCheck2, GraduationCap, HardDriveDownload, RefreshCw, RotateCcw, ShieldCheck, Sparkles, Upload } from "lucide-react";
+import { ArrowDownToLine, Award, Building2, Check, CheckCircle2, Database, GraduationCap, HardDriveDownload, Lock, Plus, RotateCcw, ShieldCheck, Sparkles, Trash2, Upload } from "lucide-react";
 import type { Boot } from "@/lib/types";
 import { AiSettingsCard } from "./ai-settings-card";
 import { alertAction, confirmAction } from "./alpine-dialog";
 
-type SettingsTab = "profile" | "ai" | "backup";
+type SettingsTab = "profile" | "grading" | "ai" | "backup";
 
 export function SettingsPanel({
   data,
@@ -25,7 +25,13 @@ export function SettingsPanel({
   const [tab, setTab] = useState<SettingsTab>("profile");
   const restoreInput = useRef<HTMLInputElement>(null);
   const isAdminOnly = data.user.role === "admin";
-  const publishedReports = data.reports.filter(r => r.status === "PUBLISHED").length;
+  const activeClasses = data.classrooms.filter(c => c.semester === data.institution.semester);
+  const [lockGlobal, setLockGlobal] = useState(Boolean(data.gradingLock?.locked));
+  const [lockDate, setLockDate] = useState(data.gradingLock?.lockDate || "");
+  const [lockNote, setLockNote] = useState(data.gradingLock?.note || "");
+  const [lockedClassIds, setLockedClassIds] = useState<string[]>(data.gradingLock?.lockedClassIds || []);
+  const [ekskulList, setEkskulList] = useState<string[]>(data.extracurricularCatalog || []);
+  const [newEkskul, setNewEkskul] = useState("");
 
   async function handleRestoreFile(file?: File) {
     if (!file) return;
@@ -63,32 +69,48 @@ export function SettingsPanel({
   return (
     <div className="stack">
       <div className="card" style={{ padding: "8px 14px" }}>
-        <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent" }}>
+        <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent" }} role="tablist" aria-label="Pengaturan sistem">
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "profile"}
             className={`subtab-btn ${tab === "profile" ? "active" : ""}`}
             onClick={() => setTab("profile")}
           >
             <Building2 size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-            1. Profil Lembaga &amp; Kepala Sekolah
+            Profil PKBM &amp; Logo
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "grading"}
+            className={`subtab-btn ${tab === "grading" ? "active" : ""}`}
+            onClick={() => setTab("grading")}
+          >
+            <Lock size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
+            Periode Nilai &amp; Ekskul
           </button>
           {isAdminOnly && data.aiConfig && (
             <button
               type="button"
+              role="tab"
+              aria-selected={tab === "ai"}
               className={`subtab-btn ${tab === "ai" ? "active" : ""}`}
               onClick={() => setTab("ai")}
             >
               <Sparkles size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-              2. Pengaturan AI &amp; Akses Role
+              AI &amp; Akses Role
             </button>
           )}
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "backup"}
             className={`subtab-btn ${tab === "backup" ? "active" : ""}`}
             onClick={() => setTab("backup")}
           >
             <Database size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-            {isAdminOnly && data.aiConfig ? "3." : "2."} Backup &amp; Restore Aplikasi
+            Backup &amp; Restore
           </button>
         </div>
       </div>
@@ -98,25 +120,12 @@ export function SettingsPanel({
           <section className="card">
             <div className="card-heading">
               <div>
-                <h2>Profil Lembaga, Kepala Sekolah &amp; Aturan Cetak</h2>
-                <p>Atur identitas PKBM dan data kepala sekolah/penandatangan rapor. Perubahan berlaku untuk dokumen berikutnya dan tidak mengubah snapshot rapor yang sudah terbit.</p>
+                <h2>Profil Lembaga &amp; Kepala PKBM</h2>
+                <p>Identitas lembaga, kepala PKBM, semester aktif, dan kurikulum. Tanggal rapor &amp; format kertas diatur di menu Cetak Nilai &amp; Rapor.</p>
               </div>
-              <button
-                type="button"
-                className="button tiny secondary"
-                disabled={busy}
-                onClick={() =>
-                  void onAct(
-                    { action: "dapodik", operation: "sync-profile" },
-                    "Profil kepala PKBM dan kota/kabupaten disinkronkan dari Dapodik."
-                  )
-                }
-              >
-                <RefreshCw size={14} className={busy ? "spin" : ""} />Sinkronkan dari Dapodik
-              </button>
             </div>
             <form
-              key={`${data.institution.name}:${data.institution.npsn}:${data.institution.city}:${data.institution.head}:${data.institution.headNip}:${data.institution.headTitle || ""}:${data.institution.signatureLayout || ""}:${String(data.institution.showSkkOnReport ?? true)}:${data.institution.address}:${data.institution.semester}:${data.institution.reportDate}`}
+              key={`${data.institution.name}:${data.institution.npsn}:${data.institution.city}:${data.institution.head}:${data.institution.headNip}:${data.institution.headTitle || ""}:${String(data.institution.showSkkOnReport ?? true)}:${data.institution.address}:${data.institution.semester}`}
               className="form-panel"
               onSubmit={e => {
                 e.preventDefault();
@@ -126,7 +135,7 @@ export function SettingsPanel({
                   ...Object.fromEntries(fd),
                   showSkkOnReport: fd.get("showSkkOnReport") === "on"
                 };
-                void onAct({ action: "institution", record }, "Profil PKBM dan aturan cetak disimpan.");
+                void onAct({ action: "institution", record }, "Profil PKBM berhasil disimpan.");
               }}
             >
               <div className="form-grid">
@@ -146,7 +155,6 @@ export function SettingsPanel({
                   { key: "phone", label: "Telepon" },
                   { key: "email", label: "Email Lembaga", type: "email" },
                   { key: "semester", label: "Semester Aktif" },
-                  { key: "reportDate", label: "Tanggal Rapor", type: "date" },
                   { key: "curriculum", label: "Kurikulum" }
                 ].map(f => (
                   <label key={f.key}>
@@ -156,17 +164,10 @@ export function SettingsPanel({
                       type={f.type || "text"}
                       placeholder={"placeholder" in f ? f.placeholder : undefined}
                       defaultValue={String(data.institution[f.key as keyof typeof data.institution] ?? "")}
-                      required={["name", "semester", "reportDate", "curriculum"].includes(f.key)}
+                      required={["name", "semester", "curriculum"].includes(f.key)}
                     />
                   </label>
                 ))}
-                <label>
-                  Tata Letak Tanda Tangan Rapor
-                  <select name="signatureLayout" defaultValue={data.institution.signatureLayout || "resmi-2-baris"}>
-                    <option value="resmi-2-baris">Resmi e-Rapor 2 baris (Ortu + Wali, Kepala tengah bawah)</option>
-                    <option value="sejajar-3-kolom">3 kolom sejajar (Ortu · Wali · Kepala)</option>
-                  </select>
-                </label>
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 8, flexDirection: "row", alignSelf: "end", paddingBottom: 10 }}>
                   <input type="checkbox" name="showSkkOnReport" defaultChecked={data.institution.showSkkOnReport !== false} />
                   Tampilkan kolom SKK pada tabel rapor kesetaraan
@@ -174,7 +175,7 @@ export function SettingsPanel({
               </div>
               <div className="form-actions">
                 <button className="button primary" disabled={busy}>
-                  <Check size={17} />Simpan Profil &amp; Aturan Cetak
+                  <Check size={17} />Simpan Profil PKBM
                 </button>
               </div>
             </form>
@@ -276,6 +277,137 @@ export function SettingsPanel({
         </div>
       )}
 
+      {tab === "grading" && (
+        <div className="stack">
+          {isAdminOnly && (
+            <section className="card">
+              <div className="card-heading">
+                <div>
+                  <h2>Buka / Tutup Periode Input Nilai</h2>
+                  <p>Kontrol akses pengisian nilai Tutor &amp; kelengkapan Wali Kelas. Administrator tetap dapat menyunting saat terkunci.</p>
+                </div>
+                <span className={`badge ${lockGlobal ? "amber" : "green"}`}>
+                  {lockGlobal ? "Ditutup (Terkunci)" : lockDate ? `Batas ${lockDate}` : "Terbuka"}
+                </span>
+              </div>
+              <form
+                className="form-panel stack"
+                style={{ gap: 14 }}
+                onSubmit={e => {
+                  e.preventDefault();
+                  void onAct(
+                    { action: "save-grading-lock", lock: { locked: lockGlobal, lockDate, lockedClassIds, note: lockNote } },
+                    lockGlobal ? "Periode input nilai ditutup untuk seluruh rombel." : "Pengaturan jadwal input nilai disimpan."
+                  );
+                }}
+              >
+                <div className="form-grid">
+                  <label>
+                    Status Input Nilai Global
+                    <select value={lockGlobal ? "locked" : "open"} onChange={e => setLockGlobal(e.target.value === "locked")}>
+                      <option value="open">Terbuka (Tutor &amp; Wali dapat mengisi)</option>
+                      <option value="locked">Tutup / Kunci Semua Rombel</option>
+                    </select>
+                  </label>
+                  <label>
+                    Tanggal Batas Input Otomatis (opsional)
+                    <input type="date" value={lockDate} onChange={e => setLockDate(e.target.value)} />
+                    <small>Setelah melewati tanggal ini (WIB), input nilai otomatis terkunci untuk non-admin.</small>
+                  </label>
+                  <label className="full-width">
+                    Pesan Pemberitahuan Saat Terkunci (opsional)
+                    <input value={lockNote} onChange={e => setLockNote(e.target.value)} placeholder="Contoh: Periode input nilai semester Ganjil telah ditutup untuk proses cetak rapor." />
+                  </label>
+                </div>
+
+                {!lockGlobal && activeClasses.length > 0 && (
+                  <div>
+                    <strong style={{ display: "block", fontSize: 12, marginBottom: 8 }}>Kunci Rombel Tertentu (opsional):</strong>
+                    <div className="button-group" style={{ flexWrap: "wrap" }}>
+                      {activeClasses.map(c => {
+                        const checked = lockedClassIds.includes(c.id);
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`button tiny ${checked ? "primary" : "secondary"}`}
+                            onClick={() => setLockedClassIds(prev => checked ? prev.filter(id => id !== c.id) : [...prev, c.id])}
+                          >
+                            {checked ? <Lock size={12} /> : null}{c.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+
+                <div className="form-actions">
+                  <button type="submit" className="button primary" disabled={busy}>
+                    <Check size={15} />Simpan Pengaturan Jadwal
+                  </button>
+                </div>
+              </form>
+            </section>
+          )}
+
+          <section className="card">
+            <div className="card-heading">
+              <div>
+                <h2>Master Referensi Ekstrakurikuler</h2>
+                <p>Daftar kegiatan ekstrakurikuler yang tampil sebagai pilihan cepat pada menu Wali Kelas → Ekskul &amp; Prestasi.</p>
+              </div>
+              <span className="badge blue">{ekskulList.length} kegiatan</span>
+            </div>
+            <div className="form-panel stack" style={{ gap: 12 }}>
+              <div className="button-group">
+                <input
+                  style={{ flex: "1 1 260px" }}
+                  value={newEkskul}
+                  onChange={e => setNewEkskul(e.target.value)}
+                  placeholder="Tambah nama ekstrakurikuler baru (cth: Futsal, Tata Busana, Desain Grafis)…"
+                />
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={!newEkskul.trim()}
+                  onClick={() => {
+                    const val = newEkskul.trim();
+                    if (!val || ekskulList.includes(val)) return;
+                    setEkskulList(prev => [...prev, val]);
+                    setNewEkskul("");
+                  }}
+                >
+                  <Plus size={14} />Tambah
+                </button>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() => void onAct({ action: "save-extracurricular-catalog", items: ekskulList }, "Referensi ekstrakurikuler disimpan.")}
+                >
+                  <Check size={14} />Simpan Daftar
+                </button>
+              </div>
+              <div className="button-group" style={{ flexWrap: "wrap" }}>
+                {ekskulList.map(item => (
+                  <span key={item} className="badge neutral" style={{ padding: "6px 10px", gap: 8 }}>
+                    <Award size={12} />{item}
+                    <button
+                      type="button"
+                      style={{ border: 0, background: "none", padding: 0, color: "var(--muted)", display: "inline-flex" }}
+                      title={`Hapus ${item}`}
+                      onClick={() => setEkskulList(prev => prev.filter(x => x !== item))}
+                    >
+                      <Trash2 size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            </div>
+          </section>
+        </div>
+      )}
+
       {tab === "ai" && isAdminOnly && data.aiConfig && (
         <AiSettingsCard
           initialConfig={data.aiConfig}
@@ -287,31 +419,7 @@ export function SettingsPanel({
       )}
 
       {tab === "backup" && (
-        <div className="stack">
-          <section className="metrics" style={{ marginBottom: 0 }}>
-            <article className="metric card">
-              <div className="metric-top"><span>Warga &amp; Rombel</span><span className="metric-icon blue"><GraduationCap size={19} /></span></div>
-              <strong>{data.students.length}</strong>
-              <small>{data.classrooms.length} rombongan belajar tersimpan</small>
-            </article>
-            <article className="metric card">
-              <div className="metric-top"><span>Mapel &amp; Nilai</span><span className="metric-icon purple"><Database size={19} /></span></div>
-              <strong>{data.grades.length}</strong>
-              <small>{data.subjects.length} mapel · {data.objectives.length} TP</small>
-            </article>
-            <article className="metric card">
-              <div className="metric-top"><span>Arsip Rapor Terbit</span><span className="metric-icon green"><FileCheck2 size={19} /></span></div>
-              <strong>{publishedReports}</strong>
-              <small>Snapshot rapor terkunci SHA-256</small>
-            </article>
-            <article className="metric card">
-              <div className="metric-top"><span>Akun &amp; Audit</span><span className="metric-icon amber"><ShieldCheck size={19} /></span></div>
-              <strong>{data.users.length}</strong>
-              <small>Pengguna terdaftar &amp; log aktivitas</small>
-            </article>
-          </section>
-
-          <div className="settings-columns">
+        <div className="settings-columns">
             <section className="card">
               <div className="card-heading">
                 <div>
@@ -400,7 +508,6 @@ export function SettingsPanel({
               </div>
             </section>
           </div>
-        </div>
       )}
     </div>
   );

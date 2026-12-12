@@ -38,7 +38,7 @@ export async function GET(req: NextRequest) {
         ...(paper === "f4" ? { width: "215mm", height: "330mm" } : paper === "letter" ? { format: "Letter" } : { format: "A4" }),
         margin: { top: `${opts.marginTop ?? 20}mm`, right: `${opts.marginRight ?? 20}mm`, bottom: `${opts.marginBottom ?? 10}mm`, left: `${opts.marginLeft ?? 20}mm` },
         printBackground: true, preferCSSPageSize: true, displayHeaderFooter: req.nextUrl.searchParams.get("footer") !== "0", headerTemplate: "<span></span>",
-        footerTemplate: `<div style="font-size:7px;color:#888;width:100%;padding:0 10mm;text-align:center">e-Rapor PKBM v${APP_VERSION} · <span class="pageNumber"></span> / <span class="totalPages"></span></div>`
+        footerTemplate: `<div style="font-size:7.5px;color:#64748b;width:100%;padding:0 15mm;display:flex;justify-content:space-between;align-items:center;font-family:Arial,sans-serif"><span>e-Rapor PKBM v${APP_VERSION}</span><span>Halaman <span class="pageNumber"></span> / <span class="totalPages"></span></span></div>`
       });
       audit(user.name, "Unduh PDF", `${type === "transcript" ? "Transkrip " : ""}${reports.length} rapor (${paper.toUpperCase()})`);
       return new NextResponse(new Uint8Array(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${type}-${paper}-pkbm.pdf"`, "Cache-Control": "no-store" } });

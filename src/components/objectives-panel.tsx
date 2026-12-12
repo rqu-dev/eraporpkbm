@@ -1,7 +1,7 @@
 "use client";
-import { useMemo, useState } from "react";
-import { ArrowRight, BookMarked, Check, LoaderCircle, Lock, Pencil, Plus, Search, Sparkles, Trash2, Wand2, X } from "lucide-react";
-import type { Boot, Classroom, GeneratedTpDraft, Objective, Subject } from "@/lib/types";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, BookMarked, Check, LoaderCircle, Lock, Pencil, Plus, RotateCcw, Search, SlidersHorizontal, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import type { Boot, Classroom, GeneratedTpDraft, KktpApproach, KktpConfig, KktpIntervalBand, Objective, Subject } from "@/lib/types";
 import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
@@ -10,18 +10,34 @@ interface QuickTpRow {
   description: string;
   criterion: string;
   experience: "Memahami" | "Mengaplikasi" | "Merefleksi";
+  phase?: "A" | "B" | "C" | "D" | "E" | "F";
+  kktpType?: KktpApproach;
+  kktpMinScore?: string;
   learningOutcome?: string;
   reference?: string;
   curriculumVersionId?: string;
 }
 
+const DEFAULT_KKTP_INTERVALS: KktpIntervalBand[] = [
+  { min: 0, max: 59, label: "Belum Mencapai", followUp: "Perlu bimbingan dan remedial di seluruh bagian" },
+  { min: 60, max: 74, label: "Cukup / Perlu Penguatan", followUp: "Remedial di bagian yang belum tuntas" },
+  { min: 75, max: 89, label: "Tuntas / Cakap", followUp: "Sudah mencapai ketuntasan, tidak perlu remedial" },
+  { min: 90, max: 100, label: "Sangat Baik / Mahir", followUp: "Sudah mencapai ketuntasan, perlu pengayaan" }
+];
+
+const KKTP_APPROACH_LABELS: Record<KktpApproach, string> = {
+  deskripsi: "Deskripsi Kriteria (Kualitatif)",
+  rubrik: "Rubrik 4 Tingkat",
+  interval: "Interval Nilai"
+};
+
 const PHASES: { value: "A" | "B" | "C" | "D" | "E" | "F"; label: string; program: "A" | "B" | "C" }[] = [
-  { value: "A", label: "Fase A · Paket A (Setara Kls 1–2)", program: "A" },
-  { value: "B", label: "Fase B · Paket A (Setara Kls 3–4)", program: "A" },
-  { value: "C", label: "Fase C · Paket A (Setara Kls 5–6)", program: "A" },
-  { value: "D", label: "Fase D · Paket B (Setara Kls 7–9)", program: "B" },
-  { value: "E", label: "Fase E · Paket C (Setara Kls 10)", program: "C" },
-  { value: "F", label: "Fase F · Paket C (Setara Kls 11–12)", program: "C" }
+  { value: "A", label: "Fase A · Paket A (Kls 1–2)", program: "A" },
+  { value: "B", label: "Fase B · Paket A (Kls 3–4)", program: "A" },
+  { value: "C", label: "Fase C · Paket A (Kls 5–6)", program: "A" },
+  { value: "D", label: "Fase D · Paket B (Kls 7–9)", program: "B" },
+  { value: "E", label: "Fase E · Paket C (Kls 10)", program: "C" },
+  { value: "F", label: "Fase F · Paket C (Kls 11–12)", program: "C" }
 ];
 
 function defaultPhaseForProgram(program?: "A" | "B" | "C"): "A" | "B" | "C" | "D" | "E" | "F" {
@@ -68,7 +84,14 @@ export function ObjectivesPanel({
   const [search, setSearch] = useState("");
   const [programFilter, setProgramFilter] = useState<"" | "A" | "B" | "C">("");
   const [expFilter, setExpFilter] = useState<"" | "Memahami" | "Mengaplikasi" | "Merefleksi">("");
+  const [statusFilter, setStatusFilter] = useState<"" | "used" | "unused">("");
   const [quickOpen, setQuickOpen] = useState(false);
+  const [kktpOpen, setKktpOpen] = useState(false);
+  const [kktpApproach, setKktpApproach] = useState<KktpApproach>("interval");
+  const [kktpPassThreshold, setKktpPassThreshold] = useState(75);
+  const [kktpMinRubric, setKktpMinRubric] = useState<"Layak" | "Cakap" | "Mahir">("Cakap");
+  const [kktpCriteriaText, setKktpCriteriaText] = useState("");
+  const [kktpIntervals, setKktpIntervals] = useState<KktpIntervalBand[]>(DEFAULT_KKTP_INTERVALS);
   const [aiOpen, setAiOpen] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
@@ -82,21 +105,30 @@ export function ObjectivesPanel({
 
   const isTutorRole = data.user.role === "tutor";
   const taughtClasses = useMemo(() => {
-    if (!isTutorRole) return activeClasses;
-    return activeClasses.filter(c =>
-      data.assignments.some(a => a.userId === data.user.id && a.classroomId === c.id) ||
-      activeSubjects.some(s => s.teacherId === data.user.id && s.program === c.program)
-    );
+    const base = !isTutorRole
+      ? activeClasses
+      : activeClasses.filter(c =>
+          data.assignments.some(a => a.userId === data.user.id && a.classroomId === c.id) ||
+          activeSubjects.some(s => s.teacherId === data.user.id && s.program === c.program)
+        );
+    return [...base].sort((a, b) => a.program.localeCompare(b.program) || a.name.localeCompare(b.name, "id", { numeric: true }));
   }, [activeClasses, activeSubjects, data.assignments, data.user.id, isTutorRole]);
 
-  const selectedClass = taughtClasses.find(c => c.id === classroomId);
-  const subjectMap = useMemo(() => new Map(activeSubjects.map(s => [s.id, s])), [activeSubjects]);
   const programs = useMemo(
     () => Array.from(new Set(taughtClasses.map(c => c.program))).sort(),
     [taughtClasses]
   );
-  const scopedSubjects = useMemo(
-    () => activeSubjects.filter(s => {
+
+  const filteredClasses = useMemo(
+    () => taughtClasses.filter(c => !programFilter || c.program === programFilter),
+    [programFilter, taughtClasses]
+  );
+
+  const selectedClass = filteredClasses.find(c => c.id === classroomId);
+  const subjectMap = useMemo(() => new Map(activeSubjects.map(s => [s.id, s])), [activeSubjects]);
+
+  const scopedSubjects = useMemo(() => {
+    const list = activeSubjects.filter(s => {
       if (programFilter && s.program !== programFilter) return false;
       if (selectedClass) {
         if (s.program !== selectedClass.program) return false;
@@ -114,10 +146,29 @@ export function ObjectivesPanel({
         if (!hasAny) return false;
       }
       return true;
-    }),
-    [activeSubjects, data.assignments, data.user.id, isTutorRole, programFilter, selectedClass, taughtClasses]
-  );
+    });
+    return list.sort((a, b) => a.program.localeCompare(b.program) || (a.reportName || a.name).localeCompare(b.reportName || b.name, "id"));
+  }, [activeSubjects, data.assignments, data.user.id, isTutorRole, programFilter, selectedClass, taughtClasses]);
+
   const scopedSubjectIds = useMemo(() => new Set(scopedSubjects.map(s => s.id)), [scopedSubjects]);
+
+  const tpCountBySubject = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const o of data.objectives) {
+      map.set(o.subjectId, (map.get(o.subjectId) || 0) + 1);
+    }
+    return map;
+  }, [data.objectives]);
+
+  const missingTpSubjects = useMemo(
+    () => scopedSubjects.filter(s => (tpCountBySubject.get(s.id) || 0) === 0),
+    [scopedSubjects, tpCountBySubject]
+  );
+
+  const usedObjectiveIds = useMemo(() => new Set<string>([
+    ...data.assessments.map(a => a.objectiveId).filter(Boolean),
+    ...data.grades.flatMap(g => [...(g.achievedObjectiveIds || []), ...(g.improvementObjectiveIds || [])])
+  ]), [data.assessments, data.grades]);
 
   const allScopedObjectives = useMemo(
     () => data.objectives.filter(o => {
@@ -128,30 +179,6 @@ export function ObjectivesPanel({
     [data.objectives, scopedSubjectIds, subjectId]
   );
 
-  const visibleObjectives = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    return allScopedObjectives.filter(o => {
-      if (expFilter && o.experience !== expFilter) return false;
-      if (!q) return true;
-      const subj = subjectMap.get(o.subjectId);
-      return (
-        o.code.toLowerCase().includes(q) ||
-        o.description.toLowerCase().includes(q) ||
-        (o.criterion || "").toLowerCase().includes(q) ||
-        (o.learningOutcome || "").toLowerCase().includes(q) ||
-        (subj?.name || "").toLowerCase().includes(q)
-      );
-    });
-  }, [allScopedObjectives, expFilter, search, subjectMap]);
-
-  const pager = useTablePagination(visibleObjectives, 10);
-  const selectedSubject = activeSubjects.find(s => s.id === subjectId);
-
-  const usedObjectiveIds = useMemo(() => new Set<string>([
-    ...data.assessments.map(a => a.objectiveId).filter(Boolean),
-    ...data.grades.flatMap(g => [...(g.achievedObjectiveIds || []), ...(g.improvementObjectiveIds || [])])
-  ]), [data.assessments, data.grades]);
-
   const expSummary = useMemo(() => {
     let memahami = 0;
     let mengaplikasi = 0;
@@ -161,15 +188,49 @@ export function ObjectivesPanel({
       else if (o.experience === "Mengaplikasi") mengaplikasi++;
       else if (o.experience === "Merefleksi") merefleksi++;
     }
-    const subjectsCovered = new Set(allScopedObjectives.map(o => o.subjectId)).size;
+    const subjectsCovered = scopedSubjects.filter(s => (tpCountBySubject.get(s.id) || 0) > 0).length;
     return { memahami, mengaplikasi, merefleksi, subjectsCovered };
-  }, [allScopedObjectives]);
+  }, [allScopedObjectives, scopedSubjects, tpCountBySubject]);
 
-  function openQuickAdd() {
-    const targetSubjectId = subjectId || scopedSubjects[0]?.id || activeSubjects[0]?.id || "";
+  const visibleObjectives = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return allScopedObjectives.filter(o => {
+      if (expFilter && o.experience !== expFilter) return false;
+      if (statusFilter === "used" && !usedObjectiveIds.has(o.id)) return false;
+      if (statusFilter === "unused" && usedObjectiveIds.has(o.id)) return false;
+      if (!q) return true;
+      const subj = subjectMap.get(o.subjectId);
+      return (
+        o.code.toLowerCase().includes(q) ||
+        o.description.toLowerCase().includes(q) ||
+        (o.criterion || "").toLowerCase().includes(q) ||
+        (o.learningOutcome || "").toLowerCase().includes(q) ||
+        (subj?.name || "").toLowerCase().includes(q) ||
+        (subj?.reportName || "").toLowerCase().includes(q)
+      );
+    });
+  }, [allScopedObjectives, expFilter, search, statusFilter, subjectMap, usedObjectiveIds]);
+
+  const pager = useTablePagination(visibleObjectives, 15);
+  const selectedSubject = activeSubjects.find(s => s.id === subjectId);
+  const hasActiveFilters = Boolean(programFilter || classroomId || subjectId || expFilter || statusFilter || search.trim());
+
+  function resetAllFilters() {
+    setProgramFilter("");
+    setClassroom("");
+    setSubject("");
+    setExpFilter("");
+    setStatusFilter("");
+    setSearch("");
+    setAiOpen(false);
+    setQuickOpen(false);
+  }
+
+  function openQuickAdd(forSubjectId?: string) {
+    const targetSubjectId = forSubjectId || subjectId || missingTpSubjects[0]?.id || scopedSubjects[0]?.id || activeSubjects[0]?.id || "";
     if (!targetSubjectId) return;
-    if (!subjectId) setSubject(targetSubjectId);
-    const existingCount = data.objectives.filter(o => o.subjectId === targetSubjectId).length;
+    if (subjectId !== targetSubjectId) setSubject(targetSubjectId);
+    const existingCount = tpCountBySubject.get(targetSubjectId) || 0;
     setRows([
       { code: `TP-${existingCount + 1}`, description: "", criterion: "", experience: "Memahami" },
       { code: `TP-${existingCount + 2}`, description: "", criterion: "", experience: "Mengaplikasi" },
@@ -180,10 +241,10 @@ export function ObjectivesPanel({
     setQuickOpen(true);
   }
 
-  function openAiGenerator() {
-    const targetSubject = selectedSubject || scopedSubjects[0] || activeSubjects[0];
+  function openAiGenerator(forSubject?: Subject) {
+    const targetSubject = forSubject || selectedSubject || missingTpSubjects[0] || scopedSubjects[0] || activeSubjects[0];
     if (!targetSubject) return;
-    if (!subjectId) setSubject(targetSubject.id);
+    if (subjectId !== targetSubject.id) setSubject(targetSubject.id);
     setAiPhase(phaseFromClassroom(selectedClass, targetSubject.program));
     setAiVersionId("");
     setAiError("");
@@ -233,12 +294,59 @@ export function ObjectivesPanel({
     }
   }
 
+  const activeKktp: KktpConfig | undefined = subjectId ? data.kktpConfigs?.[subjectId] : undefined;
+
+  useEffect(() => {
+    if (!subjectId) return;
+    const saved = data.kktpConfigs?.[subjectId];
+    setKktpApproach(saved?.approach || "interval");
+    setKktpPassThreshold(saved?.passThreshold ?? 75);
+    setKktpMinRubric(saved?.minRubricLevel || "Cakap");
+    setKktpCriteriaText(saved?.criteriaText || "");
+    setKktpIntervals(saved?.intervals?.length ? saved.intervals : DEFAULT_KKTP_INTERVALS);
+  }, [subjectId, data.kktpConfigs]);
+
+  async function saveKktpSettings(e: React.FormEvent) {
+    e.preventDefault();
+    if (!subjectId || !selectedSubject) return;
+    const config: KktpConfig = {
+      approach: kktpApproach,
+      ...(kktpApproach === "interval" ? { passThreshold: kktpPassThreshold, intervals: kktpIntervals } : {}),
+      ...(kktpApproach === "rubrik" ? { minRubricLevel: kktpMinRubric, criteriaText: kktpCriteriaText.trim() } : {}),
+      ...(kktpApproach === "deskripsi" ? { criteriaText: kktpCriteriaText.trim() } : {})
+    };
+    if (await onAct({ action: "save-kktp-config", subjectId, config }, `Pengaturan KKTP ${selectedSubject.reportName || selectedSubject.name} berhasil disimpan.`)) {
+      setKktpOpen(false);
+    }
+  }
+
+  function openKktpPanel() {
+    let targetSubjectId = subjectId;
+    if (!targetSubjectId && scopedSubjects.length) {
+      targetSubjectId = scopedSubjects[0].id;
+      setSubject(targetSubjectId);
+    }
+    if (!targetSubjectId) return;
+    setAiOpen(false);
+    setQuickOpen(false);
+    setKktpOpen(v => !v);
+  }
+
   function addQuickRow() {
     if (rows.length >= 10) return;
-    const existingCount = data.objectives.filter(o => o.subjectId === subjectId).length;
+    const existingCount = tpCountBySubject.get(subjectId) || 0;
+    const phase = phaseFromClassroom(selectedClass, selectedSubject?.program);
     setRows(prev => [
       ...prev,
-      { code: `TP-${existingCount + prev.length + 1}`, description: "", criterion: "", experience: "Memahami" }
+      {
+        code: `TP-${existingCount + prev.length + 1}`,
+        description: "",
+        criterion: activeKktp?.criteriaText || "",
+        experience: "Memahami",
+        phase,
+        kktpType: activeKktp?.approach || "deskripsi",
+        kktpMinScore: activeKktp?.approach === "interval" ? String(activeKktp.passThreshold ?? 75) : ""
+      }
     ]);
   }
 
@@ -253,6 +361,9 @@ export function ObjectivesPanel({
         description: r.description.trim(),
         criterion: r.criterion.trim(),
         experience: r.experience,
+        ...(r.phase ? { phase: r.phase } : {}),
+        ...(r.kktpType ? { kktpType: r.kktpType } : {}),
+        ...(r.kktpType === "interval" && r.kktpMinScore && r.kktpMinScore.trim() !== "" ? { kktpMinScore: Number(r.kktpMinScore) } : {}),
         ...(r.learningOutcome ? { learningOutcome: r.learningOutcome } : {}),
         ...(r.reference ? { reference: r.reference } : {}),
         ...(r.curriculumVersionId ? { curriculumVersionId: r.curriculumVersionId } : {})
@@ -268,188 +379,394 @@ export function ObjectivesPanel({
 
   return (
     <div className="stack">
-      <div className="info-banner" style={{ marginBottom: 0 }}>
-        <Sparkles size={20} />
-        <div>
-          <strong>Langkah 1 Alur e-Rapor: Kelola Tujuan Pembelajaran (TP).</strong>
-          <p>
-            Susun TP secara manual atau gunakan <strong>Generate TP AI</strong> sesuai Fase (A–F). Tulis TP diawali huruf kecil tanpa kata &ldquo;Peserta didik dapat&rdquo; agar deskripsi rapor tersusun otomatis.
-          </p>
-        </div>
-      </div>
-
-      <section className="metrics" style={{ marginBottom: 0 }}>
-        <article className="metric card">
-          <div className="metric-top"><span>Total TP</span><span className="metric-icon blue"><BookMarked size={18} /></span></div>
-          <strong>{allScopedObjectives.length}</strong>
-          <small>{expSummary.subjectsCovered} dari {scopedSubjects.length} mapel memiliki TP</small>
-        </article>
-        <article className="metric card">
-          <div className="metric-top"><span>Memahami</span><span className="badge blue">Fondasi</span></div>
-          <strong>{expSummary.memahami}</strong>
-          <small>Pengalaman belajar memahami</small>
-        </article>
-        <article className="metric card">
-          <div className="metric-top"><span>Mengaplikasi</span><span className="badge green">Praktik</span></div>
-          <strong>{expSummary.mengaplikasi}</strong>
-          <small>Pengalaman belajar mengaplikasi</small>
-        </article>
-        <article className="metric card">
-          <div className="metric-top"><span>Merefleksi</span><span className="badge purple">Refleksi</span></div>
-          <strong>{expSummary.merefleksi}</strong>
-          <small>Pengalaman belajar merefleksi</small>
-        </article>
-      </section>
-
       <section className="card">
         <div className="card-heading">
           <div>
-            <h2>Daftar Tujuan Pembelajaran <span className="count-pill">{visibleObjectives.length}</span></h2>
-            <p>Dasar penyusunan deskripsi capaian kompetensi rapor dan perencanaan asesmen</p>
+            <h2>Perencanaan CP, TP &amp; KKTP <span className="count-pill">{visibleObjectives.length}</span></h2>
+            <p>
+              {expSummary.subjectsCovered} dari {scopedSubjects.length} mapel memiliki TP · KKTP mendukung kriteria kualitatif/interval (bukan KKM 75 kaku)
+              {selectedSubject ? ` · Fokus: ${selectedSubject.reportName || selectedSubject.name} (Paket ${selectedSubject.program}${selectedClass?.phase ? ` · Fase ${selectedClass.phase}` : ""})` : ""}
+            </p>
           </div>
           <div className="button-group">
+            {canEdit && activeSubjects.length > 0 && (
+              <button
+                type="button"
+                className={`button secondary ${kktpOpen ? "is-open" : ""}`}
+                disabled={busy}
+                onClick={openKktpPanel}
+              >
+                <SlidersHorizontal size={15} />Pengaturan KKTP
+              </button>
+            )}
             {canAiTp && activeSubjects.length > 0 && (
-              <button type="button" className="button primary" disabled={busy || aiBusy} onClick={openAiGenerator}>
+              <button type="button" className="button primary" disabled={busy || aiBusy} onClick={() => openAiGenerator()}>
                 <Wand2 size={15} />Generate TP AI
               </button>
             )}
             {canEdit && activeSubjects.length > 0 && (
-              <>
-                <button type="button" className="button secondary" disabled={busy} onClick={openQuickAdd}>
-                  <Plus size={15} />Tambah cepat
-                </button>
-                <button type="button" className="button secondary" disabled={busy} onClick={onAddSingle}>
-                  Tambah lengkap
-                </button>
-              </>
+              <button type="button" className="button secondary" disabled={busy} onClick={() => openQuickAdd()}>
+                <Plus size={15} />Tambah TP
+              </button>
             )}
             <button type="button" className="button secondary" onClick={() => onNavigate("grades")}>
-              Nilai <ArrowRight size={15} />
+              Input Nilai <ArrowRight size={15} />
             </button>
           </div>
         </div>
 
-        <div className="filters">
-          <div className="search-field">
-            <Search size={16} />
-            <input
-              aria-label="Cari tujuan pembelajaran"
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Cari kode, deskripsi TP, kriteria, atau mapel…"
-            />
-          </div>
-          <div className="filter-right">
-            <select
-              aria-label="Filter kelas yang diampu"
-              value={classroomId}
-              onChange={e => {
-                const nextClassId = e.target.value;
-                setClassroom(nextClassId);
-                const nextCls = taughtClasses.find(c => c.id === nextClassId);
-                if (nextCls) {
-                  setProgramFilter("");
-                  setAiPhase(phaseFromClassroom(nextCls));
-                  if (selectedSubject && selectedSubject.program !== nextCls.program) {
-                    setSubject("");
-                    setAiOpen(false);
-                    setQuickOpen(false);
-                  }
-                }
-              }}
-            >
-              <option value="">{isTutorRole ? `Semua kelas diampu (${taughtClasses.length})` : `Semua kelas (${taughtClasses.length})`}</option>
-              {taughtClasses.map(c => (
-                <option key={c.id} value={c.id}>
-                  {c.name} · Paket {c.program}{c.phase ? ` (Fase ${c.phase})` : ""}
-                </option>
-              ))}
-            </select>
-            {programs.length > 1 && !classroomId && (
-              <select
-                aria-label="Filter paket"
-                value={programFilter}
-                onChange={e => {
-                  const nextProg = e.target.value as "" | "A" | "B" | "C";
-                  setProgramFilter(nextProg);
-                  if (nextProg && selectedSubject && selectedSubject.program !== nextProg) {
-                    setSubject("");
-                    setAiOpen(false);
-                    setQuickOpen(false);
-                  }
-                }}
-              >
-                <option value="">Semua paket</option>
-                {programs.map(p => <option key={p} value={p}>Paket {p}</option>)}
-              </select>
+        {/* Ringkasan KKTP Aktif Mapel */}
+        {selectedSubject && (
+          <div className="print-summary-line">
+            <span>
+              <strong>KKTP {selectedSubject.reportName || selectedSubject.name}:</strong>{" "}
+              {activeKktp
+                ? activeKktp.approach === "interval"
+                  ? `Interval Nilai (batas tuntas ≥ ${activeKktp.passThreshold ?? 75})`
+                  : activeKktp.approach === "rubrik"
+                    ? `Rubrik 4 Tingkat (minimal tuntas: ${activeKktp.minRubricLevel || "Cakap"})`
+                    : `Deskripsi Kriteria Kualitatif${activeKktp.criteriaText ? ` — ${activeKktp.criteriaText.slice(0, 80)}` : ""}`
+                : "Belum dikonfigurasi (klik Pengaturan KKTP untuk mengatur pendekatan Deskripsi / Rubrik / Interval)"}
+            </span>
+            {canEdit && (
+              <button type="button" className="text-button" onClick={() => setKktpOpen(v => !v)}>
+                {kktpOpen ? "Tutup Pengaturan KKTP" : "Atur KKTP"}
+              </button>
             )}
-            <select
-              aria-label="Filter mata pelajaran"
-              value={subjectId}
-              onChange={e => {
-                const nextId = e.target.value;
-                setSubject(nextId);
-                const nextSubj = activeSubjects.find(s => s.id === nextId);
-                if (nextSubj) {
-                  setAiPhase(phaseFromClassroom(selectedClass, nextSubj.program));
-                } else {
-                  setAiOpen(false);
-                }
-                setQuickOpen(false);
-              }}
-            >
-              <option value="">Semua mapel ({scopedSubjects.length})</option>
-              {scopedSubjects.map(s => (
-                <option key={s.id} value={s.id}>
-                  {s.name} · Paket {s.program} ({data.objectives.filter(o => o.subjectId === s.id).length} TP)
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filter pengalaman belajar"
-              value={expFilter}
-              onChange={e => setExpFilter(e.target.value as typeof expFilter)}
-            >
-              <option value="">Semua pengalaman</option>
-              <option value="Memahami">Memahami</option>
-              <option value="Mengaplikasi">Mengaplikasi</option>
-              <option value="Merefleksi">Merefleksi</option>
-            </select>
-          </div>
-        </div>
-
-        {(selectedClass || selectedSubject) && (
-          <div className="grade-context-bar" style={{ margin: "0 18px 14px" }}>
-            <div className="grade-context-meta">
-              {selectedClass && (
-                <>
-                  <strong>{selectedClass.name}</strong>
-                  <span className="badge green">Fase {selectedClass.phase || phaseFromClassroom(selectedClass)}</span>
-                </>
-              )}
-              {selectedSubject && (
-                <>
-                  <strong>{selectedSubject.reportName || selectedSubject.name}</strong>
-                  <span className="badge blue">Paket {selectedSubject.program}</span>
-                  <span>{selectedSubject.group} · {selectedSubject.skk} SKK</span>
-                </>
-              )}
-            </div>
-            <div className="button-group">
-              <button type="button" className="text-button" onClick={() => onNavigate("grades")}>Input Nilai {selectedClass ? "Kelas Ini" : "Mapel Ini"} <ArrowRight size={13} /></button>
-            </div>
           </div>
         )}
 
+        {/* Panel Pengaturan KKTP Lengkap (Deskripsi / Rubrik / Interval) */}
+        {kktpOpen && selectedSubject && (
+          <form className="quick-tp-panel" onSubmit={saveKktpSettings}>
+            <div className="card-heading" style={{ padding: "0 0 12px" }}>
+              <div>
+                <h3 style={{ margin: 0, fontSize: "15px", display: "flex", alignItems: "center", gap: 6 }}>
+                  <SlidersHorizontal size={16} />Pengaturan KKTP · {selectedSubject.reportName || selectedSubject.name}
+                </h3>
+                <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
+                  Paket {selectedSubject.program} · Pilih pendekatan KKTP sesuai Panduan Pembelajaran &amp; Asesmen (Deskripsi Kualitatif, Rubrik, atau Interval Nilai — bukan KKM 75 kaku).
+                </p>
+              </div>
+              <button type="button" className="button tiny secondary" onClick={() => setKktpOpen(false)}>
+                <X size={13} />Tutup
+              </button>
+            </div>
+
+            <div className="cocur-mode-grid" role="radiogroup" aria-label="Pendekatan KKTP" style={{ marginBottom: 14 }}>
+              {(["deskripsi", "rubrik", "interval"] as KktpApproach[]).map(mode => (
+                <button
+                  key={mode}
+                  type="button"
+                  role="radio"
+                  aria-checked={kktpApproach === mode}
+                  className={`cocur-mode-card ${kktpApproach === mode ? "active" : ""}`}
+                  onClick={() => setKktpApproach(mode)}
+                >
+                  <strong>{KKTP_APPROACH_LABELS[mode]}</strong>
+                  <small>
+                    {mode === "deskripsi"
+                      ? "Indikator memadai / belum memadai tanpa batas angka kaku"
+                      : mode === "rubrik"
+                        ? "4 tingkat (Baru Berkembang, Layak, Cakap, Mahir)"
+                        : "Rentang interval nilai & tindak lanjut remedial/pengayaan"}
+                  </small>
+                </button>
+              ))}
+            </div>
+
+            {kktpApproach === "deskripsi" && (
+              <label>
+                Standar Deskripsi Kriteria Ketercapaian (Kualitatif)
+                <textarea
+                  rows={3}
+                  value={kktpCriteriaText}
+                  onChange={e => setKktpCriteriaText(e.target.value)}
+                  placeholder="Contoh: Peserta didik dianggap mencapai tujuan pembelajaran apabila memenuhi minimal 3 dari 4 indikator kriteria memadai pada asesmen sumatif."
+                />
+              </label>
+            )}
+
+            {kktpApproach === "rubrik" && (
+              <div className="form-grid">
+                <label>
+                  Batas Minimal Kategori Tercapai
+                  <select value={kktpMinRubric} onChange={e => setKktpMinRubric(e.target.value as "Layak" | "Cakap" | "Mahir")}>
+                    <option value="Layak">Minimal Layak</option>
+                    <option value="Cakap">Minimal Cakap (Disarankan)</option>
+                    <option value="Mahir">Minimal Mahir</option>
+                  </select>
+                </label>
+                <label>
+                  Catatan Acuan Rubrik (Baru Berkembang → Mahir)
+                  <input
+                    value={kktpCriteriaText}
+                    onChange={e => setKktpCriteriaText(e.target.value)}
+                    placeholder="Contoh: Cakap = mampu menerapkan konsep secara mandiri pada konteks nyata"
+                  />
+                </label>
+              </div>
+            )}
+
+            {kktpApproach === "interval" && (
+              <div className="stack" style={{ gap: 10 }}>
+                <label style={{ maxWidth: 260 }}>
+                  Batas Minimal Ketercapaian (0–100)
+                  <input
+                    type="number"
+                    min={0}
+                    max={100}
+                    value={kktpPassThreshold}
+                    onChange={e => setKktpPassThreshold(Math.min(100, Math.max(0, Number(e.target.value) || 0)))}
+                  />
+                </label>
+                <div className="table-scroll">
+                  <table className="responsive-table ta-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 90 }}>Min</th>
+                        <th style={{ width: 90 }}>Maks</th>
+                        <th style={{ width: 200 }}>Kategori</th>
+                        <th>Tindak Lanjut (Remedial / Pengayaan)</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {kktpIntervals.map((band, idx) => (
+                        <tr key={idx}>
+                          <td data-label="Min">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={band.min}
+                              onChange={e => setKktpIntervals(prev => prev.map((b, i) => i === idx ? { ...b, min: Number(e.target.value) || 0 } : b))}
+                            />
+                          </td>
+                          <td data-label="Maks">
+                            <input
+                              type="number"
+                              min={0}
+                              max={100}
+                              value={band.max}
+                              onChange={e => setKktpIntervals(prev => prev.map((b, i) => i === idx ? { ...b, max: Number(e.target.value) || 0 } : b))}
+                            />
+                          </td>
+                          <td data-label="Kategori">
+                            <input
+                              value={band.label}
+                              onChange={e => setKktpIntervals(prev => prev.map((b, i) => i === idx ? { ...b, label: e.target.value } : b))}
+                            />
+                          </td>
+                          <td data-label="Tindak Lanjut">
+                            <input
+                              value={band.followUp}
+                              onChange={e => setKktpIntervals(prev => prev.map((b, i) => i === idx ? { ...b, followUp: e.target.value } : b))}
+                            />
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            )}
+
+            <div className="bulk-save-bar" style={{ marginTop: 12, padding: "12px 0 0" }}>
+              <span className="muted">Pengaturan KKTP disimpan per mata pelajaran dan menjadi acuan otomatis saat menambah TP baru.</span>
+              <div className="button-group">
+                <button type="button" className="button secondary" disabled={busy} onClick={() => setKktpOpen(false)}>Batal</button>
+                <button type="submit" className="button primary" disabled={busy}>
+                  <Check size={15} />Simpan Pengaturan KKTP
+                </button>
+              </div>
+            </div>
+          </form>
+        )}
+
+        {/* Baris filter terstruktur dengan label jelas */}
+        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", background: "var(--surface-muted, #f8fafc)", display: "grid", gap: 12 }}>
+          <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", alignItems: "end" }}>
+            {programs.length > 1 && (
+              <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
+                Jenjang Paket
+                <select
+                  aria-label="Filter paket"
+                  value={programFilter}
+                  onChange={e => {
+                    const nextProg = e.target.value as "" | "A" | "B" | "C";
+                    setProgramFilter(nextProg);
+                    if (nextProg) {
+                      if (selectedClass && selectedClass.program !== nextProg) setClassroom("");
+                      if (selectedSubject && selectedSubject.program !== nextProg) {
+                        setSubject("");
+                        setAiOpen(false);
+                        setQuickOpen(false);
+                      }
+                    }
+                  }}
+                >
+                  <option value="">Semua Paket</option>
+                  {programs.map(p => <option key={p} value={p}>Paket {p}</option>)}
+                </select>
+              </label>
+            )}
+
+            <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
+              {isTutorRole ? "Kelas Diampu" : "Rombel / Kelas"}
+              <select
+                aria-label="Filter kelas"
+                value={classroomId}
+                onChange={e => {
+                  const nextClassId = e.target.value;
+                  setClassroom(nextClassId);
+                  const nextCls = taughtClasses.find(c => c.id === nextClassId);
+                  if (nextCls) {
+                    setProgramFilter(nextCls.program);
+                    setAiPhase(phaseFromClassroom(nextCls));
+                    if (selectedSubject && selectedSubject.program !== nextCls.program) {
+                      setSubject("");
+                      setAiOpen(false);
+                      setQuickOpen(false);
+                    }
+                  }
+                }}
+              >
+                <option value="">Semua Kelas ({filteredClasses.length})</option>
+                {filteredClasses.map(c => (
+                  <option key={c.id} value={c.id}>
+                    {c.name} · Paket {c.program}{c.phase ? ` (Fase ${c.phase})` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+
+            <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
+              Mata Pelajaran
+              <select
+                aria-label="Filter mata pelajaran"
+                value={subjectId}
+                onChange={e => {
+                  const nextId = e.target.value;
+                  setSubject(nextId);
+                  const nextSubj = activeSubjects.find(s => s.id === nextId);
+                  if (nextSubj) {
+                    setAiPhase(phaseFromClassroom(selectedClass, nextSubj.program));
+                  } else {
+                    setAiOpen(false);
+                  }
+                  setQuickOpen(false);
+                }}
+              >
+                <option value="">Semua Mapel ({scopedSubjects.length})</option>
+                {scopedSubjects.map(s => {
+                  const count = tpCountBySubject.get(s.id) || 0;
+                  return (
+                    <option key={s.id} value={s.id}>
+                      {s.reportName || s.name} · Paket {s.program} ({count} TP)
+                    </option>
+                  );
+                })}
+              </select>
+            </label>
+
+            <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
+              Cari Kode / Deskripsi
+              <div className="search-field" style={{ marginTop: 4 }}>
+                <Search size={15} />
+                <input
+                  aria-label="Cari tujuan pembelajaran"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Cari TP, kriteria, mapel…"
+                />
+              </div>
+            </label>
+          </div>
+
+          {/* Chip filter pengalaman belajar & status yang ringkas dan dapat diklik */}
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+              <button
+                type="button"
+                className={`button tiny ${expFilter === "" ? "primary" : "secondary"}`}
+                onClick={() => setExpFilter("")}
+              >
+                Semua ({allScopedObjectives.length})
+              </button>
+              <button
+                type="button"
+                className={`button tiny ${expFilter === "Memahami" ? "primary" : "secondary"}`}
+                onClick={() => setExpFilter(expFilter === "Memahami" ? "" : "Memahami")}
+              >
+                Memahami ({expSummary.memahami})
+              </button>
+              <button
+                type="button"
+                className={`button tiny ${expFilter === "Mengaplikasi" ? "primary" : "secondary"}`}
+                onClick={() => setExpFilter(expFilter === "Mengaplikasi" ? "" : "Mengaplikasi")}
+              >
+                Mengaplikasi ({expSummary.mengaplikasi})
+              </button>
+              <button
+                type="button"
+                className={`button tiny ${expFilter === "Merefleksi" ? "primary" : "secondary"}`}
+                onClick={() => setExpFilter(expFilter === "Merefleksi" ? "" : "Merefleksi")}
+              >
+                Merefleksi ({expSummary.merefleksi})
+              </button>
+            </div>
+
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+              <select
+                aria-label="Filter status pemakaian TP"
+                value={statusFilter}
+                onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}
+                style={{ width: "auto", minWidth: 135, padding: "5px 28px 5px 10px", fontSize: 12.5, height: 32 }}
+              >
+                <option value="">Semua Status</option>
+                <option value="used">Sudah Dipakai</option>
+                <option value="unused">Siap Pakai</option>
+              </select>
+              {hasActiveFilters && (
+                <button type="button" className="button tiny secondary" onClick={resetAllFilters}>
+                  <RotateCcw size={13} />Reset
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Pintasan cepat untuk mapel yang belum punya TP */}
+          {canEdit && !subjectId && missingTpSubjects.length > 0 && (
+            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, paddingTop: 6, borderTop: "1px dashed var(--border)", fontSize: 12 }}>
+              <span style={{ fontWeight: 600, color: "#b45309" }}>Belum ada TP ({missingTpSubjects.length}):</span>
+              {missingTpSubjects.slice(0, 6).map(s => (
+                <button
+                  key={s.id}
+                  type="button"
+                  className="button tiny secondary"
+                  style={{ padding: "3px 9px", fontSize: 11.5 }}
+                  onClick={() => (canAiTp ? openAiGenerator(s) : openQuickAdd(s.id))}
+                >
+                  <Plus size={12} />{s.reportName || s.name} ({s.program})
+                </button>
+              ))}
+              {missingTpSubjects.length > 6 && (
+                <span className="muted">+{missingTpSubjects.length - 6} mapel lainnya</span>
+              )}
+            </div>
+          )}
+        </div>
+
+        {/* Panel AI Generator TP */}
         {aiOpen && subjectId && selectedSubject && (
           <form className="quick-tp-panel ai-panel" onSubmit={runAiGenerate}>
             <div className="card-heading" style={{ padding: "0 0 12px" }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: "15px", display: "flex", alignItems: "center", gap: 6 }}>
-                  <Wand2 size={16} />Generator TP berbasis AI · {selectedSubject.name}
+                  <Wand2 size={16} />Generate TP AI · {selectedSubject.reportName || selectedSubject.name}
                 </h3>
                 <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
-                  Menyesuaikan Fase A–F, kelompok {selectedSubject.group}, dan pendekatan Pembelajaran Mendalam. Hasil draf dapat ditinjau sebelum disimpan.
+                  Paket {selectedSubject.program} · Kelompok {selectedSubject.group} · Hasil draf dapat ditinjau sebelum disimpan.
                 </p>
               </div>
               <button type="button" className="button tiny secondary" onClick={() => setAiOpen(false)}>
@@ -479,7 +796,7 @@ export function ObjectivesPanel({
                 </select>
               </label>
               <label>
-                Referensi versi kurikulum (opsional)
+                Referensi Kurikulum
                 <select value={aiVersionId} onChange={e => setAiVersionId(e.target.value)}>
                   <option value="">Otomatis (Permendikdasmen 13/2025)</option>
                   {data.curriculumVersions.filter(v => v.program === selectedSubject.program).map(v => (
@@ -488,7 +805,7 @@ export function ObjectivesPanel({
                 </select>
               </label>
               <label className="full-width">
-                Topik / Elemen / Fokus CP (opsional, pisahkan dengan koma)
+                Topik / Materi Utama (opsional, pisahkan dengan koma)
                 <input
                   value={aiTopic}
                   onChange={e => setAiTopic(e.target.value)}
@@ -498,24 +815,25 @@ export function ObjectivesPanel({
             </div>
             {aiError && <div className="field-note" style={{ marginTop: 10, color: "#b91c1c" }}>{aiError}</div>}
             <div className="bulk-save-bar" style={{ marginTop: 12, padding: "12px 0 0" }}>
-              <span className="muted">Draf yang dihasilkan tidak otomatis tersimpan sebelum Anda meninjau &amp; menyimpannya.</span>
+              <span className="muted">Draf tidak otomatis tersimpan sebelum Anda meninjau &amp; menyimpannya.</span>
               <button type="submit" className="button primary" disabled={aiBusy || busy}>
                 {aiBusy ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />}
-                {aiBusy ? "Menyusun TP…" : "Generate draf TP"}
+                {aiBusy ? "Menyusun TP…" : "Buat Draf TP"}
               </button>
             </div>
           </form>
         )}
 
+        {/* Panel Tambah TP Cepat / Pratinjau Draf AI */}
         {quickOpen && subjectId && (
           <form className="quick-tp-panel" onSubmit={submitQuickRows}>
             <div className="card-heading" style={{ padding: "0 0 12px" }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: "15px" }}>
-                  {aiProviderUsed ? `Pratinjau draf TP AI (${aiProviderUsed === "local" ? "Mesin Cerdas Lokal" : aiProviderUsed.toUpperCase()})` : "Tambah TP cepat"} · {selectedSubject?.name}
+                  {aiProviderUsed ? `Pratinjau Draf TP AI (${aiProviderUsed === "local" ? "Mesin Lokal" : aiProviderUsed.toUpperCase()})` : "Tambah TP"} · {selectedSubject?.reportName || selectedSubject?.name}
                 </h3>
                 <p style={{ margin: "2px 0 0", fontSize: "12.5px", color: "var(--muted)" }}>
-                  Tinjau dan sunting draf TP di bawah ini sebelum menyimpan. Baris kosong akan diabaikan.
+                  Tulis deskripsi diawali huruf kecil tanpa kata &ldquo;Peserta didik dapat&rdquo; agar rapi pada deskripsi rapor.
                 </p>
               </div>
               <div className="button-group">
@@ -524,9 +842,14 @@ export function ObjectivesPanel({
                     <Wand2 size={13} />Ubah Parameter AI
                   </button>
                 )}
+                {!aiProviderUsed && (
+                  <button type="button" className="button tiny secondary" onClick={() => { setQuickOpen(false); onAddSingle(); }}>
+                    Form Lengkap
+                  </button>
+                )}
                 {rows.length < 10 && (
                   <button type="button" className="button tiny secondary" onClick={addQuickRow}>
-                    <Plus size={13} />Tambah baris ({rows.length}/10)
+                    <Plus size={13} />Baris ({rows.length}/10)
                   </button>
                 )}
                 <button type="button" className="button tiny secondary" onClick={() => setQuickOpen(false)}>
@@ -538,17 +861,17 @@ export function ObjectivesPanel({
               <table className="responsive-table">
                 <thead>
                   <tr>
-                    <th style={{ width: "100px" }}>Kode TP</th>
-                    <th>Tujuan Pembelajaran (diawali huruf kecil, tanpa &ldquo;Peserta didik dapat&rdquo;)</th>
-                    <th style={{ width: "145px" }}>Pengalaman</th>
-                    <th>Kriteria ketercapaian</th>
-                    <th style={{ width: "44px" }} />
+                    <th style={{ width: "96px" }}>Kode</th>
+                    <th>Deskripsi Tujuan Pembelajaran</th>
+                    <th style={{ width: "140px" }}>Pengalaman</th>
+                    <th>KKTP (Kriteria Ketercapaian)</th>
+                    <th style={{ width: "42px" }} />
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((row, idx) => (
                     <tr key={idx}>
-                      <td data-label="Kode TP">
+                      <td data-label="Kode">
                         <input
                           value={row.code}
                           onChange={e => setRows(prev => prev.map((r, i) => i === idx ? { ...r, code: e.target.value } : r))}
@@ -559,7 +882,7 @@ export function ObjectivesPanel({
                         <input
                           value={row.description}
                           onChange={e => setRows(prev => prev.map((r, i) => i === idx ? { ...r, description: e.target.value } : r))}
-                          placeholder="contoh: menganalisis struktur dan kebahasaan teks eksposisi"
+                          placeholder="menganalisis struktur dan kebahasaan teks eksposisi"
                         />
                       </td>
                       <td data-label="Pengalaman">
@@ -573,11 +896,36 @@ export function ObjectivesPanel({
                         </select>
                       </td>
                       <td data-label="Kriteria">
-                        <input
-                          value={row.criterion}
-                          onChange={e => setRows(prev => prev.map((r, i) => i === idx ? { ...r, criterion: e.target.value } : r))}
-                          placeholder="Indikator ketercapaian"
-                        />
+                        <div style={{ display: "grid", gap: 6 }}>
+                          <div style={{ display: "flex", gap: 6 }}>
+                            <select
+                              aria-label={`Pendekatan KKTP baris ${idx + 1}`}
+                              style={{ minWidth: 110, fontSize: 11.5 }}
+                              value={row.kktpType || activeKktp?.approach || "deskripsi"}
+                              onChange={e => setRows(prev => prev.map((r, i) => i === idx ? { ...r, kktpType: e.target.value as KktpApproach } : r))}
+                            >
+                              <option value="deskripsi">Deskripsi</option>
+                              <option value="rubrik">Rubrik</option>
+                              <option value="interval">Interval</option>
+                            </select>
+                            {(row.kktpType || activeKktp?.approach) === "interval" && (
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                style={{ width: 76 }}
+                                placeholder="≥ 75"
+                                value={row.kktpMinScore ?? String(activeKktp?.passThreshold ?? 75)}
+                                onChange={e => setRows(prev => prev.map((r, i) => i === idx ? { ...r, kktpMinScore: e.target.value } : r))}
+                              />
+                            )}
+                          </div>
+                          <input
+                            value={row.criterion}
+                            onChange={e => setRows(prev => prev.map((r, i) => i === idx ? { ...r, criterion: e.target.value } : r))}
+                            placeholder="KKTP kualitatif / interval (cth: Cakap ≥ 75 atau mampu menjelaskan 3 konsep)"
+                          />
+                        </div>
                       </td>
                       <td data-label="Hapus">
                         {rows.length > 1 && (
@@ -601,25 +949,26 @@ export function ObjectivesPanel({
               <div className="button-group">
                 <button type="button" className="button secondary" disabled={busy} onClick={() => setQuickOpen(false)}>Batal</button>
                 <button type="submit" className="button primary" disabled={busy || !rows.some(r => r.code.trim() && r.description.trim())}>
-                  <Check size={15} />Simpan ke daftar TP
+                  <Check size={15} />Simpan TP
                 </button>
               </div>
             </div>
           </form>
         )}
 
+        {/* Tabel Daftar TP */}
         {visibleObjectives.length > 0 ? (
           <>
             <div className="table-scroll">
               <table className="responsive-table ta-table">
                 <thead>
                   <tr>
-                    <th style={{ width: 52 }}>NO</th>
-                    <th style={{ width: 170 }}>Kode &amp; Mapel</th>
-                    <th>Tujuan Pembelajaran &amp; Kriteria</th>
-                    <th style={{ width: 125 }}>Pengalaman</th>
-                    <th style={{ width: 105 }}>Status</th>
-                    {canEdit && <th style={{ width: 92 }}>Aksi</th>}
+                    <th style={{ width: 48 }}>NO</th>
+                    <th style={{ width: selectedSubject ? 92 : 185 }}>{selectedSubject ? "Kode" : "Kode & Mapel"}</th>
+                    <th>Tujuan Pembelajaran</th>
+                    <th style={{ width: 122 }}>Pengalaman</th>
+                    <th style={{ width: 96 }}>Status</th>
+                    {canEdit && <th style={{ width: 88 }}>Aksi</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -629,21 +978,34 @@ export function ObjectivesPanel({
                     return (
                       <tr key={o.id}>
                         <td data-label="No" className="ta-no-cell">{pager.startIdx + idx + 1}</td>
-                        <td data-label="Kode & Mapel">
+                        <td data-label={selectedSubject ? "Kode" : "Kode & Mapel"}>
                           <code>{o.code}</code>
-                          <strong style={{ display: "block", marginTop: 3 }}>{subj?.reportName || subj?.name || "—"}</strong>
-                          {subj && <small className="cell-sub">Paket {subj.program} · {subj.group}</small>}
+                          {!selectedSubject && (
+                            <>
+                              <strong style={{ display: "block", marginTop: 3, fontSize: 13 }}>{subj?.reportName || subj?.name || "—"}</strong>
+                              {subj && <small className="cell-sub">Paket {subj.program} · {subj.group}</small>}
+                            </>
+                          )}
                         </td>
                         <td data-label="Tujuan Pembelajaran" className="description-cell">
-                          <div style={{ fontWeight: 550, color: "var(--text)" }}>{o.description}</div>
+                          <div style={{ fontWeight: 500, color: "var(--text)", lineHeight: 1.45 }}>
+                            {o.description}
+                            {(o.phase || o.kktpType) && (
+                              <span style={{ marginLeft: 6, display: "inline-flex", gap: 4, verticalAlign: "middle" }}>
+                                {o.phase && <span className="badge neutral">Fase {o.phase}</span>}
+                                {o.kktpType && (
+                                  <span className="badge blue">
+                                    KKTP: {o.kktpType === "interval" ? `Interval${o.kktpMinScore != null ? ` ≥${o.kktpMinScore}` : ""}` : o.kktpType === "rubrik" ? "Rubrik" : "Deskripsi"}
+                                  </span>
+                                )}
+                              </span>
+                            )}
+                          </div>
                           {o.criterion && (
-                            <small className="cell-sub"><strong>Kriteria:</strong> {o.criterion}</small>
+                            <small className="cell-sub"><strong>KKTP:</strong> {o.criterion}</small>
                           )}
                           {o.learningOutcome && (
                             <small className="cell-sub"><strong>CP:</strong> {o.learningOutcome}</small>
-                          )}
-                          {o.reference && (
-                            <small className="cell-sub"><strong>Referensi:</strong> {o.reference}</small>
                           )}
                         </td>
                         <td data-label="Pengalaman">
@@ -652,11 +1014,9 @@ export function ObjectivesPanel({
                           </span>
                         </td>
                         <td data-label="Status">
-                          {isUsed ? (
-                            <span className="badge green">Dipakai</span>
-                          ) : (
-                            <span className="badge neutral">Siap pakai</span>
-                          )}
+                          <span className={`badge ${isUsed ? "green" : "neutral"}`}>
+                            {isUsed ? "Dipakai" : "Siap pakai"}
+                          </span>
                         </td>
                         {canEdit && (
                           <td data-label="Aksi">
@@ -669,7 +1029,7 @@ export function ObjectivesPanel({
                                   type="button"
                                   className="icon-button"
                                   disabled
-                                  title="TP sedang dipakai pada asesmen atau nilai sehingga tidak dapat dihapus"
+                                  title="TP sedang dipakai pada nilai sehingga tidak dapat dihapus"
                                   aria-label="TP sedang dipakai"
                                 >
                                   <Lock size={14} />
@@ -684,7 +1044,7 @@ export function ObjectivesPanel({
                                   onClick={async () => {
                                     if (await confirmAction({
                                       title: `Hapus Tujuan Pembelajaran ${o.code}?`,
-                                      description: "Tujuan pembelajaran yang belum digunakan pada asesmen atau penilaian ini akan dihapus permanen.",
+                                      description: "Tujuan pembelajaran yang belum digunakan pada penilaian ini akan dihapus permanen.",
                                       detail: o.description.slice(0, 140),
                                       variant: "danger",
                                       icon: "delete",
@@ -718,12 +1078,24 @@ export function ObjectivesPanel({
         ) : (
           <div className="empty">
             <div className="empty-icon"><BookMarked size={26} strokeWidth={1.5} /></div>
-            <h3>{allScopedObjectives.length ? "Tidak ada TP yang cocok dengan filter" : "Mulai dari Tujuan Pembelajaran"}</h3>
+            <h3>{allScopedObjectives.length ? "Tidak ada TP yang cocok dengan filter" : "Belum ada Tujuan Pembelajaran"}</h3>
             <p>
               {allScopedObjectives.length
-                ? "Coba ubah kata kunci pencarian atau filter pengalaman belajar di atas."
-                : "Tambahkan TP secara manual atau gunakan Generate TP AI sesuai fase agar checklist ketercapaian di menu Penilaian aktif."}
+                ? "Ubah kata kunci pencarian atau klik Reset untuk menampilkan seluruh TP."
+                : "Tambahkan TP secara manual atau gunakan Generate TP AI sesuai fase untuk mengaktifkan checklist capaian di Input Nilai."}
             </p>
+            {canEdit && !allScopedObjectives.length && activeSubjects.length > 0 && (
+              <div className="button-group" style={{ justifyContent: "center", marginTop: 12 }}>
+                {canAiTp && (
+                  <button type="button" className="button primary" disabled={busy || aiBusy} onClick={() => openAiGenerator()}>
+                    <Wand2 size={15} />Generate TP AI
+                  </button>
+                )}
+                <button type="button" className="button secondary" disabled={busy} onClick={() => openQuickAdd()}>
+                  <Plus size={15} />Tambah TP
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>

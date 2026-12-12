@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
-import { portalStudent, portalReports } from "@/lib/portal";
-import { reportHtml, printStyles } from "@/lib/printing";
+import { portalStudent, portalReports, portalSupplementVisible } from "@/lib/portal";
+import { liveWaliNamesMap } from "@/lib/report-access";
+import { paperCss, printableHtml, printStyles, reportHtml } from "@/lib/printing";
 import { PortalPrintButton } from "@/components/portal-actions";
 
 export const dynamic = "force-dynamic";
@@ -42,7 +43,7 @@ function PortalTrendSvg({ points }: { points: { label: string; value: number }[]
   );
 }
 
-export default async function Portal({ searchParams }: { searchParams: Promise<{ invalid?: string; locked?: string }> }) {
+export default async function Portal({ searchParams }: { searchParams: Promise<{ invalid?: string; locked?: string; doc?: string }> }) {
   const key = (await cookies()).get("erapor_portal")?.value;
   const student = key ? portalStudent(key) : undefined;
   const params = await searchParams;
@@ -63,6 +64,15 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
   }
 
   const reports = portalReports(student);
+  const canViewSupplement = portalSupplementVisible(student.id);
+  const activeTab: "overview" | "report" | "supplement" =
+    params.doc === "supplement" && canViewSupplement && reports.length > 0
+      ? "supplement"
+      : params.doc === "report"
+        ? "report"
+        : "overview";
+  const showSupplement = activeTab === "supplement";
+  const waliNames = liveWaliNamesMap();
   const bySem = new Map<string, typeof reports[number]>();
   for (const r of reports) {
     const prev = bySem.get(r.semester);
@@ -83,15 +93,20 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
 
   return (
     <main>
-      <style>{printStyles}</style>
+      <style>{`${printStyles}\n${paperCss("a4")}`}</style>
       <header className="guide-page no-print" style={{ maxWidth: 880, margin: "20px auto", padding: "22px 24px", background: "#fff", borderRadius: 14, border: "1px solid #e2e8f0" }}>
         <div className="card-heading" style={{ padding: 0, flexWrap: "wrap", gap: 12 }}>
-          <div>
-            <span className="eyebrow">PORTAL WARGA BELAJAR &amp; ORANG TUA</span>
-            <h1 style={{ margin: "6px 0 4px", textAlign: "left", fontSize: 22 }}>{student.name}</h1>
-            <p style={{ margin: 0, color: "#475569" }}>
-              NISN {student.nisn || "—"} · Orang tua/wali: {student.guardian || "—"} · {latestPerSem.length} semester terbit
-            </p>
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            {student.photo && (
+              <img src={student.photo} alt={`Foto ${student.name}`} style={{ width: 54, height: 72, objectFit: "cover", borderRadius: 8, border: "1px solid #cbd5e1", flexShrink: 0 }} />
+            )}
+            <div>
+              <span className="eyebrow">PORTAL WARGA BELAJAR &amp; ORANG TUA</span>
+              <h1 style={{ margin: "6px 0 4px", textAlign: "left", fontSize: 22 }}>{student.name}</h1>
+              <p style={{ margin: 0, color: "#475569" }}>
+                NISN {student.nisn || "—"} · Orang tua/wali: {student.guardian || "—"} · {latestPerSem.length} semester terbit
+              </p>
+            </div>
           </div>
           <div className="button-group">
             {reports.length > 0 && <PortalPrintButton />}
@@ -101,7 +116,21 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
           </div>
         </div>
 
-        {latest && (
+        <nav aria-label="Menu Portal Siswa" className="subtab-bar" style={{ marginTop: 16, padding: "8px 0 0", borderTop: "1px solid #e2e8f0", borderBottom: 0, background: "transparent" }}>
+          <a className={`subtab-btn ${activeTab === "overview" ? "active" : ""}`} href="/portal">
+            1. Profil &amp; Perkembangan
+          </a>
+          <a className={`subtab-btn ${activeTab === "report" ? "active" : ""}`} href="/portal?doc=report">
+            2. Nilai Rapor ({latestPerSem.length})
+          </a>
+          {canViewSupplement && reports.length > 0 && (
+            <a className={`subtab-btn ${activeTab === "supplement" ? "active" : ""}`} href="/portal?doc=supplement">
+              3. Pelengkap Rapor
+            </a>
+          )}
+        </nav>
+
+        {activeTab === "overview" && latest && (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(160px,1fr))", gap: 10, marginTop: 18 }}>
             <div style={{ padding: "12px 14px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
               <small style={{ color: "#64748b", display: "block" }}>Rata-rata Kumulatif</small>
@@ -124,14 +153,14 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
           </div>
         )}
 
-        {trendPoints.length > 0 && (
+        {activeTab === "overview" && trendPoints.length > 0 && (
           <div style={{ marginTop: 18, padding: "14px 16px", borderRadius: 10, background: "#f8fafc", border: "1px solid #e2e8f0" }}>
             <strong style={{ display: "block", marginBottom: 8, fontSize: 13 }}>Grafik Perkembangan Rata-rata Nilai</strong>
             <PortalTrendSvg points={trendPoints} />
           </div>
         )}
 
-        {latest?.snapshot.homeroom.note && (
+        {activeTab === "overview" && latest?.snapshot.homeroom.note && (
           <div style={{ marginTop: 14, padding: "12px 14px", borderRadius: 10, background: "#eff6ff", border: "1px solid #bfdbfe" }}>
             <strong style={{ display: "block", fontSize: 12.5, color: "#1e40af", marginBottom: 4 }}>
               Catatan Wali Kelas ({latest.semester} · {latest.snapshot.waliName})
@@ -145,7 +174,13 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
           </div>
         )}
       </header>
-      {reports.length ? reports.map(r => <article key={r.id} dangerouslySetInnerHTML={{ __html: reportHtml(r) }} />) : <div className="guide-page"><p>Belum ada rapor terbit untuk akun ini.</p></div>}
+      {reports.length ? (
+        showSupplement && latest ? (
+          <article dangerouslySetInnerHTML={{ __html: printableHtml([latest], "cover", { waliNames }) }} />
+        ) : (
+          reports.map(r => <article key={r.id} dangerouslySetInnerHTML={{ __html: reportHtml(r, { waliNames }) }} />)
+        )
+      ) : <div className="guide-page"><p>Belum ada rapor terbit untuk akun ini.</p></div>}
     </main>
   );
 }

@@ -1,9 +1,51 @@
 "use client";
-import { useState } from "react";
-import { BookMarked, BookOpen, Check, CheckCheck, Database, Download, GraduationCap, Pencil, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Users, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { BookMarked, BookOpen, Check, CheckCheck, CheckCircle2, Database, Download, GraduationCap, LoaderCircle, Pencil, RefreshCw, ShieldCheck, Trash2, TriangleAlert, Users, Wifi, X } from "lucide-react";
 import type { Boot } from "@/lib/types";
 import { confirmAction } from "./alpine-dialog";
-import { TablePaginationBar, useTablePagination } from "./table-pagination";
+
+type SyncTaskKind = "test" | "stage" | "commit" | "sync-gtk-titles" | "sync-profile" | "sync-subjects" | "dictionary";
+
+const TASK_STEPS: Record<SyncTaskKind, { title: string; steps: string[] }> = {
+  test: {
+    title: "Menguji Koneksi Web Service Dapodik",
+    steps: ["Menghubungi server Dapodik", "Memverifikasi token Bearer & NPSN", "Menerima profil PKBM"]
+  },
+  stage: {
+    title: "Menarik Data dari Web Service Dapodik",
+    steps: [
+      "Menarik profil sekolah & data GTK (gelar depan/belakang)",
+      "Menarik rombongan belajar & menggabungkan Mapel Pilihan",
+      "Menarik data warga belajar & relasi pembelajaran",
+      "Menyusun pratinjau perubahan (staging)"
+    ]
+  },
+  commit: {
+    title: "Menerapkan Data Sinkronisasi ke Database",
+    steps: [
+      "Menyelaraskan akun GTK & gelar akademik",
+      "Memperbarui rombel, warga belajar & profil PKBM",
+      "Menyinkronkan mata pelajaran & penugasan tutor",
+      "Menyelesaikan transaksi & mencatat log audit"
+    ]
+  },
+  "sync-gtk-titles": {
+    title: "Menyinkronkan Gelar GTK & Kepala PKBM",
+    steps: ["Menarik data GTK & riwayat pendidikan dari Dapodik", "Menormalisasi gelar depan & gelar terakhir", "Memperbarui akun & profil Kepala PKBM"]
+  },
+  "sync-profile": {
+    title: "Menyinkronkan Profil & Kepala PKBM",
+    steps: ["Menarik data sekolah & kepala dari Dapodik", "Memperbarui identitas lembaga & kota/kabupaten"]
+  },
+  "sync-subjects": {
+    title: "Menyinkronkan Mata Pelajaran dari Pembelajaran",
+    steps: ["Membaca relasi pembelajaran rombel", "Mengelompokkan Mapel Umum & Pilihan", "Menautkan penugasan tutor"]
+  },
+  dictionary: {
+    title: "Memperbarui Kamus Mata Pelajaran Nasional",
+    steps: ["Menarik referensi getMataPelajaran", "Menyimpan kamus referensi lokal"]
+  }
+};
 
 export function DapodikPanel({
   data,
@@ -20,27 +62,55 @@ export function DapodikPanel({
   formatDate: (v: string) => string;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
+  void className;
   const hasConnection = Boolean(data.connection.url);
+  const isConnected = Boolean(hasConnection && data.connection.checkedAt && !data.connection.status.toLowerCase().includes("gagal"));
   const [editing, setEditing] = useState(!hasConnection);
   const [pullMode, setPullMode] = useState<"semester" | "all">(data.connection.mode === "all" ? "all" : "semester");
-  const [detailTab, setDetailTab] = useState<"lessons" | "coverage">("lessons");
-  const lessonsPagination = useTablePagination(data.dapodikLessons || [], 25);
+  const [activeTask, setActiveTask] = useState<SyncTaskKind | null>(null);
+  const [stepIndex, setStepIndex] = useState(0);
+  const [progressPct, setProgressPct] = useState(0);
+  const [lastResult, setLastResult] = useState<{ ok: boolean; text: string } | null>(null);
+  const [showDiffTable, setShowDiffTable] = useState(false);
 
   const coverageCounts = data.staged?.counts || data.connection.lastCounts || {};
   const hasPull = Boolean(data.staged || data.connection.lastSync);
-  const eraporHost = data.serverHost || "localhost:5000";
 
-  const coverage: { category: string; source: string; available: boolean; count?: number; key?: string; note?: string }[] = [
-    { category: "Data Sekolah & Kepala", source: "getSekolah + getGtk", available: true, count: 1 },
-    { category: "Data Guru / GTK & Gelar", source: "getGtk · gelar_depan, gelar_belakang", available: true, key: "gtk" },
-    { category: "Data Siswa / Warga Belajar", source: "getPesertaDidik", available: true, key: "students" },
-    { category: "Data Kelas / Rombel", source: "getRombonganBelajar", available: true, key: "classrooms" },
-    { category: "Data Mata Pelajaran (Kamus)", source: "getMataPelajaran", available: true, note: "Perbarui lewat tombol Kamus Mapel." },
-    { category: "Data Pembelajaran Rombel", source: "getRombonganBelajar · pembelajaran", available: true, key: "lessons" },
-    { category: "Data Ekstrakurikuler", source: "getNilai?table=ekskul", available: true, key: "eks" },
-    { category: "Kelompok, Mapping & Tanggal Rapor", source: "Dikelola lokal", available: false, note: "Diatur di Mata Pelajaran & Referensi." },
-    { category: "Logo, TTD Kepala & Foto", source: "Dikelola lokal", available: false, note: "Diatur di Pengaturan PKBM." }
-  ];
+  // Animasi progres langkah demi langkah selama proses tarik/terapkan berlangsung
+  useEffect(() => {
+    if (!activeTask) return;
+    const totalSteps = TASK_STEPS[activeTask].steps.length;
+    setStepIndex(0);
+    setProgressPct(16);
+    const timer = setInterval(() => {
+      setStepIndex(prev => (prev < totalSteps - 1 ? prev + 1 : prev));
+      setProgressPct(prev => {
+        if (prev >= 92) return 92;
+        return Math.min(92, prev + Math.max(8, Math.round((92 - prev) * 0.35)));
+      });
+    }, 650);
+    return () => clearInterval(timer);
+  }, [activeTask]);
+
+  async function runTask(kind: SyncTaskKind, payload: Record<string, unknown>, successMsg: string) {
+    setLastResult(null);
+    setActiveTask(kind);
+    const ok = await onAct(payload, successMsg);
+    if (ok) {
+      setStepIndex(TASK_STEPS[kind].steps.length);
+      setProgressPct(100);
+      setLastResult({ ok: true, text: successMsg });
+      setTimeout(() => {
+        setActiveTask(null);
+        setProgressPct(0);
+      }, 650);
+    } else {
+      setActiveTask(null);
+      setProgressPct(0);
+      setLastResult({ ok: false, text: "Proses dihentikan. Periksa pesan kesalahan atau koneksi Web Service Dapodik." });
+    }
+    return ok;
+  }
 
   async function saveConnection(e: React.FormEvent<HTMLFormElement>, alsoTest: boolean) {
     e.preventDefault();
@@ -54,107 +124,96 @@ export function DapodikPanel({
       token: String(fd.get("token") || ""),
       mode: pullMode
     };
-    if (await onAct(payload, alsoTest ? "Koneksi disimpan dan tes Web Service Dapodik berhasil." : "Konfigurasi koneksi Dapodik disimpan.")) {
-      setEditing(false);
-    }
+    const msg = alsoTest ? "Koneksi disimpan dan tes Web Service Dapodik berhasil." : "Konfigurasi koneksi Dapodik disimpan.";
+    const ok = alsoTest ? await runTask("test", payload, msg) : await onAct(payload, msg);
+    if (ok) setEditing(false);
   }
+
+  // Status 3 tahap alur utama
+  const step1Done = isConnected;
+  const step2Done = Boolean(data.staged || data.connection.lastSync);
+  const step3Done = Boolean(data.connection.lastSync && !data.staged);
 
   return (
     <div className="stack">
-      {/* 1. DATA WEBSERVICE DAPODIK */}
+      {/* 1. KONEKSI RINGKAS */}
       <section className="card">
         <div className="card-heading">
-          <div>
-            <h2>Data WebService Dapodik</h2>
-            <p>Kelola koneksi Web Service lokal Dapodik · token disimpan aman di server</p>
-          </div>
-          <div className="button-group">
-            <span className={`badge ${data.connection.checkedAt && !data.connection.status.includes("gagal") ? "green" : "amber"}`}>
-              {data.connection.status}
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span className={`metric-icon ${isConnected ? "green" : "amber"}`} style={{ width: 40, height: 40, flexShrink: 0 }}>
+              <Wifi size={19} />
             </span>
-            {!editing && (
-              <button type="button" className="button tiny secondary" onClick={() => setEditing(true)}>
-                <Pencil size={13} />{hasConnection ? "Edit Koneksi" : "Tambah Koneksi"}
+            <div>
+              <h2 style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                Web Service Dapodik
+                <span className={`badge ${isConnected ? "green" : "amber"}`}>{data.connection.status}</span>
+              </h2>
+              <p>
+                {hasConnection ? (
+                  <>
+                    <code>{data.connection.url}</code> · NPSN <strong>{data.connection.npsn || data.institution.npsn || "—"}</strong> · Sinkron terakhir: {formatDate(data.connection.lastSync)}
+                  </>
+                ) : (
+                  "Hubungkan URL Web Service lokal Dapodik dan token untuk mulai menarik data."
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="button-group">
+            {hasConnection && (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={busy}
+                onClick={() => void runTask(
+                  "test",
+                  { action: "dapodik", operation: "test", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: "test" },
+                  "Tes koneksi Web Service Dapodik berhasil."
+                )}
+              >
+                <RefreshCw size={14} className={activeTask === "test" ? "spin" : ""} />Tes Koneksi
+              </button>
+            )}
+            <button type="button" className="button secondary" disabled={busy} onClick={() => setEditing(v => !v)}>
+              <Pencil size={14} />{editing ? "Tutup Form" : hasConnection ? "Ubah Koneksi" : "Atur Koneksi"}
+            </button>
+            {hasConnection && (
+              <button
+                type="button"
+                className="icon-button danger-icon"
+                title="Hapus koneksi Dapodik"
+                aria-label="Hapus koneksi Dapodik"
+                disabled={busy}
+                onClick={async () => {
+                  if (await confirmAction({
+                    title: "Hapus Koneksi Web Service Dapodik?",
+                    description: "URL koneksi dan token Web Service yang tersimpan di server akan dihapus. Data akademik yang sudah disinkronkan tetap aman.",
+                    detail: `${data.connection.name || "e-Rapor"} · ${data.connection.url}`,
+                    variant: "danger",
+                    icon: "delete",
+                    confirmText: "Hapus Koneksi"
+                  })) {
+                    const ok = await onAct({ action: "dapodik", operation: "delete-connection" }, "Koneksi Dapodik dihapus.");
+                    if (ok) setEditing(true);
+                  }
+                }}
+              >
+                <Trash2 size={15} />
               </button>
             )}
           </div>
         </div>
 
-        {hasConnection && (
-          <div className="table-scroll">
-            <table className="responsive-table">
-              <thead>
-                <tr>
-                  <th style={{ width: "44px" }}>No</th>
-                  <th>Nama Koneksi</th>
-                  <th>Server e-Rapor</th>
-                  <th>Server Dapodik</th>
-                  <th>Key / Token</th>
-                  <th>NPSN Sekolah</th>
-                  <th style={{ width: "260px" }}>Opsi</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr>
-                  <td data-label="No">1</td>
-                  <td data-label="Nama Koneksi"><strong>{data.connection.name || "e-Rapor"}</strong></td>
-                  <td data-label="Server e-Rapor"><code>{eraporHost}</code></td>
-                  <td data-label="Server Dapodik"><code>{data.connection.url}</code></td>
-                  <td data-label="Key / Token">
-                    <span className={`badge ${data.connection.hasToken ? "green" : "amber"}`}>
-                      {data.connection.hasToken ? "•••••••• (Tersimpan)" : "Belum diisi"}
-                    </span>
-                  </td>
-                  <td data-label="NPSN"><code>{data.connection.npsn || data.institution.npsn || "—"}</code></td>
-                  <td data-label="Opsi">
-                    <div className="row-actions">
-                      <button type="button" className="button tiny secondary" disabled={busy} onClick={() => setEditing(v => !v)}>
-                        <Pencil size={13} />Edit
-                      </button>
-                      <button
-                        type="button"
-                        className="button tiny primary"
-                        disabled={busy}
-                        onClick={() => void onAct({ action: "dapodik", operation: "test", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: "test" }, "Tes koneksi Web Service Dapodik berhasil.")}
-                      >
-                        <RefreshCw size={13} className={busy ? "spin" : ""} />Tes Koneksi
-                      </button>
-                      <button
-                        type="button"
-                        className="button tiny secondary"
-                        disabled={busy}
-                        onClick={async () => {
-                          if (await confirmAction({
-                            title: "Hapus Koneksi Web Service Dapodik?",
-                            description: "URL koneksi dan token Web Service Dapodik yang tersimpan di server akan dihapus. Data akademik yang sudah disinkronkan sebelumnya tetap aman.",
-                            detail: `${data.connection.name || "e-Rapor"} · ${data.connection.url}`,
-                            variant: "danger",
-                            icon: "delete",
-                            confirmText: "Hapus Koneksi"
-                          })) {
-                            void onAct({ action: "dapodik", operation: "delete-connection" }, "Koneksi Dapodik dihapus.").then(ok => { if (ok) setEditing(true); });
-                          }
-                        }}
-                      >
-                        <Trash2 size={13} />Hapus
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        )}
-
         {editing && (
-          <form className="form-panel stack" style={{ borderTop: hasConnection ? "1px solid var(--border)" : undefined }} onSubmit={e => void saveConnection(e, true)}>
+          <form className="form-panel stack" style={{ borderTop: "1px solid var(--border)" }} onSubmit={e => void saveConnection(e, true)}>
             <div className="form-grid">
               <label>
                 Nama Koneksi
-                <input name="name" defaultValue={data.connection.name || "e-Rapor"} placeholder="Contoh: e-Rapor PKBM" required />
+                <input name="name" defaultValue={data.connection.name || "e-Rapor"} placeholder="e-Rapor PKBM" required />
               </label>
               <label>
-                IP / URL Server Dapodik
+                URL Web Service Dapodik
                 <input name="url" type="url" required defaultValue={data.connection.url || "http://localhost:5774/WebService"} placeholder="http://localhost:5774/WebService" />
               </label>
               <label>
@@ -162,16 +221,16 @@ export function DapodikPanel({
                 <input name="npsn" required defaultValue={data.connection.npsn || data.institution.npsn} placeholder="NPSN pada Dapodik" />
               </label>
               <label>
-                Key / Token Web Service Dapodik
-                <input name="token" type="password" autoComplete="new-password" placeholder={data.connection.hasToken ? "Tersimpan · kosongkan untuk mempertahankan" : "Salin token dari menu Web Service Dapodik"} />
+                Token Web Service
+                <input name="token" type="password" autoComplete="new-password" placeholder={data.connection.hasToken ? "Tersimpan · kosongkan bila tidak diubah" : "Salin token dari Web Service Dapodik"} />
               </label>
             </div>
             <div className="bulk-save-bar" style={{ padding: "8px 0 0" }}>
-              <span className="muted"><ShieldCheck size={14} style={{ verticalAlign: "-2px" }} /> Token hanya disimpan di server dan tidak pernah dikirim ke browser.</span>
+              <span className="muted"><ShieldCheck size={14} style={{ verticalAlign: "-2px" }} /> Token disimpan aman di server.</span>
               <div className="button-group">
                 {hasConnection && (
                   <button type="button" className="button secondary" disabled={busy} onClick={() => setEditing(false)}>
-                    <X size={14} />Batal
+                    Batal
                   </button>
                 )}
                 <button
@@ -185,51 +244,147 @@ export function DapodikPanel({
                     }
                   }}
                 >
-                  <Check size={14} />Simpan saja
+                  <Check size={14} />Simpan
                 </button>
                 <button type="submit" className="button primary" disabled={busy}>
-                  <RefreshCw size={14} className={busy ? "spin" : ""} />Simpan &amp; Tes Koneksi
+                  <RefreshCw size={14} className={busy ? "spin" : ""} />Simpan &amp; Tes
                 </button>
               </div>
             </div>
           </form>
         )}
-
-        <div className="table-footer">
-          <span>Terakhir diperiksa: {formatDate(data.connection.checkedAt)}</span>
-          <span>Sinkron terakhir: {formatDate(data.connection.lastSync)}</span>
-        </div>
       </section>
 
-      {/* 2. AMBIL DATA DAPODIK */}
+      {/* 2. TARIK DATA & PROGRES SINKRONISASI */}
       <section className="card">
         <div className="card-heading">
           <div>
-            <h2>Ambil Data Dapodik</h2>
-            <p>Tarik data ke pratinjau lalu terapkan dalam satu transaksi · data lokal, nilai &amp; arsip rapor tetap aman</p>
+            <h2>Tarik &amp; Sinkronisasi Data Dapodik</h2>
+            <p>Alur 3 langkah aman · data lokal, nilai, dan arsip rapor tidak pernah terhapus</p>
           </div>
           <div className="button-group">
             <select aria-label="Mode penarikan" className="role-switcher" value={pullMode} onChange={e => setPullMode(e.target.value as "semester" | "all")}>
-              <option value="semester">Ambil Semester Aktif ({semester})</option>
-              <option value="all">Ambil Semua Data</option>
+              <option value="semester">Semester Aktif ({semester})</option>
+              <option value="all">Semua Semester</option>
             </select>
             <button
               type="button"
               className="button primary"
               disabled={busy || !hasConnection}
-              onClick={() => void onAct({ action: "dapodik", operation: "stage", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode }, "Data Dapodik ditarik ke pratinjau. Tinjau lalu klik Terapkan.")}
+              onClick={() => void runTask(
+                "stage",
+                { action: "dapodik", operation: "stage", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode },
+                "Data Dapodik berhasil ditarik ke pratinjau. Klik Terapkan Data untuk menyimpan."
+              )}
             >
-              <Download size={15} />Tarik Data Dapodik
+              {activeTask === "stage" ? <LoaderCircle size={15} className="spin" /> : <Download size={15} />}
+              {activeTask === "stage" ? "Menarik Data…" : "Tarik Data Dapodik"}
             </button>
           </div>
         </div>
 
-        {/* 6 kartu ringkasan kelengkapan data Dapodik */}
-        <div className="form-panel stack" style={{ gap: 12 }}>
+        <div className="form-panel stack" style={{ gap: 16 }}>
+          {/* Stepper 3 Langkah */}
+          <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))" }}>
+            {[
+              { no: 1, title: "1. Koneksi Dapodik", sub: step1Done ? "Web Service terhubung" : "Atur URL & token", done: step1Done, active: activeTask === "test" },
+              { no: 2, title: "2. Tarik Data (Staging)", sub: data.staged ? "Pratinjau siap ditinjau" : step2Done ? "Data sudah ditarik" : "Klik Tarik Data Dapodik", done: step2Done, active: activeTask === "stage" },
+              { no: 3, title: "3. Terapkan ke e-Rapor", sub: step3Done ? `Sinkron ${formatDate(data.connection.lastSync)}` : data.staged ? "Menunggu klik Terapkan" : "Belum diterapkan", done: step3Done, active: activeTask === "commit" }
+            ].map(st => (
+              <div
+                key={st.no}
+                style={{
+                  display: "flex",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: "11px 13px",
+                  borderRadius: 11,
+                  border: `1px solid ${st.active ? "var(--primary)" : st.done ? "color-mix(in srgb, var(--green, #16a34a) 40%, var(--border))" : "var(--border)"}`,
+                  background: st.active ? "var(--primary-soft)" : "var(--surface-alt, #f8fafc)"
+                }}
+              >
+                <span
+                  style={{
+                    width: 28,
+                    height: 28,
+                    borderRadius: "50%",
+                    display: "grid",
+                    placeItems: "center",
+                    fontSize: 12,
+                    fontWeight: 700,
+                    flexShrink: 0,
+                    background: st.active ? "var(--primary)" : st.done ? "#16a34a" : "var(--border)",
+                    color: st.active || st.done ? "#fff" : "var(--muted)"
+                  }}
+                >
+                  {st.active ? <LoaderCircle size={14} className="spin" /> : st.done ? <Check size={14} /> : st.no}
+                </span>
+                <div style={{ minWidth: 0 }}>
+                  <strong style={{ display: "block", fontSize: 12.5 }}>{st.title}</strong>
+                  <small className="muted" style={{ display: "block", fontSize: 11.5 }}>{st.sub}</small>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Panel Progres Aktif Real-Time */}
+          {activeTask && (
+            <div style={{ padding: "14px 16px", borderRadius: 12, border: "1px solid var(--primary)", background: "var(--primary-soft)" }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8, gap: 10 }}>
+                <strong style={{ fontSize: 13.5, display: "flex", alignItems: "center", gap: 8, color: "var(--primary)" }}>
+                  <LoaderCircle size={16} className="spin" />{TASK_STEPS[activeTask].title}
+                </strong>
+                <strong style={{ fontSize: 13, color: "var(--primary)" }}>{progressPct}%</strong>
+              </div>
+              <div className="progress-track" style={{ height: 8, marginBottom: 12 }}>
+                <span style={{ width: `${progressPct}%`, transition: "width .35s ease" }} />
+              </div>
+              <div style={{ display: "grid", gap: 6 }}>
+                {TASK_STEPS[activeTask].steps.map((label, idx) => {
+                  const done = idx < stepIndex || progressPct === 100;
+                  const current = idx === stepIndex && progressPct < 100;
+                  return (
+                    <div key={label} style={{ display: "flex", alignItems: "center", gap: 8, fontSize: 12.5, color: done ? "#15803d" : current ? "var(--text)" : "var(--muted)", fontWeight: current ? 600 : 400 }}>
+                      {done ? <CheckCircle2 size={14} /> : current ? <LoaderCircle size={14} className="spin" /> : <span style={{ width: 14, textAlign: "center" }}>•</span>}
+                      <span>{label}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Notifikasi Hasil Terakhir */}
+          {!activeTask && lastResult && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 10,
+                padding: "10px 14px",
+                borderRadius: 10,
+                border: `1px solid ${lastResult.ok ? "#bbf7d0" : "#fecaca"}`,
+                background: lastResult.ok ? "#f0fdf4" : "#fef2f2",
+                color: lastResult.ok ? "#166534" : "#991b1b",
+                fontSize: 13
+              }}
+            >
+              <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                {lastResult.ok ? <CheckCircle2 size={16} /> : <TriangleAlert size={16} />}
+                {lastResult.text}
+              </span>
+              <button type="button" className="icon-button" aria-label="Tutup" onClick={() => setLastResult(null)}>
+                <X size={14} />
+              </button>
+            </div>
+          )}
+
+          {/* 6 KPI Ringkas Hasil Tarikan */}
           <div className="dapodik-kpi-grid">
             <div className="dapodik-kpi">
               <span className="round-icon blue"><GraduationCap size={16} /></span>
-              <div><strong>{hasPull ? 1 : "—"}</strong><small>Sekolah &amp; Kepala</small></div>
+              <div><strong>{hasPull ? 1 : "—"}</strong><small>Sekolah</small></div>
             </div>
             <div className="dapodik-kpi">
               <span className="round-icon green"><Users size={16} /></span>
@@ -249,76 +404,104 @@ export function DapodikPanel({
             </div>
             <div className="dapodik-kpi">
               <span className="round-icon green"><BookMarked size={16} /></span>
-              <div><strong>{hasPull ? (coverageCounts.eks ?? "—") : "—"}</strong><small>Ekstrakurikuler</small></div>
+              <div><strong>{hasPull ? (coverageCounts.eks ?? "—") : "—"}</strong><small>Ekskul</small></div>
             </div>
           </div>
 
-          {/* Aksi sinkronisasi lanjutan */}
-          <div className="button-group" style={{ flexWrap: "wrap" }}>
-            <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void onAct({ action: "dapodik", operation: "sync-gtk-titles" }, "Gelar depan & belakang GTK serta Kepala PKBM disinkronkan dari Dapodik.")}>
-              <Users size={13} />Sinkronkan Gelar GTK (Depan &amp; Belakang)
+          {/* Sinkronisasi Parsial Cepat */}
+          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8, paddingTop: 10, borderTop: "1px dashed var(--border)" }}>
+            <small className="muted" style={{ fontWeight: 600 }}>Sinkron cepat:</small>
+            <button
+              type="button"
+              className="button tiny secondary"
+              disabled={busy || !hasConnection}
+              onClick={() => void runTask("sync-gtk-titles", { action: "dapodik", operation: "sync-gtk-titles" }, "Gelar depan & belakang GTK serta Kepala PKBM diperbarui.")}
+            >
+              <Users size={13} />Gelar GTK
             </button>
-            <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void onAct({ action: "dapodik", operation: "sync-profile" }, "Profil sekolah, kepala PKBM, dan kota/kabupaten disinkronkan dari Dapodik.")}>
-              <RefreshCw size={13} className={busy ? "spin" : ""} />Sinkronkan Profil &amp; Kepala PKBM
+            <button
+              type="button"
+              className="button tiny secondary"
+              disabled={busy || !hasConnection}
+              onClick={() => void runTask("sync-profile", { action: "dapodik", operation: "sync-profile" }, "Profil sekolah & Kepala PKBM diperbarui.")}
+            >
+              <GraduationCap size={13} />Profil &amp; Kepala
             </button>
-            <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void onAct({ action: "dapodik", operation: "sync-subjects" }, "Mata pelajaran & penugasan disinkronkan dari pembelajaran Dapodik.")}>
-              <BookOpen size={13} />Sinkronkan Mapel dari Pembelajaran
+            <button
+              type="button"
+              className="button tiny secondary"
+              disabled={busy}
+              onClick={() => void runTask("sync-subjects", { action: "dapodik", operation: "sync-subjects" }, "Mata pelajaran & penugasan diperbarui dari pembelajaran Dapodik.")}
+            >
+              <BookOpen size={13} />Mapel Pembelajaran
             </button>
-            <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void onAct({ action: "dapodik", operation: "dictionary" }, "Kamus mata pelajaran Dapodik berhasil diperbarui.")}>
-              <BookMarked size={13} />Perbarui Kamus Mapel (getMataPelajaran)
+            <button
+              type="button"
+              className="button tiny secondary"
+              disabled={busy || !hasConnection}
+              onClick={() => void runTask("dictionary", { action: "dapodik", operation: "dictionary" }, "Kamus mata pelajaran nasional diperbarui.")}
+            >
+              <BookMarked size={13} />Kamus Mapel
             </button>
           </div>
         </div>
       </section>
 
-      {/* 3. PRATINJAU STAGING (jika ada) */}
+      {/* 3. PRATINJAU STAGING (hanya muncul bila ada data menunggu diterapkan) */}
       {data.staged && (
         <section className="card staging-card">
           <div className="card-heading">
             <div>
-              <h2>Pratinjau Data Masuk (Staging)</h2>
-              <p>{formatDate(data.staged.at)} · tinjau perubahan sebelum diterapkan ke database PKBM</p>
+              <h2>Pratinjau Data Siap Diterapkan</h2>
+              <p>Ditarik {formatDate(data.staged.at)} · tinjau ringkasan perubahan sebelum diterapkan</p>
             </div>
             <div className="button-group">
-              <span className="badge amber">Belum diterapkan</span>
-              <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void onAct({ action: "dapodik", operation: "clear-stage" }, "Pratinjau data dibatalkan.")}>
-                <X size={13} />Batalkan
+              <button type="button" className="button secondary" disabled={busy} onClick={() => void onAct({ action: "dapodik", operation: "clear-stage" }, "Pratinjau data dibatalkan.")}>
+                <X size={14} />Batalkan
               </button>
               <button
                 type="button"
                 className="button primary"
                 disabled={busy || (data.staged.diff?.conflictCount || 0) > 0}
-                onClick={() => void onAct({ action: "dapodik", operation: "commit", stageId: data.staged!.id }, "Sinkronisasi Dapodik selesai diterapkan.")}
+                onClick={() => void runTask("commit", { action: "dapodik", operation: "commit", stageId: data.staged!.id }, "Sinkronisasi Dapodik selesai diterapkan ke database.")}
               >
-                <CheckCheck size={16} />Terapkan Data Sinkronisasi
+                {activeTask === "commit" ? <LoaderCircle size={15} className="spin" /> : <CheckCheck size={16} />}
+                {activeTask === "commit" ? "Menerapkan…" : "Terapkan Data Sinkronisasi"}
               </button>
             </div>
           </div>
 
           {data.staged.diff && (
-            <div className="form-panel stack">
-              <div className="button-group">
-                <span className="badge blue">{data.staged.diff.newCount} baru</span>
-                <span className="badge amber">{data.staged.diff.updatedCount} berubah</span>
-                <span className="badge neutral">{data.staged.diff.unchangedCount} tetap</span>
-                {data.staged.diff.missingCount > 0 && <span className="badge purple">{data.staged.diff.missingCount} tidak ada di sumber (dipertahankan)</span>}
-                {data.staged.diff.conflictCount > 0 && <span className="badge amber">{data.staged.diff.conflictCount} konflik relasi</span>}
+            <div className="form-panel stack" style={{ gap: 12 }}>
+              <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+                <div className="button-group">
+                  <span className="badge blue">{data.staged.diff.newCount} baru</span>
+                  <span className="badge amber">{data.staged.diff.updatedCount} berubah</span>
+                  <span className="badge neutral">{data.staged.diff.unchangedCount} tetap</span>
+                  {data.staged.diff.conflictCount > 0 && <span className="badge amber">{data.staged.diff.conflictCount} konflik</span>}
+                </div>
+                {data.staged.diff.items.length > 0 && (
+                  <button type="button" className="text-button" onClick={() => setShowDiffTable(v => !v)}>
+                    {showDiffTable ? "Sembunyikan rincian" : `Lihat rincian (${data.staged.diff.items.length})`}
+                  </button>
+                )}
               </div>
-              {data.staged.diff.items.length > 0 && (
+
+              {showDiffTable && data.staged.diff.items.length > 0 && (
                 <div className="table-scroll">
-                  <table>
-                    <thead><tr><th>Entitas</th><th>Nama</th><th>Status</th><th>Perubahan / catatan</th></tr></thead>
+                  <table className="responsive-table ta-table">
+                    <thead><tr><th>Entitas</th><th>Nama</th><th>Status</th><th>Perubahan</th></tr></thead>
                     <tbody>
                       {data.staged.diff.items.map((item, idx) => (
                         <tr key={`${item.entity}-${item.id}-${idx}`}>
-                          <td>{{ classrooms: "Rombel", students: "Warga belajar", gtk: "GTK" }[item.entity]}</td>
-                          <td><strong>{item.name}</strong></td>
-                          <td>
+                          <td data-label="Entitas">{{ classrooms: "Rombel", students: "Warga belajar", gtk: "GTK" }[item.entity]}</td>
+                          <td data-label="Nama"><strong>{item.name}</strong></td>
+                          <td data-label="Status">
                             <span className={`badge ${item.status === "conflict" ? "amber" : item.status === "new" ? "blue" : item.status === "updated" ? "green" : "purple"}`}>
                               {{ new: "Baru", updated: "Diperbarui", missing: "Dipertahankan", conflict: "Konflik" }[item.status]}
                             </span>
                           </td>
-                          <td className="description-cell">{item.note || item.changes?.map(c => `${c.label}: ${c.before} → ${c.after}`).join("\n") || "Data baru"}</td>
+                          <td data-label="Perubahan" className="description-cell">{item.note || item.changes?.map(c => `${c.label}: ${c.before} → ${c.after}`).join(" · ") || "Data baru"}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -327,63 +510,62 @@ export function DapodikPanel({
               )}
             </div>
           )}
-          {data.staged.warnings?.map(w => <div className="field-note" style={{ margin: "0 22px 14px" }} key={w}><TriangleAlert size={14} />{w}</div>)}
+          {data.staged.warnings?.map(w => <div className="field-note" style={{ margin: "0 18px 14px" }} key={w}><TriangleAlert size={14} />{w}</div>)}
         </section>
       )}
 
-      {/* 4. RINCIAN HASIL TARIKAN & CAKUPAN ENDPOINT */}
+      {/* Matriks Kemampuan & Gate Kompatibilitas v1.1 */}
       <section className="card">
-        <div className="subtab-bar" style={{ borderTop: 0 }}>
-          <button type="button" className={`subtab-btn ${detailTab === "lessons" ? "active" : ""}`} onClick={() => setDetailTab("lessons")}>
-            Pembelajaran Rombel ({data.dapodikLessons?.length || 0})
-          </button>
-          <button type="button" className={`subtab-btn ${detailTab === "coverage" ? "active" : ""}`} onClick={() => setDetailTab("coverage")}>
-            Cakupan Endpoint Web Service ({coverage.filter(c => c.available).length}/{coverage.length})
-          </button>
-        </div>
-
-        {detailTab === "lessons" ? (
-          (data.dapodikLessons?.length || 0) > 0 ? (
-            <>
-              <div className="table-scroll">
-                <table className="responsive-table ta-table">
-                  <thead><tr><th style={{ width: 54 }}>NO</th><th>Rombel</th><th>ID Mapel Dapodik</th><th>Nama Pembelajaran</th><th>JP/Minggu</th><th>Status</th></tr></thead>
-                  <tbody>
-                    {lessonsPagination.paged.map((l, idx) => (
-                      <tr key={l.id}>
-                        <td data-label="No" className="ta-no-cell">{lessonsPagination.startIdx + idx + 1}</td>
-                        <td data-label="Rombel">{className(`dapodik:${l.classroomId}`)}</td>
-                        <td data-label="ID Mapel"><code>{l.subjectCode}</code></td>
-                        <td data-label="Pembelajaran">{l.subjectName || "—"}</td>
-                        <td data-label="JP">{l.jamPerMinggu || "—"}</td>
-                        <td data-label="Status">{l.statusKurikulum || "—"}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-              <TablePaginationBar total={lessonsPagination.total} page={lessonsPagination.page} pageSize={lessonsPagination.pageSize} onPageChange={lessonsPagination.setPage} onPageSizeChange={lessonsPagination.setPageSize} label="pembelajaran" />
-            </>
-          ) : (
-            <p className="muted padded">Belum ada pembelajaran rombel tersimpan. Tarik dan terapkan data Dapodik untuk memuat relasi pembelajaran.</p>
-          )
-        ) : (
-          <div className="table-scroll">
-            <table className="responsive-table">
-              <thead><tr><th>Kategori Data</th><th>Sumber Endpoint</th><th>Status</th><th>Jumlah</th></tr></thead>
-              <tbody>
-                {coverage.map(row => (
-                  <tr key={row.category}>
-                    <td data-label="Kategori"><strong>{row.category}</strong>{row.note && <small className="cell-sub">{row.note}</small>}</td>
-                    <td data-label="Sumber"><code>{row.source}</code></td>
-                    <td data-label="Status"><span className={`badge ${row.available ? "green" : "neutral"}`}>{row.available ? "Tersedia" : "Lokal"}</span></td>
-                    <td data-label="Jumlah">{!hasPull ? "—" : row.count ?? (row.key ? coverageCounts[row.key] ?? "—" : "—")}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+        <div className="card-heading">
+          <div>
+            <h2>Matriks Kemampuan &amp; Gate Kompatibilitas (v1.1)</h2>
+            <p>Status aktual kontrak Web Service lokal PKBM (Paket B &amp; C). Tidak ada klaim sinkronisasi pusat otomatis.</p>
           </div>
-        )}
+          <span className={`badge ${step1Done ? "blue" : "neutral"}`}>
+            {step1Done ? "Web Service Lokal Terhubung" : "Gate G0 · Belum Diuji"}
+          </span>
+        </div>
+        <div className="table-scroll">
+          <table className="responsive-table ta-table">
+            <thead>
+              <tr>
+                <th>Operasi Integrasi</th>
+                <th>Status</th>
+                <th>Keterangan &amp; Batas Dukungan</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td data-label="Operasi"><strong>Baca Master (Satdik, GTK, PD, Rombel)</strong></td>
+                <td data-label="Status">
+                  <span className={`badge ${step1Done ? "green" : "neutral"}`}>{step1Done ? "Didukung (Teruji)" : "Belum Diuji"}</span>
+                </td>
+                <td data-label="Keterangan">Menggunakan staging &amp; pratinjau diff per-field; tidak menghapus rapor final.</td>
+              </tr>
+              <tr>
+                <td data-label="Operasi"><strong>Baca Pembelajaran &amp; Referensi Mapel</strong></td>
+                <td data-label="Status">
+                  <span className={`badge ${step2Done ? "green" : "neutral"}`}>{step2Done ? "Didukung (Teruji)" : "Belum Diuji"}</span>
+                </td>
+                <td data-label="Keterangan">Pemetaan ID mapel Dapodik &amp; konsolidasi rombel pilihan per paket.</td>
+              </tr>
+              <tr>
+                <td data-label="Operasi"><strong>Kirim Nilai Rapor Lokal (per Paket B/C)</strong></td>
+                <td data-label="Status">
+                  <span className="badge amber">Perlu UAT per Instalasi</span>
+                </td>
+                <td data-label="Keterangan">Wajib rapor terbit, validasi cakupan paket di server, pratinjau &amp; konfirmasi admin.</td>
+              </tr>
+              <tr>
+                <td data-label="Operasi"><strong>Sinkronisasi ke Dapodik Pusat</strong></td>
+                <td data-label="Status">
+                  <span className="badge neutral">Manual via Aplikasi Dapodik</span>
+                </td>
+                <td data-label="Keterangan">Dilakukan operator di aplikasi Dapodik resmi lalu dicatat konfirmasinya secara terpisah.</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </section>
     </div>
   );

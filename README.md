@@ -1,4 +1,4 @@
-# Ruang Rapor — e-Rapor PKBM
+# e-Rapor PKBM — Pendidikan Kesetaraan
 
 Aplikasi Next.js untuk **satu PKBM**, mendukung Paket A/B/C berdasarkan rombel aktif, pendekatan Pembelajaran Mendalam, dan antarmuka terang/gelap/sistem.
 

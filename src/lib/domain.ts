@@ -33,12 +33,14 @@ export function validateReport(institution: Institution, student: Student, class
 }
 export function scoreDisplay(score: number | null) { return score === null ? "—" : new Intl.NumberFormat("id-ID", { maximumFractionDigits: 2 }).format(score); }
 const PREFIX_DEGREE_MAP: [RegExp, string][] = [
-  [/^profesor\.?$/i, "Prof."],
-  [/^doktor\.?$/i, "Dr."],
+  [/^(?:profesor|prof)\.?$/i, "Prof."],
+  [/^(?:doktoranda|dokeranda|dra)\.?$/i, "Dra."],
+  [/^(?:doktorandus|dokerandus|drs)\.?$/i, "Drs."],
+  [/^(?:doktor|dr)\.?$/i, "Dr."],
   [/^dokter\.?$/i, "dr."],
-  [/^insinyur\.?$/i, "Ir."],
-  [/^haji\.?$/i, "H."],
-  [/^hajjah\.?$/i, "Hj."]
+  [/^(?:insinyur|ir)\.?$/i, "Ir."],
+  [/^(?:haji|h)\.?$/i, "H."],
+  [/^(?:hajjah|hj)\.?$/i, "Hj."]
 ];
 
 const SUFFIX_DEGREE_MAP: [RegExp, string][] = [
@@ -101,30 +103,55 @@ const SUFFIX_DEGREE_MAP: [RegExp, string][] = [
   [/^(?:pendidikan profesi guru|guru profesional|profesi guru)\.?$/i, "Gr."]
 ];
 
-export function normalizeAcademicDegree(raw?: string, position: "prefix" | "suffix" = "suffix") {
+export function isPrefixAcademicDegree(raw?: string) {
+  const cleaned = String(raw || "").trim();
+  if (!cleaned) return false;
+  return PREFIX_DEGREE_MAP.some(([pattern]) => pattern.test(cleaned));
+}
+
+export function normalizeAcademicDegree(
+  raw?: string,
+  position: "prefix" | "suffix" = "suffix",
+  options?: { latestOnly?: boolean }
+) {
   const cleaned = String(raw || "").trim();
   if (!cleaned || /^[-–—.]+$/.test(cleaned)) return "";
-  const parts = cleaned.split(",").map(p => p.trim()).filter(p => p && !/^[-–—.]+$/.test(p));
+  const parts = cleaned
+    .split(position === "prefix" ? /[,]+/ : /[,;]+/)
+    .map(p => p.trim())
+    .filter(p => p && !/^[-–—.]+$/.test(p));
   const table = position === "prefix" ? PREFIX_DEGREE_MAP : SUFFIX_DEGREE_MAP;
   const normalized = parts.map(part => {
-    // Jika format Dapodik berupa "S.Pd. (Sarjana Pendidikan)" atau "Sarjana Pendidikan (S.Pd.)", ambil singkatannya
     const parenAbbr = /\(([A-Za-z]{1,4}\.[A-Za-z.]+)\)/.exec(part);
     if (parenAbbr) return parenAbbr[1].endsWith(".") ? parenAbbr[1] : `${parenAbbr[1]}.`;
     const leadAbbr = /^([A-Za-z]{1,4}\.[A-Za-z.]+)\s*\(/.exec(part);
     if (leadAbbr) return leadAbbr[1].endsWith(".") ? leadAbbr[1] : `${leadAbbr[1]}.`;
+    // Untuk gelar depan seperti "Drs. H." atau "Doktoranda Hj." yang dipisah spasi
+    if (position === "prefix" && /\s+/.test(part)) {
+      return part.split(/\s+/).map(token => {
+        for (const [pattern, abbr] of table) {
+          if (pattern.test(token)) return abbr;
+        }
+        return token;
+      }).join(" ");
+    }
     for (const [pattern, abbr] of table) {
       if (pattern.test(part)) return abbr;
     }
     return part;
   });
-  return [...new Set(normalized)].join(position === "prefix" ? " " : ", ");
+  const unique = [...new Set(normalized)];
+  if (position === "suffix" && options?.latestOnly && unique.length > 1) {
+    return unique[unique.length - 1];
+  }
+  return unique.join(position === "prefix" ? " " : ", ");
 }
 
 export function formatPersonName(person?: { name?: string; titlePrefix?: string; titleSuffix?: string } | null) {
   if (!person?.name) return "";
   const prefix = normalizeAcademicDegree(person.titlePrefix, "prefix");
   const base = person.name.trim();
-  const suffix = normalizeAcademicDegree(person.titleSuffix, "suffix");
+  const suffix = normalizeAcademicDegree(person.titleSuffix, "suffix", { latestOnly: true });
   const withPrefix = prefix ? `${prefix} ${base}` : base;
   if (!suffix) return withPrefix;
   return suffix.startsWith(",") ? `${withPrefix}${suffix}` : `${withPrefix}, ${suffix}`;

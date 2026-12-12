@@ -1,8 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
-import { ArrowDownToLine, FileSpreadsheet, FileText, GraduationCap, KeyRound, Printer, TrendingUp, Users } from "lucide-react";
+import { ArrowDownToLine, FileSpreadsheet, FileText, GraduationCap, KeyRound, Printer, Search, TrendingUp, Users } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
-import { scoreDisplay } from "@/lib/domain";
+import { canTeach, scoreDisplay } from "@/lib/domain";
+import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
 type ProgressTab = "leger" | "student";
 
@@ -52,7 +53,7 @@ function TrendLineSvg({ points }: { points: { label: string; value: number }[] }
 export function ProgressPanel({
   data,
   semester,
-  activeClasses,
+  activeClasses: suppliedClasses,
   activeStudents,
   activeSubjects,
   classroomId,
@@ -71,17 +72,22 @@ export function ProgressPanel({
   const [tab, setTab] = useState<ProgressTab>("leger");
   const [selectedStudentId, setSelectedStudentId] = useState("");
   const [publishedOnly, setPublishedOnly] = useState(false);
+  const [studentSearch, setStudentSearch] = useState("");
+  const activeClasses = useMemo(() => suppliedClasses.filter(c => c.semester === semester &&
+    (data.user.role !== "tutor" || activeSubjects.some(s => s.semester === semester && s.program === c.program && canTeach(data.user, s, c, data.assignments)))),
+  [suppliedClasses, semester, data.user, data.assignments, activeSubjects]);
 
-  const effectiveClassId = classroomId || activeClasses[0]?.id || "";
+  const effectiveClassId = activeClasses.some(c => c.id === classroomId) ? classroomId : activeClasses[0]?.id || "";
   const selectedClass = activeClasses.find(c => c.id === effectiveClassId);
   const classStudents = useMemo(
-    () => activeStudents.filter(s => !effectiveClassId || s.classroomId === effectiveClassId).sort((a, b) => a.name.localeCompare(b.name, "id")),
+    () => activeStudents.filter(s => !!effectiveClassId && s.classroomId === effectiveClassId).sort((a, b) => a.name.localeCompare(b.name, "id")),
     [activeStudents, effectiveClassId]
   );
   const classSubjects = useMemo(() => {
-    const list = selectedClass ? activeSubjects.filter(s => s.program === selectedClass.program) : activeSubjects;
+    const list = selectedClass ? activeSubjects.filter(s => s.program === selectedClass.program && s.semester === semester &&
+      (data.user.role !== "tutor" || canTeach(data.user, s, selectedClass, data.assignments))) : [];
     return [...list].sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || subjectTitle(a).localeCompare(subjectTitle(b), "id"));
-  }, [activeSubjects, selectedClass]);
+  }, [activeSubjects, selectedClass, semester, data.user, data.assignments]);
 
   const effectiveStudent = classStudents.find(s => s.id === selectedStudentId) || classStudents[0];
 
@@ -112,6 +118,10 @@ export function ProgressPanel({
     if (!effectiveStudent) return { publishedReports: [], trendPoints: [], activeGrades: [], totalSkk: 0, cumulativeAvg: null as number | null };
     const publishedReports = data.reports
       .filter(r => r.studentId === effectiveStudent.id && r.status === "PUBLISHED")
+      .map(r => data.user.role !== "tutor" ? r : ({
+        ...r, snapshot: { ...r.snapshot, grades: r.snapshot.grades.filter(g =>
+          canTeach(data.user, g.subject, r.snapshot.classroom, data.assignments)) }
+      }))
       .sort((a, b) => a.semester.localeCompare(b.semester) || b.revision - a.revision);
     // Keep latest revision per semester
     const bySem = new Map<string, typeof publishedReports[number]>();
@@ -146,7 +156,15 @@ export function ProgressPanel({
       + (!bySem.has(semester) ? activeGrades.filter(x => x.grade?.score != null).reduce((s, x) => s + (Number(x.subject.skk) || 0), 0) : 0);
     const cumulativeAvg = allNums.length ? Math.round((allNums.reduce((a, b) => a + b, 0) / allNums.length) * 100) / 100 : null;
     return { publishedReports: ordered, trendPoints, activeGrades, totalSkk, cumulativeAvg };
-  }, [effectiveStudent, data.reports, data.grades, classSubjects, semester]);
+  }, [effectiveStudent, data.reports, data.grades, classSubjects, semester, data.user, data.assignments]);
+
+  const filteredLegerRows = useMemo(() => {
+    const q = studentSearch.trim().toLowerCase();
+    if (!q) return legerRows;
+    return legerRows.filter(r => `${r.student.name} ${r.student.nisn} ${r.student.nis}`.toLowerCase().includes(q));
+  }, [legerRows, studentSearch]);
+
+  const legerPager = useTablePagination(filteredLegerRows, 25);
 
   return (
     <div className="stack">
@@ -188,6 +206,19 @@ export function ProgressPanel({
               </select>
             </label>
           )}
+          {tab === "leger" && (
+            <label>
+              Cari warga belajar
+              <div className="search-field" style={{ marginTop: 4 }}>
+                <Search size={14} />
+                <input
+                  value={studentSearch}
+                  onChange={e => setStudentSearch(e.target.value)}
+                  placeholder="Nama atau NISN…"
+                />
+              </div>
+            </label>
+          )}
           {tab === "leger" && data.user.role !== "tutor" && (
             <label style={{ display: "inline-flex", alignItems: "center", gap: 8, flexDirection: "row", alignSelf: "flex-end", paddingBottom: 8 }}>
               <input type="checkbox" checked={publishedOnly} onChange={e => setPublishedOnly(e.target.checked)} />
@@ -208,14 +239,14 @@ export function ProgressPanel({
         {tab === "leger" && (
           classStudents.length ? (
             <div className="table-scroll">
-              <table>
+              <table className="ta-table">
                 <thead>
                   <tr>
-                    <th style={{ width: "44px" }}>No</th>
-                    <th style={{ minWidth: "180px" }}>Warga belajar</th>
+                    <th style={{ width: "44px", position: "sticky", left: 0, zIndex: 2, background: "var(--surface-2, #f8fafc)" }}>No</th>
+                    <th style={{ minWidth: "185px", position: "sticky", left: 44, zIndex: 2, background: "var(--surface-2, #f8fafc)", boxShadow: "2px 0 6px -2px rgba(15,23,42,.08)" }}>Warga belajar</th>
                     {classSubjects.map(s => (
-                      <th key={s.id} title={subjectTitle(s)} style={{ textAlign: "center", minWidth: "66px" }}>
-                        {s.code || subjectTitle(s).slice(0, 8)}
+                      <th key={s.id} title={subjectTitle(s)} style={{ textAlign: "center", minWidth: "96px", maxWidth: "135px", whiteSpace: "normal", lineHeight: 1.3 }}>
+                        {subjectTitle(s)}
                       </th>
                     ))}
                     <th style={{ textAlign: "center" }}>Jml</th>
@@ -225,10 +256,10 @@ export function ProgressPanel({
                   </tr>
                 </thead>
                 <tbody>
-                  {legerRows.map((row, idx) => (
+                  {legerPager.paged.map((row, idx) => (
                     <tr key={row.student.id}>
-                      <td>{idx + 1}</td>
-                      <td>
+                      <td className="ta-no-cell" style={{ position: "sticky", left: 0, zIndex: 1, background: "var(--surface)" }}>{legerPager.startIdx + idx + 1}</td>
+                      <td style={{ position: "sticky", left: 44, zIndex: 1, background: "var(--surface)", boxShadow: "2px 0 6px -2px rgba(15,23,42,.08)" }}>
                         <button
                           type="button"
                           className="text-button"
@@ -245,7 +276,13 @@ export function ProgressPanel({
                         </td>
                       ))}
                       <td style={{ textAlign: "center", fontWeight: 600 }}>{row.sum !== null ? scoreDisplay(row.sum) : "—"}</td>
-                      <td style={{ textAlign: "center", fontWeight: 700 }}>{row.avg !== null ? scoreDisplay(row.avg) : "—"}</td>
+                      <td style={{ textAlign: "center", fontWeight: 700 }}>
+                        {row.avg !== null ? (
+                          <span className={`badge ${row.avg >= 85 ? "green" : row.avg >= 70 ? "blue" : "amber"}`}>
+                            {scoreDisplay(row.avg)}
+                          </span>
+                        ) : "—"}
+                      </td>
                       {data.user.role !== "tutor" && (
                         <td style={{ textAlign: "center" }}>{row.hr ? `${row.hr.sick}/${row.hr.permitted}/${row.hr.absent}` : "—"}</td>
                       )}
@@ -273,6 +310,7 @@ export function ProgressPanel({
                   )}
                 </tbody>
               </table>
+              <TablePaginationBar total={legerPager.total} page={legerPager.page} pageSize={legerPager.pageSize} onPageChange={legerPager.setPage} onPageSizeChange={legerPager.setPageSize} label="siswa" />
             </div>
           ) : (
             <div className="empty">
@@ -338,7 +376,7 @@ export function ProgressPanel({
               )}
 
               <div className="table-scroll">
-                <table className="responsive-table">
+                <table className="responsive-table ta-table">
                   <thead>
                     <tr>
                       <th>Mata pelajaran</th>

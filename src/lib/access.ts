@@ -55,3 +55,24 @@ export const dimensions = [
   "Kesehatan",
   "Komunikasi"
 ] as const;
+
+export const habitCodes = ["K1", "K2", "K3", "K4", "K5", "K6", "K7"] as const;
+export const habitRatings = ["SB", "B", "MB", "PB", "BT"] as const;
+
+export const HABITS_7KAIH: { code: (typeof habitCodes)[number]; label: string }[] = [
+  { code: "K1", label: "Bangun pagi" },
+  { code: "K2", label: "Beribadah" },
+  { code: "K3", label: "Berolahraga" },
+  { code: "K4", label: "Makan sehat dan bergizi" },
+  { code: "K5", label: "Gemar belajar" },
+  { code: "K6", label: "Bermasyarakat" },
+  { code: "K7", label: "Tidur cepat" }
+];
+
+export const HABIT_RATING_LABELS: Record<(typeof habitRatings)[number], string> = {
+  SB: "Sangat Berkembang",
+  B: "Berkembang",
+  MB: "Mulai Berkembang",
+  PB: "Perlu Bimbingan",
+  BT: "Belum Teramati"
+};

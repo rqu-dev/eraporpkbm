@@ -190,6 +190,7 @@ export function SubjectMappingPanel({
                     <td data-label="Kelompok">
                       <select value={d.group} onChange={e => patch(s.id, d, { group: e.target.value as Subject["group"] })}>
                         <option value="Umum">Umum</option>
+                        <option value="Pilihan">Pilihan</option>
                         <option value="Pemberdayaan">Pemberdayaan</option>
                         <option value="Keterampilan">Keterampilan</option>
                       </select>

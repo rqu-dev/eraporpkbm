@@ -1,11 +1,11 @@
 "use client";
 import { useState } from "react";
-import { ArrowDownToLine, ArrowRight, Check, CheckCircle2, Download, Eye, EyeOff, FileSpreadsheet, FileText, Printer, Search, Users } from "lucide-react";
+import { ArrowDownToLine, ArrowRight, Calendar, Check, CheckCircle2, ChevronDown, ChevronUp, Download, Eye, EyeOff, FileSpreadsheet, FileText, Printer, Search, SlidersHorizontal, Users } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
 import { scoreDisplay } from "@/lib/domain";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
-export type PrintCenterMode = "leger" | "supplement" | "report";
+export type PrintCenterMode = "leger" | "supplement" | "report" | "receipt";
 
 export function PrintCenterPanel({
   mode,
@@ -43,21 +43,37 @@ export function PrintCenterPanel({
   const [part, setPart] = useState("all");
   const [footer, setFooter] = useState(true);
   const [sigMode, setSigMode] = useState<"none" | "image">("none");
-  const [ksPos, setKsPos] = useState<"sejajar" | "bawah-tengah">("sejajar");
+  const [ksPos, setKsPos] = useState<"sejajar" | "bawah-tengah">(
+    data.institution.signatureLayout === "sejajar-3-kolom" ? "sejajar" : "bawah-tengah"
+  );
   const [waliNameMode, setWaliNameMode] = useState<"show" | "blank">("show");
   const [nipMode, setNipMode] = useState<"hide" | "show">("hide");
   const [search, setSearch] = useState("");
+  const [reportTab, setReportTab] = useState<"print" | "calendar">("print");
+  const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "published" | "draft">("all");
+  const [showPrintSettings, setShowPrintSettings] = useState(false);
   const canGenerate = ["admin", "wali", "kepala"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
+  const canEditReportDate = data.user.role === "admin";
+  const activeSubjectIds = new Set(activeSubjects.map(s => s.id));
+  const activeObjectivesCount = data.objectives.filter(o => activeSubjectIds.has(o.subjectId)).length;
 
   const effectiveClassId = classroomId || activeClasses[0]?.id || "";
   const selectedClass = activeClasses.find(c => c.id === effectiveClassId);
-  const classStudents = activeStudents
+  const allClassStudents = activeStudents
     .filter(s => !effectiveClassId || s.classroomId === effectiveClassId)
-    .filter(s => !search.trim() || `${s.name} ${s.nisn} ${s.nis}`.toLowerCase().includes(search.trim().toLowerCase()))
     .sort((a, b) => a.name.localeCompare(b.name, "id", { sensitivity: "base" }));
+  const classStudents = allClassStudents
+    .filter(s => !search.trim() || `${s.name} ${s.nisn} ${s.nis}`.toLowerCase().includes(search.trim().toLowerCase()));
   const classSubjects = (selectedClass ? activeSubjects.filter(s => s.program === selectedClass.program) : activeSubjects)
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || ((a.reportName || a.name).localeCompare(b.reportName || b.name, "id")));
-  const rosterPagination = useTablePagination(classStudents, 25);
+  const publishedIdSet = new Set(activeReports.filter(r => r.status === "PUBLISHED").map(r => r.studentId));
+  const reportFilteredStudents = classStudents.filter(s => {
+    const isPub = publishedIdSet.has(s.id);
+    if (reportStatusFilter === "published") return isPub;
+    if (reportStatusFilter === "draft") return !isPub;
+    return true;
+  });
+  const rosterPagination = useTablePagination(mode === "report" ? reportFilteredStudents : classStudents, 25);
 
   const visibilityMap = data.supplementVisibility || {};
   const isVisibleToStudent = (studentId: string) => visibilityMap[studentId] !== false;
@@ -82,31 +98,35 @@ export function PrintCenterPanel({
     return p.toString();
   }
 
-  const publishedInClass = classStudents.filter(s =>
-    activeReports.some(r => r.studentId === s.id && r.status === "PUBLISHED")
-  );
+  const publishedInClass = allClassStudents.filter(s => publishedIdSet.has(s.id));
+  const draftInClassCount = allClassStudents.length - publishedInClass.length;
 
   const headingMeta: Record<PrintCenterMode, { title: string; desc: string; docType: string }> = {
-    leger: {
-      title: "Leger Nilai Rapor",
-      desc: "Pratinjau matriks leger per kelas, cetak PDF, atau unduh Excel sesuai pengaturan kertas dan tanda tangan.",
-      docType: "leger"
-    },
-    supplement: {
-      title: "Cetak Pelengkap Nilai Rapor Siswa",
-      desc: "Atur kertas, margin, tanda tangan, dan kelola dokumen pelengkap rapor 5 halaman per peserta didik atau per kelas.",
-      docType: "cover"
-    },
-    report: {
-      title: "Cetak Nilai Rapor Siswa",
-      desc: "Atur ukuran kertas, margin, halaman pertama, dan tanda tangan lalu pratinjau, generate, atau cetak PDF rapor langsung.",
-      docType: "report"
-    }
+    leger: { title: "Leger Nilai Rapor", desc: "Pratinjau matriks leger per kelas, cetak PDF, atau unduh Excel sesuai pengaturan kertas dan tanda tangan.", docType: "leger" },
+    supplement: { title: "Cetak Pelengkap Nilai Rapor Siswa", desc: "Atur kertas, margin, tanda tangan, dan kelola dokumen pelengkap rapor 5 halaman per peserta didik atau per kelas.", docType: "cover" },
+    report: { title: "Cetak Nilai Rapor Siswa", desc: "Atur ukuran kertas, margin, halaman pertama, dan tanda tangan lalu pratinjau, generate, atau cetak PDF rapor langsung.", docType: "report" },
+    receipt: { title: "Cetak Tanda Terima Rapor", desc: "Cetak daftar tanda terima rapor untuk serah terima dokumen rapor per rombel.", docType: "receipt" }
   };
 
   const meta = headingMeta[mode];
   const hasRoster = Boolean(selectedClass && classStudents.length);
   const receiptQuery = buildParams({ type: "receipt", classroom: effectiveClassId, preview: "1" });
+
+  // Checklist validasi pra-cetak untuk rombel terpilih
+  const prePrintIssues: string[] = [];
+  if (selectedClass) {
+    if (!selectedClass.waliId) prePrintIssues.push("Wali kelas belum ditetapkan pada rombel ini");
+    const noNisn = classStudents.filter(s => !s.nisn).length;
+    if (noNisn > 0) prePrintIssues.push(`${noNisn} siswa belum memiliki NISN`);
+    if (mode === "report") {
+      const noNote = classStudents.filter(s => !data.homeroom.some(h => h.studentId === s.id && h.semester === semester && h.note.trim())).length;
+      if (noNote > 0) prePrintIssues.push(`${noNote} siswa catatan wali kelas masih kosong`);
+    }
+    if (mode === "supplement") {
+      const noPhoto = classStudents.filter(s => !s.photo).length;
+      if (noPhoto > 0) prePrintIssues.push(`${noPhoto} siswa belum memiliki pas foto 3×4 (akan dicetak kotak kosong)`);
+    }
+  }
 
   if (mode === "supplement") {
     return (
@@ -208,6 +228,11 @@ export function PrintCenterPanel({
             {sigMode === "image" && !data.institution.headSignature && (
               <div className="field-note" style={{ marginTop: 12 }}>
                 Gambar tanda tangan Kepala PKBM belum diunggah di menu Pengaturan. Cetakan akan memakai ruang kosong sampai gambar TTD diunggah.
+              </div>
+            )}
+            {prePrintIssues.length > 0 && (
+              <div className="field-note" style={{ marginTop: 10 }}>
+                <strong>Checklist Pra-Cetak ({selectedClass?.name}):</strong> {prePrintIssues.join(" · ")}.
               </div>
             )}
           </div>
@@ -351,6 +376,443 @@ export function PrintCenterPanel({
     );
   }
 
+  if (mode === "report") {
+    const paperLabel = paper === "a4" ? "A4" : paper === "f4" ? "F4" : "Letter";
+    const ksLabel = ksPos === "bawah-tengah" ? "TTD Kepala bawah tengah" : "TTD sejajar";
+    const isSingleClassWali = activeClasses.length === 1 && (data.user.role === "wali" || data.user.role === "tutor");
+    return (
+      <div className="stack print-reports-view">
+        {canEditReportDate && reportTab === "calendar" ? (
+          <>
+            <div className="card" style={{ padding: "10px 16px", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+              <span className="muted" style={{ fontSize: 12.5 }}>
+                <strong>Pengaturan Admin:</strong> Tanggal penerbitan rapor &amp; ringkasan kesiapan semester {semester}.
+              </span>
+              <button type="button" className="button secondary" onClick={() => setReportTab("print")}>
+                <Printer size={14} />Kembali ke Cetak Rapor
+              </button>
+            </div>
+            <div className="settings-columns">
+              <form
+                className="card"
+                onSubmit={e => {
+                  e.preventDefault();
+                  if (!canEditReportDate) return;
+                  void onAct(
+                    { action: "report-date", semester, previous: data.institution.reportDate, date: new FormData(e.currentTarget).get("date") },
+                    "Tanggal penerbitan rapor berhasil disimpan."
+                  );
+                }}
+              >
+                <div className="card-heading">
+                  <div>
+                    <h2>Tanggal Penerbitan Rapor · {semester}</h2>
+                    <p>Dicetak pada blok tanda tangan Wali Kelas &amp; Kepala PKBM untuk semester aktif.</p>
+                  </div>
+                </div>
+                <div className="form-panel stack">
+                  <label>
+                    Tanggal Rapor Semester {semester}
+                    <input
+                      key={`${semester}:${data.institution.reportDate}`}
+                      name="date"
+                      type="date"
+                      defaultValue={data.institution.reportDate}
+                      disabled={!canEditReportDate}
+                      required
+                    />
+                    <small>Setiap pergantian semester menyimpan tanggal rapor tersendiri dan tidak mengubah snapshot rapor lama.</small>
+                  </label>
+                  <button className="button primary align-start" disabled={busy}>
+                    <Check size={16} />Simpan Tanggal Rapor
+                  </button>
+                </div>
+              </form>
+
+              <section className="card">
+                <div className="card-heading">
+                  <div>
+                    <h2>Kesiapan Struktur Akademik · {semester}</h2>
+                    <p>Ringkasan referensi per jenjang paket pada semester aktif ({activeObjectivesCount} total TP).</p>
+                  </div>
+                </div>
+                <div className="table-scroll">
+                  <table className="responsive-table ta-table">
+                    <thead>
+                      <tr><th>Paket</th><th>Rombel</th><th>Warga</th><th>Mapel</th><th>Acuan CP</th></tr>
+                    </thead>
+                    <tbody>
+                      {(["A", "B", "C"] as const).map(pkg => {
+                        const cls = activeClasses.filter(c => c.program === pkg);
+                        const clsIds = new Set(cls.map(c => c.id));
+                        const stds = activeStudents.filter(s => clsIds.has(s.classroomId));
+                        const subjs = activeSubjects.filter(s => s.program === pkg);
+                        const refs = data.curriculumVersions.filter(v => v.program === pkg);
+                        return (
+                          <tr key={pkg}>
+                            <td data-label="Paket"><span className="badge blue">Paket {pkg}</span></td>
+                            <td data-label="Rombel"><strong>{cls.length}</strong></td>
+                            <td data-label="Warga">{stds.length}</td>
+                            <td data-label="Mapel">{subjs.length}</td>
+                            <td data-label="Acuan CP">
+                              <span className={`badge ${refs.length > 0 ? "green" : "neutral"}`}>
+                                {refs.length > 0 ? `${refs.length} versi` : "Belum ada"}
+                              </span>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+            </div>
+          </>
+        ) : (
+          <section className="card">
+            {/* Header Tunggal Ultra-Simpel */}
+            <div className="print-top-bar">
+              <div className="print-top-left">
+                <div>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                    {isSingleClassWali && selectedClass ? (
+                      <strong style={{ fontSize: 15 }}>
+                        {selectedClass.name} <span className="badge blue" style={{ marginLeft: 4 }}>Paket {selectedClass.program}</span>
+                      </strong>
+                    ) : (
+                      <label className="print-class-picker">
+                        <select
+                          aria-label="Pilih Kelas"
+                          value={effectiveClassId}
+                          onChange={e => { setClassroom(e.target.value); setSearch(""); setReportStatusFilter("all"); }}
+                        >
+                          {activeClasses.map(c => (
+                            <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
+                          ))}
+                          {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
+                        </select>
+                      </label>
+                    )}
+                    <span className={`ta-pill with-dot ${allClassStudents.length > 0 && draftInClassCount === 0 ? "green" : "amber"}`}>
+                      <i />
+                      {publishedInClass.length}/{allClassStudents.length} terbit
+                    </span>
+                  </div>
+                  <small className="muted" style={{ display: "block", marginTop: 4, fontSize: 11.5 }}>
+                    {paperLabel} · Margin {ml}/{mr}/{mt}/{mb} mm · {ksLabel} · Tanggal rapor {data.institution.reportDate || "—"}
+                    {prePrintIssues.length > 0 ? ` · Perhatian: ${prePrintIssues.join(", ")}` : ""}
+                  </small>
+                </div>
+              </div>
+
+              <div className="button-group">
+                {canGenerate && selectedClass && draftInClassCount > 0 && (
+                  <button
+                    type="button"
+                    className="button primary"
+                    disabled={busy}
+                    onClick={() => void onAct({ action: "batch-generate-reports", classroomId: selectedClass.id }, `Rapor rombel ${selectedClass.name} berhasil diterbitkan & siap dicetak.`)}
+                  >
+                    <CheckCircle2 size={15} />Terbitkan ({draftInClassCount})
+                  </button>
+                )}
+                {publishedInClass.length > 0 ? (
+                  <>
+                    <a
+                      className={`button ${!canGenerate || draftInClassCount === 0 ? "primary" : "secondary"}`}
+                      href={`/api/pdf?${buildParams({ type: "report", classroom: effectiveClassId })}`}
+                    >
+                      <Download size={15} />PDF Kelas ({publishedInClass.length})
+                    </a>
+                    <a
+                      className="button secondary"
+                      target="_blank"
+                      href={`/cetak?${buildParams({ type: "report", classroom: effectiveClassId })}`}
+                    >
+                      <Printer size={15} />Cetak
+                    </a>
+                  </>
+                ) : (
+                  <a
+                    className="button secondary"
+                    target="_blank"
+                    href={`/cetak?${buildParams({ type: "report", classroom: effectiveClassId, preview: "1" })}`}
+                  >
+                    <Printer size={15} />Pratinjau Kelas
+                  </a>
+                )}
+                <button
+                  type="button"
+                  className={`button secondary ${showPrintSettings ? "is-open" : ""}`}
+                  aria-expanded={showPrintSettings}
+                  onClick={() => setShowPrintSettings(v => !v)}
+                  title="Atur ukuran kertas, margin, dan posisi tanda tangan"
+                >
+                  <SlidersHorizontal size={14} />Kertas &amp; TTD
+                  {showPrintSettings ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                </button>
+                {canEditReportDate && (
+                  <button
+                    type="button"
+                    className="button secondary"
+                    onClick={() => setReportTab("calendar")}
+                    title="Atur tanggal rapor & kesiapan semester (khusus Admin)"
+                  >
+                    <Calendar size={14} />Tanggal Rapor &amp; Kesiapan Semester
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Drawer Pengaturan Kertas & TTD (Lipat) */}
+            {showPrintSettings && (
+              <div className="print-settings-drawer">
+                <div className="print-settings-section">
+                  <span className="eyebrow">KERTAS, MARGIN &amp; HALAMAN</span>
+                  <div className="print-settings-grid">
+                    <label>
+                      Ukuran Kertas
+                      <select value={paper} onChange={e => setPaper(e.target.value as "a4" | "f4" | "letter")}>
+                        <option value="a4">A4 (210 × 297 mm)</option>
+                        <option value="f4">F4 / Folio (215 × 330 mm)</option>
+                        <option value="letter">Letter (216 × 279 mm)</option>
+                      </select>
+                    </label>
+                    <label>
+                      Margin Kiri (mm)
+                      <input type="number" min={5} max={50} value={ml} onChange={e => setMl(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                    </label>
+                    <label>
+                      Margin Kanan (mm)
+                      <input type="number" min={5} max={50} value={mr} onChange={e => setMr(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                    </label>
+                    <label>
+                      Margin Atas (mm)
+                      <input type="number" min={5} max={50} value={mt} onChange={e => setMt(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                    </label>
+                    <label>
+                      Margin Bawah (mm)
+                      <input type="number" min={5} max={50} value={mb} onChange={e => setMb(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                    </label>
+                    <label>
+                      Halaman Pertama
+                      <input type="number" min={1} max={999} value={pageStart} onChange={e => setPageStart(Math.max(1, Number(e.target.value) || 1))} />
+                    </label>
+                    <label>
+                      Footer PDF
+                      <select value={footer ? "1" : "0"} onChange={e => setFooter(e.target.value === "1")}>
+                        <option value="1">Nomor &amp; jumlah halaman</option>
+                        <option value="0">Tanpa footer (penjilidan)</option>
+                      </select>
+                    </label>
+                  </div>
+                </div>
+
+                <div className="print-settings-section">
+                  <span className="eyebrow">TANDA TANGAN &amp; IDENTITAS</span>
+                  <div className="print-settings-grid">
+                    <label>
+                      Isi Tanda Tangan
+                      <select value={sigMode} onChange={e => setSigMode(e.target.value as "none" | "image")}>
+                        <option value="none">Tanpa Tanda Tangan</option>
+                        <option value="image">Isi Tanda Tangan (TTD Kepala)</option>
+                      </select>
+                    </label>
+                    <label>
+                      Posisi Tanda Tangan KS
+                      <select value={ksPos} onChange={e => setKsPos(e.target.value as "sejajar" | "bawah-tengah")}>
+                        <option value="bawah-tengah">Di Bawah Tengah (Resmi 2 Baris)</option>
+                        <option value="sejajar">Sejajar Wali Kelas</option>
+                      </select>
+                    </label>
+                    <label>
+                      Tampil Nama Wali
+                      <select value={waliNameMode} onChange={e => setWaliNameMode(e.target.value as "show" | "blank")}>
+                        <option value="show">Isi Nama Wali Kelas</option>
+                        <option value="blank">Kosongkan Nama Wali</option>
+                      </select>
+                    </label>
+                    <label>
+                      Tampil NIP
+                      <select value={nipMode} onChange={e => setNipMode(e.target.value as "hide" | "show")}>
+                        <option value="hide">Tanpa NIP</option>
+                        <option value="show">Tampilkan NIP</option>
+                      </select>
+                    </label>
+                  </div>
+                  {sigMode === "image" && !data.institution.headSignature && (
+                    <div className="field-note" style={{ marginTop: 10 }}>
+                      Gambar tanda tangan Kepala PKBM belum diunggah di menu Pengaturan. Cetakan akan memakai ruang kosong sampai gambar TTD diunggah.
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Toolbar Filter & Pencarian dalam Kartu yang Sama */}
+            <div className="users-toolbar">
+              <div className="users-toolbar-left">
+                <div className="users-filter-chips" role="group" aria-label="Filter status rapor">
+                  <button
+                    type="button"
+                    className={`users-chip ${reportStatusFilter === "all" ? "active" : ""}`}
+                    onClick={() => setReportStatusFilter("all")}
+                  >
+                    Semua ({allClassStudents.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`users-chip ${reportStatusFilter === "published" ? "active" : ""}`}
+                    onClick={() => setReportStatusFilter("published")}
+                  >
+                    Terbit ({publishedInClass.length})
+                  </button>
+                  <button
+                    type="button"
+                    className={`users-chip ${draftInClassCount > 0 ? "amber" : ""} ${reportStatusFilter === "draft" ? "active" : ""}`}
+                    onClick={() => setReportStatusFilter("draft")}
+                  >
+                    Belum ({draftInClassCount})
+                  </button>
+                </div>
+              </div>
+              <div className="users-toolbar-right">
+                <div className="search-field users-search">
+                  <Search size={15} />
+                  <input
+                    aria-label="Cari siswa rapor"
+                    value={search}
+                    onChange={e => setSearch(e.target.value)}
+                    placeholder="Cari nama atau NISN…"
+                  />
+                </div>
+                <button type="button" className="text-button" onClick={onNavigateReports}>
+                  Progres <ArrowRight size={13} />
+                </button>
+              </div>
+            </div>
+
+            {/* Tabel Siswa Minimalis 4 Kolom */}
+            {reportFilteredStudents.length ? (
+              <>
+                <div className="table-scroll">
+                  <table className="responsive-table ta-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 46 }}>No</th>
+                        <th>Siswa</th>
+                        <th style={{ width: 210 }}>Status</th>
+                        <th style={{ textAlign: "right" }}>Aksi</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rosterPagination.paged.map((st, idx) => {
+                        const latestPublished = activeReports
+                          .filter(r => r.studentId === st.id && r.status === "PUBLISHED")
+                          .sort((a, b) => b.revision - a.revision)[0];
+                        const filledCount = classSubjects.filter(m => {
+                          const g = data.grades.find(item => item.studentId === st.id && item.subjectId === m.id && item.semester === semester);
+                          return g?.score != null && !!g.description.trim();
+                        }).length;
+                        const hasNote = Boolean(data.homeroom.find(h => h.studentId === st.id && h.semester === semester)?.note?.trim());
+                        const readyToPublish = classSubjects.length > 0 && filledCount === classSubjects.length && hasNote && Boolean(st.nisn);
+
+                        const previewUrl = latestPublished
+                          ? `/cetak?${buildParams({ id: latestPublished.id, type: "report" })}`
+                          : `/cetak?${buildParams({ student: st.id, type: "report", preview: "1" })}`;
+                        const pdfUrl = latestPublished
+                          ? `/api/pdf?${buildParams({ id: latestPublished.id, type: "report" })}`
+                          : `/api/pdf?${buildParams({ student: st.id, type: "report", preview: "1" })}`;
+                        const completePdfUrl = latestPublished
+                          ? `/api/pdf?${buildParams({ id: latestPublished.id, type: "complete" })}`
+                          : "";
+
+                        return (
+                          <tr key={st.id}>
+                            <td data-label="No" className="ta-no-cell">{rosterPagination.startIdx + idx + 1}</td>
+                            <td data-label="Siswa">
+                              <strong className="ta-user-name">{st.name}</strong>
+                              <small className="cell-sub">NISN {st.nisn || "—"}{st.nis ? ` · NIS ${st.nis}` : ""}</small>
+                            </td>
+                            <td data-label="Status">
+                              {latestPublished ? (
+                                <span className="ta-pill with-dot green"><i />Terbit v{latestPublished.revision}</span>
+                              ) : readyToPublish ? (
+                                <span className="ta-pill with-dot blue"><i />Siap terbit</span>
+                              ) : (
+                                <span className="ta-pill with-dot amber">
+                                  <i />
+                                  {[
+                                    filledCount < classSubjects.length ? `Mapel ${filledCount}/${classSubjects.length}` : "",
+                                    !hasNote ? "Catatan kosong" : "",
+                                    !st.nisn ? "NISN kosong" : ""
+                                  ].filter(Boolean).join(" · ") || "Belum lengkap"}
+                                </span>
+                              )}
+                            </td>
+                            <td data-label="Aksi" className="ta-actions-cell">
+                              <div className="row-actions" style={{ justifyContent: "flex-end" }}>
+                                {latestPublished ? (
+                                  <>
+                                    <a className="button tiny primary" href={pdfUrl}>
+                                      <Download size={13} />PDF
+                                    </a>
+                                    <a className="button tiny secondary" target="_blank" href={previewUrl}>
+                                      <Printer size={13} />Cetak
+                                    </a>
+                                    {completePdfUrl && (
+                                      <a className="button tiny secondary" href={completePdfUrl} title="Unduh Sampul + Identitas + Nilai Rapor">
+                                        Lengkap
+                                      </a>
+                                    )}
+                                  </>
+                                ) : (
+                                  <>
+                                    {canGenerate && (
+                                      <button
+                                        type="button"
+                                        className={`button tiny ${readyToPublish ? "primary" : "secondary"}`}
+                                        disabled={busy}
+                                        onClick={() => void onAct({ action: "generate-report", studentId: st.id }, `Rapor ${st.name} berhasil diterbitkan & siap dicetak.`)}
+                                      >
+                                        <CheckCircle2 size={13} />Terbitkan
+                                      </button>
+                                    )}
+                                    <a className="button tiny secondary" target="_blank" href={previewUrl}>
+                                      <Printer size={13} />Pratinjau
+                                    </a>
+                                  </>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                <TablePaginationBar
+                  total={rosterPagination.total}
+                  page={rosterPagination.page}
+                  pageSize={rosterPagination.pageSize}
+                  onPageChange={rosterPagination.setPage}
+                  onPageSizeChange={rosterPagination.setPageSize}
+                  label="siswa"
+                />
+              </>
+            ) : (
+              <div className="empty">
+                <div className="empty-icon"><FileText size={26} strokeWidth={1.5} /></div>
+                <h3>{allClassStudents.length ? "Tidak ada siswa pada filter ini" : "Belum ada siswa pada kelas ini"}</h3>
+                <p>{allClassStudents.length ? "Ubah kata kunci pencarian atau pilih filter status lainnya." : "Pilih kelas di bagian atas untuk menampilkan daftar rapor siswa."}</p>
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="stack">
       <section className="card">
@@ -363,19 +825,13 @@ export function PrintCenterPanel({
             {mode === "leger" ? (
               <>
                 <a className="button secondary" href={`/api/export?type=leger&classroom=${encodeURIComponent(effectiveClassId)}`}>
-                  <FileSpreadsheet size={15} />Leger Excel Matriks
-                </a>
-                <a className="button secondary" href={`/api/export?type=leger-detail&classroom=${encodeURIComponent(effectiveClassId)}`}>
-                  <ArrowDownToLine size={15} />Excel Detail
-                </a>
-                <a className="button secondary" href={`/api/export?type=attendance&classroom=${encodeURIComponent(effectiveClassId)}`}>
-                  <ArrowDownToLine size={15} />Rekap Kehadiran &amp; Ekstrakurikuler
+                  <FileSpreadsheet size={15} />Unduh Excel
                 </a>
                 <a className="button secondary" target="_blank" href={`/cetak?${buildParams({ type: "leger", classroom: effectiveClassId })}`}>
                   <Printer size={15} />Pratinjau / Cetak
                 </a>
                 <a className="button primary" href={`/api/pdf?${buildParams({ type: "leger", classroom: effectiveClassId })}`}>
-                  <Download size={15} />Unduh PDF Leger
+                  <Download size={15} />Unduh PDF
                 </a>
               </>
             ) : (
@@ -453,8 +909,8 @@ export function PrintCenterPanel({
             <label>
               Posisi Tanda Tangan KS
               <select value={ksPos} onChange={e => setKsPos(e.target.value as "sejajar" | "bawah-tengah")}>
-                <option value="sejajar">Sejajar Wali Kelas</option>
                 <option value="bawah-tengah">Di Bawah Tengah (Resmi 2 Baris)</option>
+                <option value="sejajar">Sejajar Wali Kelas</option>
               </select>
             </label>
             <label>
@@ -486,6 +942,11 @@ export function PrintCenterPanel({
               Gambar tanda tangan Kepala PKBM belum diunggah di menu Pengaturan. Cetakan akan memakai ruang kosong sampai gambar TTD diunggah.
             </div>
           )}
+          {prePrintIssues.length > 0 && (
+            <div className="field-note" style={{ marginTop: 10 }}>
+              <strong>Checklist Pra-Cetak ({selectedClass?.name}):</strong> {prePrintIssues.join(" · ")}.
+            </div>
+          )}
         </div>
       </section>
 
@@ -508,7 +969,9 @@ export function PrintCenterPanel({
                     <th>Nama Siswa</th>
                     <th>NISN</th>
                     {classSubjects.map(s => (
-                      <th key={s.id} style={{ textAlign: "center" }} title={s.reportName || s.name}>{s.code || s.name.slice(0, 8)}</th>
+                      <th key={s.id} style={{ textAlign: "center", minWidth: 96, maxWidth: 135, whiteSpace: "normal", lineHeight: 1.3 }} title={s.reportName || s.name}>
+                        {s.reportName || s.name}
+                      </th>
                     ))}
                     <th style={{ textAlign: "center" }}>Rata</th>
                     <th style={{ textAlign: "center" }}>S/I/A</th>

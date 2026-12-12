@@ -1,13 +1,12 @@
 "use client";
-import { useEffect, useState } from "react";
-import { ArrowDownToLine, ArrowRight, Check, FileCheck2, Lock, Pencil, Sparkles } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { ArrowDownToLine, Check, FileCheck2, Lock, Pencil, Search, Sparkles } from "lucide-react";
 import type { Boot, Classroom, Homeroom, Student } from "@/lib/types";
-import { dimensions } from "@/lib/access";
-import { decisionOptions, isEvenSemester } from "@/lib/domain";
-import { AttendanceSummaryChart } from "./charts";
+import { decisionOptions } from "@/lib/domain";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
-type HomeroomTab = "attendance" | "extracurricular" | "cocurricular" | "notes" | "summary";
+type HomeroomTab = "attendance" | "extracurricular" | "achievements" | "notes" | "summary";
+export type HomeroomFocus = "attendance" | "extracurricular" | "achievements" | "notes" | "all";
 
 interface HomeroomDraft {
   sick: number;
@@ -22,64 +21,56 @@ interface HomeroomDraft {
 }
 
 const DEFAULT_DECISIONS = ["", "Naik Kelas", "Tinggal di Kelas", "Lulus", "Belum Lulus", "Lanjut ke Semester Berikutnya", "Perlu Pembinaan"];
+const NOTE_TEMPLATES = [
+  "Ananda menunjukkan semangat belajar yang baik dan sikap santun. Pertahankan kedisiplinan serta terus tingkatkan kemandirian belajar pada semester berikutnya.",
+  "Perkembangan belajar sudah baik dan aktif berpartisipasi. Diharapkan lebih konsisten menjaga kehadiran serta manajemen waktu belajar mandiri.",
+  "Menunjukkan kemajuan yang positif. Terus kembangkan potensi diri dan jangan ragu berdiskusi dengan tutor apabila menemui kesulitan belajar."
+];
 
-function buildDplNarrative(rubric: Record<string, string>) {
-  const entries = dimensions
-    .map(d => [d, rubric[d] || ""] as const)
-    .filter(([, level]) => Boolean(level));
-  if (!entries.length) return "";
-  const consistent = entries.filter(([, l]) => l === "Konsisten").map(([d]) => d.toLowerCase());
-  const mandiri = entries.filter(([, l]) => l === "Mandiri").map(([d]) => d.toLowerCase());
-  const guided = entries.filter(([, l]) => l === "Dengan bimbingan").map(([d]) => d.toLowerCase());
-  const joinId = (items: string[]) => items.length <= 1 ? (items[0] || "") : `${items.slice(0, -1).join(", ")} dan ${items[items.length - 1]}`;
-  const parts: string[] = [];
-  if (consistent.length) parts.push(`Menunjukkan perkembangan konsisten pada dimensi ${joinId(consistent)}.`);
-  if (mandiri.length) parts.push(`Mampu menerapkan secara mandiri dimensi ${joinId(mandiri)}.`);
-  if (guided.length) parts.push(`Masih memerlukan bimbingan pada dimensi ${joinId(guided)}.`);
-  return parts.join(" ");
+function normalizeTab(t?: string): HomeroomTab {
+  if (t === "extracurricular" || t === "notes" || t === "summary" || t === "achievements") return t as HomeroomTab;
+  return "attendance";
 }
 
 export function HomeroomPanel({
-  data,
-  semester,
-  activeClasses,
-  activeReports,
-  filteredStudents,
-  classroomId,
-  initialTab,
-  busy,
-  setClassroom,
-  className,
-  onEditSingle,
-  onNavigateReports,
-  onAct
+  data, semester, activeClasses, activeReports, filteredStudents, classroomId, initialTab, focus = "all", busy,
+  setClassroom, className, onEditSingle, onNavigateCocurricular, onNavigateReports, onAct
 }: {
-  data: Boot;
-  semester: string;
-  activeClasses: Classroom[];
-  activeReports: Boot["reports"];
-  filteredStudents: Student[];
-  classroomId: string;
-  initialTab?: HomeroomTab;
-  busy: boolean;
-  setClassroom: (id: string) => void;
-  className: (id: string) => string;
-  onEditSingle: (record: object) => void;
-  onNavigateReports: () => void;
+  data: Boot; semester: string; activeClasses: Classroom[]; activeReports: Boot["reports"]; filteredStudents: Student[];
+  classroomId: string; initialTab?: HomeroomTab | "cocurricular"; focus?: HomeroomFocus; busy: boolean;
+  setClassroom: (id: string) => void; className: (id: string) => string; onEditSingle: (record: object) => void;
+  onNavigateCocurricular?: () => void; onNavigateReports: () => void;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
-  const canEdit = ["admin", "wali"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
-  const [tab, setTab] = useState<HomeroomTab>(initialTab || "attendance");
-  const [drafts, setDrafts] = useState<Record<string, HomeroomDraft>>({});
-  const [cocurricularTheme, setCocurricularTheme] = useState("");
-  const [cocurricularDefaultLevel, setCocurricularDefaultLevel] = useState<"" | "Dengan bimbingan" | "Mandiri" | "Konsisten">("Mandiri");
-  const sortedStudents = [...filteredStudents].sort((a, b) => a.name.localeCompare(b.name, "id", { sensitivity: "base" }));
-  const summaryPager = useTablePagination(sortedStudents, 10);
-  const inputPager = useTablePagination(sortedStudents, 25);
+  const isPeriodLocked = (() => {
+    if (data.user.role === "admin") return false;
+    const lock = data.gradingLock;
+    if (!lock) return false;
+    if (lock.locked) return true;
+    if (classroomId && lock.lockedClassIds?.includes(classroomId)) return true;
+    if (lock.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(lock.lockDate)) {
+      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+      if (today > lock.lockDate) return true;
+    }
+    return false;
+  })();
+  const canEdit = !isPeriodLocked && (["admin", "wali"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id)));
 
-  useEffect(() => {
-    if (initialTab) setTab(initialTab);
-  }, [initialTab]);
+  const [tab, setTab] = useState<HomeroomTab>(() => focus !== "all" ? (focus as HomeroomTab) : normalizeTab(initialTab));
+  const [search, setSearch] = useState("");
+  const [drafts, setDrafts] = useState<Record<string, HomeroomDraft>>({});
+  const ekskulOptions = data.extracurricularCatalog?.length ? data.extracurricularCatalog : ["Pramuka", "Keterampilan Komputer & TIK", "Kewirausahaan", "Olahraga", "Seni & Budaya"];
+  const [ekskulName, setEkskulName] = useState(ekskulOptions[0] || "Pramuka");
+  const [ekskulPredikat, setEkskulPredikat] = useState<"Sangat Baik" | "Baik" | "Cukup" | "Kurang">("Baik");
+  const [ekskulKet, setEkskulKet] = useState("Aktif mengikuti kegiatan secara teratur");
+  const [noteTemplateIdx, setNoteTemplateIdx] = useState(0);
+
+  useEffect(() => { if (focus !== "all") setTab(focus as HomeroomTab); else if (initialTab) setTab(normalizeTab(initialTab)); }, [initialTab, focus]);
+
+  const sortedStudents = useMemo(() => [...filteredStudents]
+    .filter(s => !search.trim() || `${s.name} ${s.nisn} ${s.nis}`.toLowerCase().includes(search.trim().toLowerCase()))
+    .sort((a, b) => a.name.localeCompare(b.name, "id", { sensitivity: "base" })), [filteredStudents, search]);
+  const inputPager = useTablePagination(sortedStudents, 25);
 
   const isLocked = (studentId: string) => {
     const reports = activeReports.filter(r => r.studentId === studentId);
@@ -87,506 +78,170 @@ export function HomeroomPanel({
     if (reports.some(r => r.status !== "PUBLISHED")) return true;
     return !data.revisions?.[studentId];
   };
-
   const toDraft = (h?: Homeroom): HomeroomDraft => ({
-    sick: h?.sick ?? 0,
-    permitted: h?.permitted ?? 0,
-    absent: h?.absent ?? 0,
-    extracurricular: h?.extracurricular || "",
-    achievement: h?.achievement || "",
-    cocurricular: h?.cocurricular || "",
-    note: h?.note || "",
-    decision: h?.decision || "",
-    rubric: { ...(h?.rubric || {}) }
+    sick: h?.sick ?? 0, permitted: h?.permitted ?? 0, absent: h?.absent ?? 0,
+    extracurricular: h?.extracurricular || "", achievement: h?.achievement || "", cocurricular: h?.cocurricular || "",
+    note: h?.note || "", decision: h?.decision || "", rubric: { ...(h?.rubric || {}) }
   });
-
   useEffect(() => {
     const next: Record<string, HomeroomDraft> = {};
-    for (const s of filteredStudents) {
-      const h = data.homeroom.find(item => item.studentId === s.id && item.semester === semester);
-      next[s.id] = toDraft(h);
-    }
+    for (const s of filteredStudents) next[s.id] = toDraft(data.homeroom.find(item => item.studentId === s.id && item.semester === semester));
     setDrafts(next);
   }, [classroomId, semester, data.homeroom, filteredStudents.length]);
 
-  const getDraft = (studentId: string) => {
-    if (drafts[studentId]) return drafts[studentId];
-    return toDraft(data.homeroom.find(item => item.studentId === studentId && item.semester === semester));
-  };
-
+  const getDraft = (studentId: string) => drafts[studentId] || toDraft(data.homeroom.find(item => item.studentId === studentId && item.semester === semester));
   function patchDraft(studentId: string, patch: Partial<HomeroomDraft>) {
-    setDrafts(prev => ({
-      ...prev,
-      [studentId]: { ...(prev[studentId] || getDraft(studentId)), ...patch }
-    }));
+    setDrafts(prev => ({ ...prev, [studentId]: { ...(prev[studentId] || getDraft(studentId)), ...patch } }));
   }
-
-  function patchRubric(studentId: string, dim: string, value: string) {
-    setDrafts(prev => {
-      const cur = prev[studentId] || getDraft(studentId);
-      const rubric = { ...cur.rubric };
-      if (value) rubric[dim] = value;
-      else delete rubric[dim];
-      return { ...prev, [studentId]: { ...cur, rubric } };
-    });
+  function isStudentDirty(studentId: string) {
+    if (isLocked(studentId)) return false;
+    const cur = drafts[studentId]; if (!cur) return false;
+    const oldDraft = toDraft(data.homeroom.find(h => h.studentId === studentId && h.semester === semester));
+    return cur.sick !== oldDraft.sick || cur.permitted !== oldDraft.permitted || cur.absent !== oldDraft.absent ||
+      cur.extracurricular.trim() !== oldDraft.extracurricular.trim() || cur.achievement.trim() !== oldDraft.achievement.trim() ||
+      cur.note.trim() !== oldDraft.note.trim() || cur.decision.trim() !== oldDraft.decision.trim();
   }
-
-  function generateDplAll() {
-    setDrafts(prev => {
-      const next = { ...prev };
-      const themePrefix = cocurricularTheme.trim()
-        ? `Pada kegiatan kokurikuler "${cocurricularTheme.trim()}", peserta didik `
-        : "";
-      for (const s of sortedStudents) {
-        if (isLocked(s.id)) continue;
-        const cur = next[s.id] || getDraft(s.id);
-        const text = buildDplNarrative(cur.rubric);
-        if (text) {
-          const combined = themePrefix
-            ? `${themePrefix}${text.charAt(0).toLowerCase()}${text.slice(1)}`
-            : text;
-          next[s.id] = { ...cur, cocurricular: combined };
-        }
-      }
-      return next;
-    });
-  }
-
-  function applyCocurricularTemplate() {
-    const theme = cocurricularTheme.trim();
-    if (!theme && !cocurricularDefaultLevel) return;
-    setDrafts(prev => {
-      const next = { ...prev };
-      for (const s of sortedStudents) {
-        if (isLocked(s.id)) continue;
-        const cur = next[s.id] || getDraft(s.id);
-        const nextRubric = { ...cur.rubric };
-        if (cocurricularDefaultLevel) {
-          for (const dim of dimensions) {
-            if (!nextRubric[dim]) nextRubric[dim] = cocurricularDefaultLevel;
-          }
-        }
-        const narrative = buildDplNarrative(nextRubric);
-        const combined = theme
-          ? (narrative
-              ? `Pada kegiatan kokurikuler "${theme}", peserta didik ${narrative.charAt(0).toLowerCase()}${narrative.slice(1)}`
-              : `Aktif mengikuti kegiatan kokurikuler "${theme}" sesuai program pendidikan kesetaraan semester ${semester}.`)
-          : (narrative || cur.cocurricular);
-        next[s.id] = { ...cur, rubric: nextRubric, cocurricular: combined };
-      }
-      return next;
-    });
-  }
-
   const changedRecords = canEdit ? filteredStudents.flatMap(s => {
-    if (isLocked(s.id)) return [];
-    const cur = drafts[s.id];
-    if (!cur) return [];
-    const old = data.homeroom.find(h => h.studentId === s.id && h.semester === semester);
-    const oldDraft = toDraft(old);
-    const sameRubric = JSON.stringify(cur.rubric) === JSON.stringify(oldDraft.rubric);
-    const same =
-      cur.sick === oldDraft.sick &&
-      cur.permitted === oldDraft.permitted &&
-      cur.absent === oldDraft.absent &&
-      cur.extracurricular.trim() === oldDraft.extracurricular.trim() &&
-      cur.achievement.trim() === oldDraft.achievement.trim() &&
-      cur.cocurricular.trim() === oldDraft.cocurricular.trim() &&
-      cur.note.trim() === oldDraft.note.trim() &&
-      cur.decision.trim() === oldDraft.decision.trim() &&
-      sameRubric;
-    if (same) return [];
-    return [{
-      ...(old ? { id: old.id, version: old.version } : {}),
-      studentId: s.id,
-      semester,
-      sick: Number(cur.sick) || 0,
-      permitted: Number(cur.permitted) || 0,
-      absent: Number(cur.absent) || 0,
-      extracurricular: cur.extracurricular.trim(),
-      achievement: cur.achievement.trim(),
-      cocurricular: cur.cocurricular.trim(),
-      note: cur.note.trim(),
-      decision: cur.decision.trim(),
-      rubric: cur.rubric
-    }];
+    if (!isStudentDirty(s.id)) return [];
+    const cur = drafts[s.id]; const old = data.homeroom.find(h => h.studentId === s.id && h.semester === semester);
+    return [{ ...(old ? { id: old.id, version: old.version } : {}), studentId: s.id, semester,
+      sick: Number(cur.sick) || 0, permitted: Number(cur.permitted) || 0, absent: Number(cur.absent) || 0,
+      extracurricular: cur.extracurricular.trim(), achievement: cur.achievement.trim(), cocurricular: (old?.cocurricular ?? cur.cocurricular).trim(),
+      note: cur.note.trim(), decision: cur.decision.trim(), rubric: old?.rubric || cur.rubric }];
   }) : [];
 
-  async function saveAll() {
-    if (!changedRecords.length) return;
-    await onAct({ action: "batch-homeroom", records: changedRecords }, `${changedRecords.length} data kelengkapan wali kelas berhasil disimpan.`);
+  function fillEmptyNotesFromTemplate() {
+    const template = NOTE_TEMPLATES[noteTemplateIdx] || NOTE_TEMPLATES[0];
+    setDrafts(prev => { const next = { ...prev }; for (const s of sortedStudents) { if (isLocked(s.id)) continue; const cur = next[s.id] || getDraft(s.id); if (!cur.note.trim()) next[s.id] = { ...cur, note: template }; } return next; });
   }
+  async function saveAll() { if (!changedRecords.length) return; await onAct({ action: "batch-homeroom", records: changedRecords }, `${changedRecords.length} data berhasil disimpan.`); }
+
+  const totalCount = filteredStudents.length;
+  const noteCount = filteredStudents.filter(s => Boolean(getDraft(s.id).note.trim())).length;
+  const emptyNoteEditableCount = sortedStudents.filter(s => !isLocked(s.id) && !getDraft(s.id).note.trim()).length;
+  const activeTab = focus !== "all" ? (focus as HomeroomTab) : tab;
+  const titleMap: Record<string, string> = { attendance: "Input Kehadiran", extracurricular: "Ekstrakurikuler", achievements: "Prestasi", notes: "Catatan Wali Kelas" };
+  const descMap: Record<string, string> = {
+    attendance: "Isi jumlah hari sakit, izin, dan alpha per warga belajar.",
+    extracurricular: "Isi kegiatan ekstrakurikuler dan predikat per warga belajar.",
+    achievements: "Isi prestasi warga belajar (akademik/non-akademik).",
+    notes: "Isi catatan wali kelas dan keputusan akhir semester."
+  };
 
   return (
-    <section className="card">
-      <div className="card-heading">
-        <div>
-          <h2>Kelengkapan data rapor (Wali Kelas)</h2>
-          <p>Input massal per rombel ala e-Rapor: Kehadiran, Ekstrakurikuler, Kokurikuler &amp; 8 DPL, Catatan Wali &amp; Kenaikan Kelas</p>
+    <div className="stack cocur-view">
+      <section className="card">
+        <div className="card-heading">
+          <div>
+            <h2>{titleMap[activeTab] || "Data Wali Kelas"} ? Semester {semester}</h2>
+            <p>{descMap[activeTab] || "Data wali kelas per siswa."} {isPeriodLocked && <span className="badge amber" style={{ marginLeft: 8 }}>Periode terkunci</span>}</p>
+          </div>
+          <div className="button-group">
+            {canEdit && changedRecords.length > 0 && <button type="button" className="button primary" disabled={busy} onClick={() => void saveAll()}><Check size={15} />Simpan ({changedRecords.length})</button>}
+            {activeTab === "attendance" && <a className="button secondary" href={`/api/export?type=attendance&classroom=${encodeURIComponent(classroomId)}`}><ArrowDownToLine size={15} />Rekap Excel</a>}
+          </div>
         </div>
-        <div className="button-group">
-          {canEdit && changedRecords.length > 0 && (
-            <button type="button" className="button primary" disabled={busy} onClick={() => void saveAll()}>
-              <Check size={15} />Simpan ({changedRecords.length})
-            </button>
-          )}
-          <a className="button secondary" href={`/api/export?type=attendance&classroom=${encodeURIComponent(classroomId)}`}>
-            <ArrowDownToLine size={15} />Rekap Kehadiran & Ekstrakurikuler
-          </a>
-          <button type="button" className="button secondary" onClick={onNavigateReports}>
-            Cek Status &amp; Rapor <ArrowRight size={15} />
-          </button>
-        </div>
-      </div>
 
-      <div className="grade-selectors">
-        <label>
-          Rombongan belajar
-          <select value={classroomId} onChange={e => setClassroom(e.target.value)}>
-            <option value="">Semua rombel ({activeClasses.length})</option>
-            {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
-          </select>
-        </label>
-        <div className="muted" style={{ alignSelf: "flex-end", paddingBottom: 8 }}>
-          {filteredStudents.length} warga belajar · {filteredStudents.filter(s => data.homeroom.some(h => h.studentId === s.id && h.semester === semester && h.note.trim())).length} catatan wali terisi
-        </div>
-      </div>
-
-      <div className="subtab-bar">
-        <button type="button" className={`subtab-btn ${tab === "attendance" ? "active" : ""}`} onClick={() => setTab("attendance")}>
-          1. Kehadiran
-        </button>
-        <button type="button" className={`subtab-btn ${tab === "extracurricular" ? "active" : ""}`} onClick={() => setTab("extracurricular")}>
-          2. Ekskul &amp; Prestasi
-        </button>
-        <button type="button" className={`subtab-btn ${tab === "cocurricular" ? "active" : ""}`} onClick={() => setTab("cocurricular")}>
-          3. Kokurikuler &amp; 8 DPL
-        </button>
-        <button type="button" className={`subtab-btn ${tab === "notes" ? "active" : ""}`} onClick={() => setTab("notes")}>
-          4. Catatan Wali &amp; Kenaikan
-        </button>
-        <button type="button" className={`subtab-btn ${tab === "summary" ? "active" : ""}`} onClick={() => setTab("summary")}>
-          5. Rekap Kelas
-        </button>
-        {canEdit && tab === "cocurricular" && (
-          <button type="button" className="button tiny secondary" style={{ marginLeft: "auto" }} disabled={busy} onClick={generateDplAll}>
-            <Sparkles size={13} />Susun narasi dari rubrik DPL
-          </button>
-        )}
-      </div>
-
-      {tab === "summary" ? (
-        filteredStudents.length > 0 ? (
-          <div className="stack" style={{ padding: "14px 18px 0", gap: 14 }}>
-            <AttendanceSummaryChart
-              items={sortedStudents.map(s => {
-                const h = data.homeroom.find(item => item.studentId === s.id && item.semester === semester);
-                return {
-                  sick: h?.sick || 0,
-                  permitted: h?.permitted || 0,
-                  absent: h?.absent || 0,
-                  rubricCount: Object.keys(h?.rubric || {}).length,
-                  noted: !!h?.note?.trim()
-                };
-              })}
-            />
-            <div className="table-scroll" style={{ margin: "0 -18px" }}>
-              <table className="responsive-table ta-table">
-                <thead>
-                  <tr>
-                    <th style={{ width: 52 }}>No</th>
-                    <th>Nama Siswa (A–Z)</th>
-                    <th>Rombel</th>
-                    <th>S</th>
-                    <th>I</th>
-                    <th>A</th>
-                    <th>Ekstrakurikuler</th>
-                    <th>Kokurikuler</th>
-                    <th>Prestasi</th>
-                    <th>Keputusan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {summaryPager.paged.map((s, i) => {
-                    const h = data.homeroom.find(item => item.studentId === s.id && item.semester === semester);
-                    return (
-                      <tr key={s.id}>
-                        <td data-label="No" className="ta-no-cell">{summaryPager.startIdx + i + 1}</td>
-                        <td data-label="Nama"><strong>{s.name}</strong><small className="cell-sub">{s.nisn || "NISN kosong"}</small></td>
-                        <td data-label="Rombel">{className(s.classroomId)}</td>
-                        <td data-label="Sakit">{h?.sick ?? 0}</td>
-                        <td data-label="Izin">{h?.permitted ?? 0}</td>
-                        <td data-label="Alpha">{h?.absent ?? 0}</td>
-                        <td data-label="Ekstrakurikuler">{h?.extracurricular?.trim() || <span className="muted">—</span>}</td>
-                        <td data-label="Kokurikuler">
-                          <span className={`badge ${h?.cocurricular?.trim() ? "green" : "neutral"}`}>
-                            {h?.cocurricular?.trim() ? "Terisi" : "Kosong"}
-                          </span>
-                        </td>
-                        <td data-label="Prestasi">{h?.achievement?.trim() || <span className="muted">—</span>}</td>
-                        <td data-label="Keputusan">{h?.decision?.trim() || <span className="muted">Belum ditetapkan</span>}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              <TablePaginationBar total={summaryPager.total} page={summaryPager.page} pageSize={summaryPager.pageSize} onPageChange={summaryPager.setPage} onPageSizeChange={summaryPager.setPageSize} label="warga belajar" />
+        <div className="users-toolbar">
+          <div className="users-toolbar-left">
+            <select aria-label="Pilih rombongan belajar" className="users-class-select" value={classroomId} onChange={e => setClassroom(e.target.value)}>
+              {activeClasses.length > 1 && <option value="">Semua rombel ({activeClasses.length})</option>}
+              {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} ? Paket {c.program}</option>)}
+              {!activeClasses.length && <option value="">Belum ada rombel perwalian</option>}
+            </select>
+            <span className="muted" style={{ fontSize: 12 }}>{sortedStudents.length} warga belajar</span>
+          </div>
+          <div className="users-toolbar-right">
+            <div className="search-field users-search">
+              <Search size={15} />
+              <input aria-label="Cari warga belajar" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama atau NISN..." />
             </div>
           </div>
+        </div>
+
+        {!sortedStudents.length ? (
+          <div className="empty"><div className="empty-icon"><FileCheck2 size={26} strokeWidth={1.5} /></div><h3>Belum ada data</h3><p>Pilih rombel perwalian atau pastikan data warga belajar tersedia.</p></div>
         ) : (
-          <div className="empty">
-            <div className="empty-icon"><FileCheck2 size={26} strokeWidth={1.5} /></div>
-            <h3>Belum ada data rekap kelas</h3>
-            <p>Daftar rekap tampil setelah warga belajar tersedia pada rombel ini.</p>
-          </div>
-        )
-      ) : filteredStudents.length ? (
-        <div className="table-scroll">
-          {tab === "attendance" && (
-            <table className="responsive-table">
-              <thead>
-                <tr>
-                  <th>Warga belajar</th>
-                  <th>Rombel</th>
-                  <th style={{ width: "110px" }}>Sakit (hari)</th>
-                  <th style={{ width: "110px" }}>Izin (hari)</th>
-                  <th style={{ width: "130px" }}>Tanpa ket. (Alpha)</th>
-                  <th>Status</th>
-                  <th />
-                </tr>
-              </thead>
-              <tbody>
-                {inputPager.paged.map(s => {
-                  const locked = isLocked(s.id);
-                  const h = data.homeroom.find(item => item.studentId === s.id && item.semester === semester);
-                  const d = getDraft(s.id);
-                  return (
-                    <tr key={s.id}>
-                      <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{s.nisn || "NISN kosong"}</small></td>
-                      <td data-label="Rombel">{className(s.classroomId)}</td>
-                      <td data-label="Sakit">
-                        {canEdit && !locked ? (
-                          <input className="inline-score-input" type="number" min={0} max={366} value={d.sick} onChange={e => patchDraft(s.id, { sick: Math.max(0, Number(e.target.value) || 0) })} />
-                        ) : d.sick}
-                      </td>
-                      <td data-label="Izin">
-                        {canEdit && !locked ? (
-                          <input className="inline-score-input" type="number" min={0} max={366} value={d.permitted} onChange={e => patchDraft(s.id, { permitted: Math.max(0, Number(e.target.value) || 0) })} />
-                        ) : d.permitted}
-                      </td>
-                      <td data-label="Alpha">
-                        {canEdit && !locked ? (
-                          <input className="inline-score-input" type="number" min={0} max={366} value={d.absent} onChange={e => patchDraft(s.id, { absent: Math.max(0, Number(e.target.value) || 0) })} />
-                        ) : d.absent}
-                      </td>
-                      <td data-label="Status">
-                        {locked ? <span className="badge neutral"><Lock size={11} />Terkunci</span> : <span className={`badge ${d.note.trim() ? "green" : "amber"}`}>{d.note.trim() ? "Catatan siap" : "Catatan kosong"}</span>}
-                      </td>
-                      <td data-label="Aksi">
-                        {canEdit && !locked && (
-                          <button className="icon-button" title="Sunting formulir lengkap" aria-label="Sunting" onClick={() => onEditSingle(h || { studentId: s.id, semester })}>
-                            <Pencil size={15} />
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-
-          {tab === "extracurricular" && (
-            <table className="responsive-table">
-              <thead>
-                <tr>
-                  <th>Warga belajar</th>
-                  <th>Ekstrakurikuler (nama, predikat &amp; keterangan)</th>
-                  <th>Prestasi</th>
-                </tr>
-              </thead>
-              <tbody>
-                {inputPager.paged.map(s => {
-                  const locked = isLocked(s.id);
-                  const d = getDraft(s.id);
-                  return (
-                    <tr key={s.id}>
-                      <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small></td>
-                      <td data-label="Ekstrakurikuler" className="description-cell">
-                        {canEdit && !locked ? (
-                          <textarea className="inline-desc-input" rows={2} placeholder="Contoh: Pramuka (Baik) — aktif mengikuti kegiatan latihan rutin" value={d.extracurricular} onChange={e => patchDraft(s.id, { extracurricular: e.target.value })} />
-                        ) : (d.extracurricular || <span className="muted">—</span>)}
-                      </td>
-                      <td data-label="Prestasi" className="description-cell">
-                        {canEdit && !locked ? (
-                          <textarea className="inline-desc-input" rows={2} placeholder="Contoh: Juara 2 Lomba Keterampilan Kesetaraan" value={d.achievement} onChange={e => patchDraft(s.id, { achievement: e.target.value })} />
-                        ) : (d.achievement || <span className="muted">—</span>)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-
-          {tab === "cocurricular" && (
-            <>
-            {canEdit && (
-              <div className="cocurricular-template-bar">
-                <div className="cocurricular-template-head">
-                  <strong>Template Pengisian Kokurikuler · Sesuai Bagian B. Kokurikuler pada Cetak Rapor</strong>
-                  <small className="muted">Isi tema kegiatan kokurikuler semester {semester}, pilih capaian awal 8 DPL, lalu terapkan ke kelas dan sesuaikan per warga belajar.</small>
-                </div>
-                <div className="cocurricular-template-controls">
-                  <input
-                    aria-label="Tema kegiatan kokurikuler"
-                    value={cocurricularTheme}
-                    onChange={e => setCocurricularTheme(e.target.value)}
-                    placeholder="Tema/Kegiatan Kokurikuler (cth: Projek Kemandirian & Kewirausahaan Kesetaraan)"
-                  />
-                  <select
-                    aria-label="Capaian awal 8 DPL"
-                    value={cocurricularDefaultLevel}
-                    onChange={e => setCocurricularDefaultLevel(e.target.value as typeof cocurricularDefaultLevel)}
-                    style={{ maxWidth: 220 }}
-                  >
-                    <option value="">Jangan ubah rubrik 8 DPL</option>
-                    <option value="Dengan bimbingan">Default 8 DPL: Bimbingan</option>
-                    <option value="Mandiri">Default 8 DPL: Mandiri</option>
-                    <option value="Konsisten">Default 8 DPL: Konsisten</option>
-                  </select>
-                  <button type="button" className="button secondary" disabled={busy || (!cocurricularTheme.trim() && !cocurricularDefaultLevel)} onClick={applyCocurricularTemplate}>
-                    <Sparkles size={14} />Terapkan ke Kelas
-                  </button>
-                </div>
-              </div>
+          <div className="table-scroll">
+            {activeTab === "attendance" && (
+              <table className="responsive-table ta-table">
+                <thead><tr><th style={{ width: 52 }}>No</th><th>Warga belajar</th><th>Rombel</th><th style={{ width: 110 }}>Sakit (hari)</th><th style={{ width: 110 }}>Izin (hari)</th><th style={{ width: 120 }}>Alpha (hari)</th><th style={{ width: 130 }}>Status</th><th style={{ width: 64 }} /></tr></thead>
+                <tbody>{inputPager.paged.map((s, idx) => { const locked = isLocked(s.id); const dirty = isStudentDirty(s.id); const h = data.homeroom.find(item => item.studentId === s.id && item.semester === semester); const d = getDraft(s.id); return (
+                  <tr key={s.id}>
+                    <td data-label="No" className="ta-no-cell">{inputPager.startIdx + idx + 1}</td>
+                    <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{s.nisn || "NISN kosong"}</small></td>
+                    <td data-label="Rombel">{className(s.classroomId)}</td>
+                    <td data-label="Sakit">{canEdit && !locked ? <input className="inline-score-input" type="number" min={0} max={366} value={d.sick} onChange={e => patchDraft(s.id, { sick: Math.max(0, Number(e.target.value) || 0) })} /> : d.sick}</td>
+                    <td data-label="Izin">{canEdit && !locked ? <input className="inline-score-input" type="number" min={0} max={366} value={d.permitted} onChange={e => patchDraft(s.id, { permitted: Math.max(0, Number(e.target.value) || 0) })} /> : d.permitted}</td>
+                    <td data-label="Alpha">{canEdit && !locked ? <input className="inline-score-input" type="number" min={0} max={366} value={d.absent} onChange={e => patchDraft(s.id, { absent: Math.max(0, Number(e.target.value) || 0) })} /> : d.absent}</td>
+                    <td data-label="Status">{locked ? <span className="ta-pill with-dot neutral"><Lock size={11} />Terkunci</span> : dirty ? <span className="ta-pill with-dot amber"><i />Belum disimpan</span> : <span className="ta-pill with-dot green"><i />Tersimpan</span>}</td>
+                    <td data-label="Aksi">{canEdit && !locked && <button className="icon-button" title="Sunting formulir tunggal" aria-label={`Sunting ${s.name}`} onClick={() => onEditSingle(h || { studentId: s.id, semester })}><Pencil size={15} /></button>}</td>
+                  </tr>); })}</tbody>
+              </table>
             )}
-            <table className="responsive-table">
-              <thead>
-                <tr>
-                  <th>Warga belajar</th>
-                  <th>Rubrik 8 Dimensi Profil Lulusan (DPL)</th>
-                  <th>Narasi Kokurikuler (Tampil di B. Kokurikuler Rapor)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {inputPager.paged.map(s => {
-                  const locked = isLocked(s.id);
-                  const d = getDraft(s.id);
-                  return (
-                    <tr key={s.id}>
-                      <td data-label="Warga belajar">
-                        <strong>{s.name}</strong>
-                        <small className="cell-sub">{Object.keys(d.rubric).length}/8 dimensi · {d.cocurricular.trim() ? "Siap cetak rapor" : "Belum diisi"}</small>
-                      </td>
-                      <td data-label="Rubrik 8 DPL">
-                        <div className="dpl-mini-grid">
-                          {dimensions.map(dim => (
-                            <label key={dim} className="dpl-mini-item">
-                              <span>{dim.split(" ")[0]}</span>
-                              <select
-                                disabled={!canEdit || locked}
-                                value={d.rubric[dim] || ""}
-                                onChange={e => patchRubric(s.id, dim, e.target.value)}
-                                title={dim}
-                              >
-                                <option value="">—</option>
-                                <option value="Dengan bimbingan">Bimbingan</option>
-                                <option value="Mandiri">Mandiri</option>
-                                <option value="Konsisten">Konsisten</option>
-                              </select>
-                            </label>
-                          ))}
-                        </div>
-                      </td>
-                      <td data-label="Kokurikuler" className="description-cell">
-                        {canEdit && !locked ? (
-                          <textarea className="inline-desc-input" rows={3} placeholder="Narasi kegiatan kokurikuler & ketercapaian 8 Dimensi Profil Lulusan yang akan tercetak di bagian B. Kokurikuler rapor…" value={d.cocurricular} onChange={e => patchDraft(s.id, { cocurricular: e.target.value })} />
-                        ) : (d.cocurricular || <span className="muted">Belum ada kegiatan yang dilaporkan.</span>)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            </>
-          )}
 
-          {tab === "notes" && (
-            <table className="responsive-table">
-              <thead>
-                <tr>
-                  <th>Warga belajar</th>
-                  <th>Catatan wali kelas (wajib untuk pengajuan rapor)</th>
-                  <th style={{ width: "220px" }}>Keputusan kenaikan / kelulusan</th>
-                </tr>
-              </thead>
-              <tbody>
-                {inputPager.paged.map(s => {
-                  const locked = isLocked(s.id);
-                  const d = getDraft(s.id);
-                  const decisionChoices = decisionOptions(semester, activeClasses.find(c => c.id === (classroomId || s.classroomId))?.level);
-                  const isCustomDecision = d.decision && !decisionChoices.includes(d.decision) && !DEFAULT_DECISIONS.includes(d.decision);
-                  return (
+            {activeTab === "extracurricular" && (
+              <>
+                {canEdit && <div className="cocurricular-template-bar"><div className="cocurricular-template-head"><strong>Pilihan Cepat Ekstrakurikuler &amp; Predikat</strong><small className="muted">Pilih kegiatan, predikat, keterangan lalu klik <strong>+ Tambah</strong> di baris siswa.</small></div>
+                  <div className="cocurricular-template-controls">
+                    <select aria-label="Pilih kegiatan ekstrakurikuler" value={ekskulName} onChange={e => setEkskulName(e.target.value)} style={{ maxWidth: 230 }}>{ekskulOptions.map(item => <option key={item} value={item}>{item}</option>)}</select>
+                    <select aria-label="Pilih predikat ekstrakurikuler" value={ekskulPredikat} onChange={e => setEkskulPredikat(e.target.value as typeof ekskulPredikat)} style={{ maxWidth: 150 }}><option value="Sangat Baik">Sangat Baik</option><option value="Baik">Baik</option><option value="Cukup">Cukup</option><option value="Kurang">Kurang</option></select>
+                    <input aria-label="Keterangan ekstrakurikuler" value={ekskulKet} onChange={e => setEkskulKet(e.target.value)} placeholder="Keterangan singkat (opsional)?" />
+                  </div></div>}
+                <table className="responsive-table ta-table">
+                  <thead><tr><th style={{ width: 52 }}>No</th><th style={{ width: 220 }}>Warga belajar</th><th>Ekstrakurikuler (nama, predikat &amp; keterangan)</th></tr></thead>
+                  <tbody>{inputPager.paged.map((s, idx) => { const locked = isLocked(s.id); const d = getDraft(s.id); const appendEkskul = () => { const entry = `${ekskulName} (${ekskulPredikat})${ekskulKet.trim() ? ` ? ${ekskulKet.trim()}` : ""}`; patchDraft(s.id, { extracurricular: d.extracurricular.trim() ? `${d.extracurricular.trim()}\n${entry}` : entry }); }; return (
                     <tr key={s.id}>
-                      <td data-label="Warga belajar">
-                        <strong>{s.name}</strong>
-                        <small className="cell-sub">{className(s.classroomId)}</small>
-                      </td>
-                      <td data-label="Catatan wali kelas" className="description-cell">
-                        {canEdit && !locked ? (
-                          <textarea className="inline-desc-input" rows={2} placeholder="Tuliskan apresiasi perkembangan belajar dan saran pembinaan…" value={d.note} onChange={e => patchDraft(s.id, { note: e.target.value })} />
-                        ) : (d.note || <span className="muted">Belum diisi</span>)}
-                      </td>
-                      <td data-label="Keputusan">
-                        {canEdit && !locked ? (
-                          <div className="stack" style={{ gap: 6 }}>
-                            <select
-                              value={isCustomDecision ? "__custom__" : d.decision}
-                              onChange={e => {
-                                if (e.target.value !== "__custom__") patchDraft(s.id, { decision: e.target.value });
-                              }}
-                            >
-                              <option value="">Belum ditetapkan</option>
-                              {decisionChoices.map(opt => <option key={opt} value={opt}>{opt}</option>)}
-                              {isCustomDecision && <option value="__custom__">{d.decision}</option>}
-                            </select>
-                            <input
-                              placeholder="Atau ketik keterangan khusus…"
-                              value={d.decision}
-                              onChange={e => patchDraft(s.id, { decision: e.target.value })}
-                            />
-                          </div>
-                        ) : (d.decision || <span className="muted">—</span>)}
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          )}
-          <TablePaginationBar total={inputPager.total} page={inputPager.page} pageSize={inputPager.pageSize} onPageChange={inputPager.setPage} onPageSizeChange={inputPager.setPageSize} label="warga belajar" />
-        </div>
-      ) : (
-        <div className="empty">
-          <div className="empty-icon"><FileCheck2 size={26} strokeWidth={1.5} /></div>
-          <h3>Belum ada data wali kelas</h3>
-          <p>Daftar warga belajar tampil setelah data akademik tersedia dan penugasan wali kelas ditetapkan.</p>
-        </div>
-      )}
+                      <td data-label="No" className="ta-no-cell">{inputPager.startIdx + idx + 1}</td>
+                      <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small>{canEdit && !locked && <button type="button" className="button tiny secondary" style={{ marginTop: 6 }} onClick={appendEkskul}>+ {ekskulName.split(" ")[0]} ({ekskulPredikat})</button>}</td>
+                      <td data-label="Ekstrakurikuler" className="description-cell">{canEdit && !locked ? <textarea className="inline-desc-input" rows={2} placeholder="Contoh: Pramuka (Baik) ? aktif mengikuti kegiatan latihan rutin" value={d.extracurricular} onChange={e => patchDraft(s.id, { extracurricular: e.target.value })} /> : (d.extracurricular || <span className="muted">?</span>)}</td>
+                    </tr>); })}</tbody>
+                </table>
+              </>
+            )}
 
-      {canEdit && filteredStudents.length > 0 && tab !== "summary" && (
-        <div className="bulk-save-bar">
-          <span className="muted">
-            {changedRecords.length
-              ? `${changedRecords.length} perubahan kelengkapan wali kelas belum disimpan.`
-              : "Semua data kelengkapan wali kelas sudah tersimpan."}
-          </span>
-          <button type="button" className="button primary" disabled={busy || !changedRecords.length} onClick={() => void saveAll()}>
-            <Check size={15} />Simpan {changedRecords.length} perubahan
-          </button>
-        </div>
-      )}
-    </section>
+            {activeTab === "achievements" && (
+              <table className="responsive-table ta-table">
+                <thead><tr><th style={{ width: 52 }}>No</th><th style={{ width: 220 }}>Warga belajar</th><th>Prestasi</th></tr></thead>
+                <tbody>{inputPager.paged.map((s, idx) => { const locked = isLocked(s.id); const d = getDraft(s.id); return (
+                  <tr key={s.id}>
+                    <td data-label="No" className="ta-no-cell">{inputPager.startIdx + idx + 1}</td>
+                    <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small></td>
+                    <td data-label="Prestasi" className="description-cell">{canEdit && !locked ? <textarea className="inline-desc-input" rows={2} placeholder="Contoh: Juara 2 Lomba Keterampilan Kesetaraan" value={d.achievement} onChange={e => patchDraft(s.id, { achievement: e.target.value })} /> : (d.achievement || <span className="muted">?</span>)}</td>
+                  </tr>); })}</tbody>
+              </table>
+            )}
+
+            {activeTab === "notes" && (
+              <>
+                {canEdit && <div className="cocurricular-template-bar"><div className="cocurricular-template-head"><strong>Isi Cepat Catatan Wali Kelas</strong><small className="muted">Catatan wali wajib diisi sebelum penerbitan rapor.</small></div>
+                  <div className="cocurricular-template-controls">
+                    <select aria-label="Pilih template catatan wali" value={noteTemplateIdx} onChange={e => setNoteTemplateIdx(Number(e.target.value))} style={{ flex: "1 1 320px" }}>{NOTE_TEMPLATES.map((tpl, idx) => <option key={idx} value={idx}>Template {idx + 1}: {tpl.slice(0, 72)}?</option>)}</select>
+                    <button type="button" className="button secondary" disabled={busy || emptyNoteEditableCount === 0} onClick={fillEmptyNotesFromTemplate}><Sparkles size={14} />Isi yang Kosong ({emptyNoteEditableCount})</button>
+                  </div></div>}
+                <table className="responsive-table ta-table">
+                  <thead><tr><th style={{ width: 52 }}>No</th><th style={{ width: 200 }}>Warga belajar</th><th>Catatan wali kelas</th><th style={{ width: 230 }}>Keputusan kenaikan / kelulusan</th></tr></thead>
+                  <tbody>{inputPager.paged.map((s, idx) => { const locked = isLocked(s.id); const d = getDraft(s.id); const decisionChoices = decisionOptions(semester, activeClasses.find(c => c.id === (classroomId || s.classroomId))?.level); const isCustomDecision = d.decision && !decisionChoices.includes(d.decision) && !DEFAULT_DECISIONS.includes(d.decision); return (
+                    <tr key={s.id}>
+                      <td data-label="No" className="ta-no-cell">{inputPager.startIdx + idx + 1}</td>
+                      <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small></td>
+                      <td data-label="Catatan wali kelas" className="description-cell">{canEdit && !locked ? <textarea className="inline-desc-input" rows={2} placeholder="Tuliskan apresiasi perkembangan belajar dan saran pembinaan?" value={d.note} onChange={e => patchDraft(s.id, { note: e.target.value })} /> : (d.note || <span className="muted">Belum diisi</span>)}</td>
+                      <td data-label="Keputusan">{canEdit && !locked ? <div className="stack" style={{ gap: 6 }}><select value={isCustomDecision ? "__custom__" : d.decision} onChange={e => { if (e.target.value !== "__custom__") patchDraft(s.id, { decision: e.target.value }); }}><option value="">Belum ditetapkan</option>{decisionChoices.map(opt => <option key={opt} value={opt}>{opt}</option>)}{isCustomDecision && <option value="__custom__">{d.decision}</option>}</select><input placeholder="Atau ketik keterangan khusus?" value={d.decision} onChange={e => patchDraft(s.id, { decision: e.target.value })} /></div> : (d.decision || <span className="muted">?</span>)}</td>
+                    </tr>); })}</tbody>
+                </table>
+              </>
+            )}
+            <TablePaginationBar total={inputPager.total} page={inputPager.page} pageSize={inputPager.pageSize} onPageChange={inputPager.setPage} onPageSizeChange={inputPager.setPageSize} label="warga belajar" />
+          </div>
+        )}
+
+        {canEdit && sortedStudents.length > 0 && (
+          <div className="bulk-save-bar">
+            <span className="muted">{changedRecords.length ? `${changedRecords.length} perubahan belum disimpan.` : "Semua data sudah tersimpan."}</span>
+            <button type="button" className="button primary" disabled={busy || !changedRecords.length} onClick={() => void saveAll()}><Check size={15} />Simpan {changedRecords.length} perubahan</button>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

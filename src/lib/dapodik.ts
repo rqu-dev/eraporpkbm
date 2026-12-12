@@ -1,8 +1,8 @@
 import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
-import { all, audit, institution, put, setSetting, setting, transaction } from "./db";
+import { all, audit, db, institution, put, setSetting, setting, transaction } from "./db";
 import { accountRoles } from "./access";
-import { formatPersonName, normalizeAcademicDegree } from "./domain";
+import { formatPersonName, isPrefixAcademicDegree, normalizeAcademicDegree } from "./domain";
 import { assertRole, syncDapodikGtk } from "./service";
 import { schemas } from "./validation";
 import type { Account, AssessmentScore, Assignment, Classroom, Connection, DapodikLesson, Grade, Report, Role, Student, Subject } from "./types";
@@ -264,19 +264,46 @@ function cleanDegree(raw: string) {
   return !t || /^[-–—.]+$/.test(t) ? "" : t;
 }
 
+function eduRank(item: Record<string, unknown>) {
+  const label = String(item?.jenjang_pendidikan_id_str || item?.jenjang_pendidikan_id || "").toLowerCase();
+  if (/\bs3\b|doktor|strata\s*3|40/.test(label)) return 60;
+  if (/\bs2\b|magister|strata\s*2|35/.test(label)) return 50;
+  if (/profesi|ppg/.test(label)) return 45;
+  if (/\bs1\b|\bd4\b|sarjana|strata\s*1|30|25/.test(label)) return 40;
+  if (/\bd3\b|diploma\s*3|22/.test(label)) return 30;
+  if (/\bd2\b|diploma\s*2|21/.test(label)) return 20;
+  if (/\bd1\b|diploma\s*1|20/.test(label)) return 10;
+  return 0;
+}
+
 function gtkTitles(row: WsRow) {
-  const titlePrefix = normalizeAcademicDegree(column(row, "gelar_depan", "gelar_depan_str"), "prefix").slice(0, 40);
-  let titleSuffix = normalizeAcademicDegree(column(row, "gelar_belakang", "gelar_belakang_str"), "suffix").slice(0, 80);
+  let titlePrefix = normalizeAcademicDegree(column(row, "gelar_depan", "gelar_depan_str"), "prefix").slice(0, 40);
+  // Khusus gelar belakang: ambil gelar terakhir saja (bukan gabungan seluruh riwayat pendidikan)
+  const rawSuffix = column(row, "gelar_belakang", "gelar_belakang_str");
+  let titleSuffix = "";
+  if (rawSuffix) {
+    if (isPrefixAcademicDegree(rawSuffix) && !titlePrefix) {
+      titlePrefix = normalizeAcademicDegree(rawSuffix, "prefix").slice(0, 40);
+    } else {
+      titleSuffix = normalizeAcademicDegree(rawSuffix, "suffix", { latestOnly: true }).slice(0, 80);
+    }
+  }
   if (!titleSuffix && Array.isArray(row.rwy_pend_formal)) {
     const degrees = (row.rwy_pend_formal as Record<string, unknown>[])
       .map(item => ({
+        rank: eduRank(item || {}),
         year: Number(item?.tahun_lulus || 0),
-        deg: normalizeAcademicDegree(column(item || {}, "gelar_akademik", "gelar_akademik_id_str"), "suffix")
+        raw: column(item || {}, "gelar_akademik", "gelar_akademik_id_str")
       }))
-      .filter(x => Boolean(x.deg))
-      .sort((a, b) => a.year - b.year);
-    if (degrees.length) {
-      titleSuffix = [...new Set(degrees.map(d => d.deg))].join(", ").slice(0, 80);
+      .filter(x => Boolean(x.raw) && !/^[-–—.]+$/.test(x.raw))
+      .sort((a, b) => a.rank - b.rank || a.year - b.year);
+    const latest = degrees[degrees.length - 1];
+    if (latest) {
+      if (isPrefixAcademicDegree(latest.raw)) {
+        if (!titlePrefix) titlePrefix = normalizeAcademicDegree(latest.raw, "prefix").slice(0, 40);
+      } else {
+        titleSuffix = normalizeAcademicDegree(latest.raw, "suffix", { latestOnly: true }).slice(0, 80);
+      }
     }
   }
   return { titlePrefix, titleSuffix };
@@ -323,12 +350,56 @@ async function fetchDapodik(config: Connection, npsn: string, bearer: string, mo
   const studentRows = await wsRows(root, "getPesertaDidik", npsn, bearer);
   const ptkRows = await wsRows(root, "getGtk", npsn, bearer);
 
-  // Rombel: satu baris Dapodik menjadi satu rombel; semester diturunkan dari semester_id.
-  // Pembelajaran rombel ikut ditarik dari relasi "pembelajaran" pada baris yang sama.
+  // Rombel utama vs Rombel Mapel Pilihan (jenis_rombel=16 / "Matpel Pilihan") vs Ekskul (51):
+  // Rombel Mapel Pilihan TIDAK dijadikan rombel baru; pembelajarannya dimasukkan sebagai
+  // mata pelajaran kategori "Pilihan" di bawah rombel utama peserta didiknya.
+  const isElectiveRombel = (row: WsRow) => {
+    const jr = String(row.jenis_rombel ?? "").trim();
+    const jrStr = String(row.jenis_rombel_str || "");
+    const nama = String(row.nama || "");
+    if (jr === "16" || /pilihan|lintas\s*minat/i.test(jrStr) || /\b(?:mapel|matpel)\s+pilihan\b/i.test(nama)) return true;
+    const pemb = Array.isArray(row.pembelajaran) ? (row.pembelajaran as Record<string, unknown>[]).filter(Boolean) : [];
+    return pemb.length > 0 && pemb.every(p => isElectiveStatus(String(p.status_di_kurikulum ?? "")));
+  };
+  const isEkskulRombel = (row: WsRow) => {
+    const jr = String(row.jenis_rombel ?? "").trim();
+    const jrStr = String(row.jenis_rombel_str || "");
+    return jr === "51" || /ekskul|ekstrakurikuler/i.test(jrStr);
+  };
+
   const classrooms: Payload["classrooms"] = [];
   const lessons: Payload["lessons"] = [];
   const seenLessons = new Set<string>();
   const rombelIds = new Set<string>();
+  const electiveRombelRows: { row: WsRow; label: string; level: string; program: "A" | "B" | "C" }[] = [];
+  const studentMainClassByPdId = new Map<string, string>();
+
+  const pushLessonsForClass = (row: WsRow, targetClassroomId: string, forceElective: boolean) => {
+    for (const raw of Array.isArray(row.pembelajaran) ? row.pembelajaran : []) {
+      if (!raw || typeof raw !== "object") continue;
+      const lesson = raw as Record<string, unknown>;
+      const baseLessonId = String(lesson.pembelajaran_id ?? "").trim();
+      const code = String(lesson.mata_pelajaran_id ?? "").trim();
+      if (!baseLessonId && !code) continue;
+      if (!baseLessonId) throw new Error(`Terdapat pembelajaran ${code} tanpa ID pada Dapodik.`);
+      const lessonId = forceElective ? `${baseLessonId}:${targetClassroomId}` : baseLessonId;
+      if (seenLessons.has(lessonId)) continue;
+      seenLessons.add(lessonId);
+      const rawStatus = String(lesson.status_di_kurikulum ?? "").trim();
+      lessons.push({
+        id: lessonId,
+        classroomId: targetClassroomId,
+        subjectCode: code,
+        subjectName: String(lesson.nama_mata_pelajaran ?? lesson.mata_pelajaran_id_str ?? "").trim(),
+        teacherPtkId: String(lesson.ptk_id ?? "").trim(),
+        jamPerMinggu: String(lesson.jam_mengajar_per_minggu ?? "").trim(),
+        statusKurikulum: forceElective ? "Pilihan" : rawStatus,
+        indukId: String(lesson.induk_pembelajaran_id ?? "").trim()
+      });
+    }
+  };
+
+  // Pass 1: Rombel utama (reguler)
   for (const row of rombelRows) {
     const id = String(row.rombongan_belajar_id || "").trim();
     const name = String(row.nama || "").trim();
@@ -336,30 +407,51 @@ async function fetchDapodik(config: Connection, npsn: string, bearer: string, mo
     if (!name) throw new Error("Terdapat rombel tanpa nama pada Dapodik.");
     const label = semesterFromId(String(row.semester_id || ""));
     if (mode === "semester" && label !== active) continue;
+    if (isEkskulRombel(row)) continue;
     const level = rombelLevel(row);
     const program = deriveProgram(`${row.jurusan_id_str || ""} ${row.kurikulum_id_str || ""} ${name}`, level);
+    if (isElectiveRombel(row)) {
+      electiveRombelRows.push({ row, label, level, program });
+      continue;
+    }
     classrooms.push({ id, name, program, phase: derivePhase(program, level), level, semester: label, waliPtkId: String(row.ptk_id || "").trim() || undefined });
     rombelIds.add(id);
-    for (const raw of Array.isArray(row.pembelajaran) ? row.pembelajaran : []) {
-      if (!raw || typeof raw !== "object") continue;
-      const lesson = raw as Record<string, unknown>;
-      const lessonId = String(lesson.pembelajaran_id ?? "").trim();
-      const code = String(lesson.mata_pelajaran_id ?? "").trim();
-      if (!lessonId && !code) continue;
-      if (!lessonId) throw new Error(`Terdapat pembelajaran ${code} tanpa ID pada Dapodik.`);
-      if (seenLessons.has(lessonId)) continue;
-      seenLessons.add(lessonId);
-      lessons.push({
-        id: lessonId, classroomId: id, subjectCode: code,
-        subjectName: String(lesson.nama_mata_pelajaran ?? lesson.mata_pelajaran_id_str ?? "").trim(),
-        teacherPtkId: String(lesson.ptk_id ?? "").trim(),
-        jamPerMinggu: String(lesson.jam_mengajar_per_minggu ?? "").trim(),
-        statusKurikulum: String(lesson.status_di_kurikulum ?? "").trim(),
-        indukId: String(lesson.induk_pembelajaran_id ?? "").trim()
-      });
+    for (const member of links(row, "anggota_rombel")) {
+      const pdId = String(member.peserta_didik_id ?? "").trim();
+      if (pdId) studentMainClassByPdId.set(pdId, id);
     }
+    pushLessonsForClass(row, id, false);
   }
   if (!classrooms.length) throw new Error(mode === "semester" ? `Tidak ada rombel untuk semester ${active} pada Dapodik.` : "Tidak ada rombel pada Dapodik.");
+
+  // Lengkapi peta siswa -> rombel utama dari studentRows sebelum memetakan rombel Mapel Pilihan
+  for (const row of studentRows) {
+    const pdId = String(row.peserta_didik_id || "").trim();
+    const cid = String(row.rombongan_belajar_id || "").trim();
+    if (pdId && cid && rombelIds.has(cid) && !studentMainClassByPdId.has(pdId)) {
+      studentMainClassByPdId.set(pdId, cid);
+    }
+  }
+
+  // Pass 2: Rombel Mapel Pilihan -> petakan pembelajarannya ke Rombel Utama (tanpa membuat rombel baru)
+  for (const { row, label, level, program } of electiveRombelRows) {
+    const targetClassIds = new Set<string>();
+    for (const member of links(row, "anggota_rombel")) {
+      const pdId = String(member.peserta_didik_id ?? "").trim();
+      const mainCid = pdId ? studentMainClassByPdId.get(pdId) : undefined;
+      if (mainCid && rombelIds.has(mainCid)) targetClassIds.add(mainCid);
+    }
+    if (!targetClassIds.size) {
+      for (const c of classrooms) {
+        if (c.semester === label && c.program === program && (!level || c.level === level)) {
+          targetClassIds.add(c.id);
+        }
+      }
+    }
+    for (const mainCid of targetClassIds) {
+      pushLessonsForClass(row, mainCid, true);
+    }
+  }
 
   // Warga belajar ditempatkan menurut keanggotaan rombelnya; baris tanpa rombel
   // atau rombel di luar semester aktif tidak ikut (dihitung bila mode semua data).
@@ -488,6 +580,135 @@ function saveConfig(data: Record<string, unknown>): Connection {
   return saved;
 }
 
+export function isElectiveStatus(status?: string) {
+  const s = String(status || "").trim();
+  return s === "11" || /pilihan|lintas\s*minat/i.test(s);
+}
+
+// Gabungkan rombel Mapel Pilihan (hasil sinkronisasi sebelumnya atau status_di_kurikulum=11)
+// ke rombel utama pada semester, paket, dan tingkat yang sama tanpa menghapus data nilai/siswa.
+function consolidateElectiveClassroomsInTx(actorName?: string) {
+  const classrooms = all<Classroom>("classrooms");
+    const students = all<Student>("students");
+    const assignments = all<Assignment>("assignments");
+    const subjects = all<Subject>("subjects");
+    const grades = all<Grade>("grades");
+    const reports = all<Report>("reports");
+    const homerooms = all<{ classroomId?: string }>("homeroom");
+    const objectives = all<{ classroomId?: string }>("objectives");
+    const lessons = setting<DapodikLesson[]>("dapodikLessons", []);
+
+    const studentCountByClass = new Map<string, number>();
+    for (const s of students) studentCountByClass.set(s.classroomId, (studentCountByClass.get(s.classroomId) || 0) + 1);
+    const subjectById = new Map(subjects.map(s => [s.id, s]));
+    const lockedClassIds = new Set<string>([
+      ...grades.map(g => students.find(s => s.id === g.studentId)?.classroomId || ""),
+      ...reports.map(r => r.snapshot.classroom.id),
+      ...homerooms.map(h => h.classroomId || ""),
+      ...objectives.map(o => o.classroomId || "")
+    ].filter(Boolean));
+
+    const rawId = (cid: string) => cid.replace(/^dapodik:/, "");
+    const nextLessons = [...lessons];
+    const existingAssignKeys = new Set(assignments.map(a => `${a.userId}|${a.subjectId}|${a.classroomId}`));
+    const updatedSubjectIds = new Set<string>();
+    const details: string[] = [];
+    let mergedClassrooms = 0;
+    let remappedLessons = 0;
+    let remappedAssignments = 0;
+
+    for (const c of classrooms) {
+      if (c.source !== "dapodik") continue;
+      if ((studentCountByClass.get(c.id) || 0) > 0) continue;
+      if (lockedClassIds.has(c.id)) continue;
+
+      const cRaw = rawId(c.id);
+      const classLessons = nextLessons.filter(l => l.classroomId === cRaw || l.classroomId === c.id);
+      const classAssigns = assignments.filter(a => a.classroomId === c.id);
+      const isElectiveByLessons = classLessons.length > 0 && classLessons.every(l => isElectiveStatus(l.statusKurikulum));
+      const isElectiveByAssigns = classAssigns.length > 0 && classAssigns.every(a => subjectById.get(a.subjectId)?.group === "Pilihan");
+      const isElectiveByName = /\b(?:mapel|matpel)\s+pilihan\b/i.test(c.name);
+      if (!isElectiveByLessons && !isElectiveByAssigns && !isElectiveByName) continue;
+
+      const sameSemProg = classrooms.filter(
+        t => t.id !== c.id && t.semester === c.semester && t.program === c.program && (studentCountByClass.get(t.id) || 0) > 0
+      );
+      const exactLevel = c.level ? sameSemProg.filter(t => t.level === c.level) : [];
+      const targets = exactLevel.length ? exactLevel : sameSemProg;
+      if (!targets.length) continue;
+
+      // 1. Pindahkan pembelajaran (dapodikLessons) ke rombel utama dengan status Pilihan
+      for (const l of classLessons) {
+        const idx = nextLessons.indexOf(l);
+        if (idx >= 0) nextLessons.splice(idx, 1);
+        for (const t of targets) {
+          const tRaw = rawId(t.id);
+          const dup = nextLessons.some(x => (x.classroomId === tRaw || x.classroomId === t.id) && x.subjectCode === l.subjectCode);
+          if (!dup) {
+            nextLessons.push({
+              ...l,
+              id: `${l.id.split(":")[0]}:${tRaw}`,
+              classroomId: tRaw,
+              statusKurikulum: "Pilihan"
+            });
+            remappedLessons++;
+          }
+        }
+        // Tandai mapel terkait sebagai kategori Pilihan
+        for (const subj of subjects) {
+          if (
+            subj.source === "dapodik" &&
+            subj.program === c.program &&
+            subj.semester === c.semester &&
+            (subj.dapodikId === l.subjectCode || subj.code === l.subjectCode) &&
+            subj.group !== "Pilihan" &&
+            !updatedSubjectIds.has(subj.id)
+          ) {
+            const updatedSubj = put("subjects", { ...subj, group: "Pilihan" as const }, subj.version);
+            subjectById.set(subj.id, updatedSubj);
+            updatedSubjectIds.add(subj.id);
+          }
+        }
+      }
+
+      // 2. Pindahkan penugasan tutor ke rombel utama & hapus penugasan lama pada rombel pilihan
+      for (const a of classAssigns) {
+        const subj = subjectById.get(a.subjectId);
+        if (subj && subj.source === "dapodik" && subj.group !== "Pilihan" && !updatedSubjectIds.has(subj.id)) {
+          const updatedSubj = put("subjects", { ...subj, group: "Pilihan" as const }, subj.version);
+          subjectById.set(subj.id, updatedSubj);
+          updatedSubjectIds.add(subj.id);
+        }
+        for (const t of targets) {
+          const key = `${a.userId}|${a.subjectId}|${t.id}`;
+          if (!existingAssignKeys.has(key)) {
+            put("assignments", { userId: a.userId, subjectId: a.subjectId, classroomId: t.id });
+            existingAssignKeys.add(key);
+            remappedAssignments++;
+          }
+        }
+        db().prepare("DELETE FROM records WHERE kind='assignments' AND id=?").run(a.id);
+      }
+
+      // 3. Hapus rombel pilihan kosong
+      db().prepare("DELETE FROM records WHERE kind='classrooms' AND id=?").run(c.id);
+      mergedClassrooms++;
+      details.push(`${c.name} → ${targets.map(t => t.name).join(", ")}`);
+    }
+
+    if (mergedClassrooms > 0 || remappedLessons > 0) {
+      setSetting("dapodikLessons", nextLessons);
+      if (actorName) {
+        audit(actorName, "Gabungkan rombel Mapel Pilihan", `${mergedClassrooms} rombel pilihan digabung ke kelas utama (${details.join("; ")})`);
+      }
+    }
+    return { mergedClassrooms, remappedLessons, remappedAssignments, updatedSubjects: updatedSubjectIds.size, details };
+}
+
+export function consolidateElectiveClassrooms(actorName?: string) {
+  return transaction(() => consolidateElectiveClassroomsInTx(actorName));
+}
+
 // Sinkronisasi mata pelajaran dan penugasan tutor dari daftar pembelajaran rombel Dapodik.
 export function syncSubjectsFromDapodikLessons(
   lessons: DapodikLesson[],
@@ -513,7 +734,14 @@ export function syncSubjectsFromDapodikLessons(
       || existingSubjects.find(s => s.program === classroom.program && s.semester === classroom.semester && (s.dapodikId === code || s.id === `dapodik:${classroom.program}:${semId}:${code}`));
 
     const rawName = (lesson.subjectName || dictionary.get(code) || `Mapel ${code}`).trim();
-    const derivedGroup: Subject["group"] = /pemberdayaan/i.test(rawName) ? "Pemberdayaan" : /keterampilan/i.test(rawName) ? "Keterampilan" : "Umum";
+    const isElectiveLesson = isElectiveStatus(lesson.statusKurikulum);
+    const derivedGroup: Subject["group"] = isElectiveLesson
+      ? "Pilihan"
+      : /pemberdayaan/i.test(rawName)
+        ? "Pemberdayaan"
+        : /keterampilan/i.test(rawName)
+          ? "Keterampilan"
+          : "Umum";
     const tutorCandidate = lesson.teacherPtkId ? accountByPtk.get(lesson.teacherPtkId) || "" : "";
     const tutorAccount = tutorCandidate ? users.get(tutorCandidate) : undefined;
     const validTutorId = tutorAccount && accountRoles(tutorAccount).some(r => r === "tutor" || r === "admin") ? tutorAccount.id : "";
@@ -542,8 +770,9 @@ export function syncSubjectsFromDapodikLessons(
     } else if (subject.source === "dapodik") {
       const nextName = rawName || subject.name;
       const nextTeacher = subject.teacherId || validTutorId;
-      if (nextName !== subject.name || nextTeacher !== subject.teacherId || (dapodikId && subject.dapodikId !== dapodikId)) {
-        subject = put("subjects", { ...subject, name: nextName, teacherId: nextTeacher, ...(dapodikId ? { dapodikId } : {}) }, subject.version);
+      const nextGroup = isElectiveLesson ? "Pilihan" : subject.group;
+      if (nextName !== subject.name || nextTeacher !== subject.teacherId || nextGroup !== subject.group || (dapodikId && subject.dapodikId !== dapodikId)) {
+        subject = put("subjects", { ...subject, name: nextName, group: nextGroup, teacherId: nextTeacher, ...(dapodikId ? { dapodikId } : {}) }, subject.version);
         updated++;
       }
     }
@@ -633,6 +862,9 @@ export async function dapodikAction(user: Account, action: string, data: Record<
     });
     return;
   }
+  if (action === "consolidate-electives") {
+    return consolidateElectiveClassrooms(user.name);
+  }
   if (action === "sync-subjects") {
     let lessons = setting<DapodikLesson[]>("dapodikLessons", []);
     const config = connection();
@@ -677,8 +909,9 @@ export async function dapodikAction(user: Account, action: string, data: Record<
         if (accountId) accountByPtk.set(lesson.teacherPtkId, accountId);
       }
       const result = syncSubjectsFromDapodikLessons(lessons, all<Classroom>("classrooms"), accountByPtk);
-      audit(user.name, "Sinkronkan mapel dari Dapodik", `${result.created} mapel baru · ${result.updated} diperbarui · ${result.assignments} penugasan`);
-      return result;
+      const merged = consolidateElectiveClassroomsInTx();
+      audit(user.name, "Sinkronkan mapel dari Dapodik", `${result.created} mapel baru · ${result.updated} diperbarui · ${result.assignments} penugasan${merged.mergedClassrooms ? ` · ${merged.mergedClassrooms} rombel pilihan digabung` : ""}`);
+      return { ...result, mergedClassrooms: merged.mergedClassrooms };
     });
   }
   if (action === "dictionary") {
@@ -776,13 +1009,14 @@ export async function dapodikAction(user: Account, action: string, data: Record<
       setSetting("dapodikLessons", payload.lessons);
       setSetting("dapodikEkskul", payload.eks);
       const syncedSubjects = syncSubjectsFromDapodikLessons(payload.lessons, savedClasses, accountByPtk);
+      const merged = consolidateElectiveClassroomsInTx();
       const lastCounts: Record<string, number> = { classrooms: payload.classrooms.length, students: payload.students.length, gtk: payload.gtk.length, lessons: payload.lessons.length, eks: payload.eks.length };
       if (stage.counts.skipped) lastCounts.skipped = stage.counts.skipped;
       setSetting("connection", { ...connection(), lastSync: new Date().toISOString(), status: "Sinkronisasi Dapodik selesai", lastCounts });
       setSetting("stage", null);
       const retained = missingClasses + missingStudents;
-      audit(user.name, "Sinkronisasi Dapodik selesai", `${payload.students.length} warga belajar (${updated} diperbarui${moved ? `, ${moved} pindah rombel` : ""}), ${payload.classrooms.length} rombel, ${payload.lessons.length} pembelajaran (${syncedSubjects.created} mapel baru/${syncedSubjects.updated} diperbarui), ${payload.eks.length} ekskul, ${gtk.created} akun GTK baru/${gtk.updated} diperbarui/${gtk.skipped} dilewati; ${retained} data tidak ada di sumber tetap dipertahankan; ${reports.length} arsip rapor tersimpan.`);
-      return { gtk, subjects: syncedSubjects };
+      audit(user.name, "Sinkronisasi Dapodik selesai", `${payload.students.length} warga belajar (${updated} diperbarui${moved ? `, ${moved} pindah rombel` : ""}), ${payload.classrooms.length} rombel, ${payload.lessons.length} pembelajaran (${syncedSubjects.created} mapel baru/${syncedSubjects.updated} diperbarui), ${payload.eks.length} ekskul, ${gtk.created} akun GTK baru/${gtk.updated} diperbarui/${gtk.skipped} dilewati${merged.mergedClassrooms ? `, ${merged.mergedClassrooms} rombel pilihan digabung` : ""}; ${retained} data tidak ada di sumber tetap dipertahankan; ${reports.length} arsip rapor tersimpan.`);
+      return { gtk, subjects: syncedSubjects, mergedClassrooms: merged.mergedClassrooms };
     });
   }
   throw new Error("Tindakan sinkronisasi tidak didukung.");
@@ -814,11 +1048,14 @@ async function postWs(root: string, endpoint: string, params: Record<string,stri
   if (!response.ok || result?.success !== true) throw new Error(`${endpoint}: Dapodik tidak mengonfirmasi penyimpanan (HTTP ${response.status}).`);
 }
 const sending = new Set<string>();
-export async function sendReport(user: Account, reportId: string, confirmation?: string) {
+export async function sendReport(user: Account, reportId: string, confirmation?: string, expectedProgram?: "A" | "B" | "C") {
   assertRole(user, ["admin"]);
   const report = all<Report>("reports").find(r => r.id === reportId);
   if (!report) throw new Error("Rapor tidak ditemukan.");
   const { student, classroom, grades } = report.snapshot;
+  if (expectedProgram && classroom.program !== expectedProgram) {
+    throw new Error(`Rapor ini milik Paket ${classroom.program}, tidak sesuai dengan cakupan pengiriman Paket ${expectedProgram}.`);
+  }
   const current = () => report.status === "PUBLISHED" && report.semester === institution().semester &&
     !setting(`revision:${student.id}:${report.semester}`, false) &&
     !all<Report>("reports").some(r => r.studentId === student.id && r.semester === report.semester && r.revision > report.revision);

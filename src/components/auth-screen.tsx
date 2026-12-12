@@ -1,18 +1,11 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowRight, Building2, CalendarRange, Check, Eye, EyeOff, GraduationCap, KeyRound, LoaderCircle, Lock, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, Building2, CalendarRange, Eye, EyeOff, KeyRound, LoaderCircle, Lock, ShieldCheck, UserRound } from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
 import { BrandIcon } from "./brand-mark";
+import { APP_VERSION } from "@/lib/version";
 
-interface PkbmPreview {
-  name: string;
-  npsn: string;
-  logo: string;
-  semester: string;
-  semesters: string[];
-}
-
-export function AuthScreen({ setup, pkbm }: { setup: boolean; pkbm?: PkbmPreview }) {
+export function AuthScreen({ setup, semesters = [], semester = "" }: { setup: boolean; semesters?: string[]; semester?: string }) {
   const [changeRequired, setChangeRequired] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -46,7 +39,7 @@ export function AuthScreen({ setup, pkbm }: { setup: boolean; pkbm?: PkbmPreview
         setChangeRequired(true);
         return;
       }
-      window.location.href = "/";
+      window.location.href = setup ? "/" : "/?view=select-pkbm";
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tidak dapat masuk.");
     } finally {
@@ -55,74 +48,60 @@ export function AuthScreen({ setup, pkbm }: { setup: boolean; pkbm?: PkbmPreview
   }
 
   return (
-    <main className="login-shell">
+    <main className="login-shell login-editorial">
       <header className="login-topbar">
         <a href="/" className="brand login-brand">
-          <BrandIcon size={28} />
+          <BrandIcon size={40} />
           <span className="brand-wordmark">e-Rapor</span>
         </a>
-        <ThemeToggle />
+        <div className="login-top-actions"><a href="/panduan">Panduan</a><ThemeToggle /></div>
       </header>
 
       <div className="login-center">
         <div className="login-card">
-          <aside className="login-showcase" aria-hidden="true">
+          <aside className="login-showcase" aria-label="Tentang pendidikan kesetaraan">
             <div className="login-showcase-top">
-              <div className="login-pill-row">
-                <span>Paket A</span>
-                <span>Paket B</span>
-                <span>Paket C</span>
-              </div>
-              <h1>Pengelolaan capaian belajar yang ringkas, terukur, dan terpercaya.</h1>
+              <span className="login-eyebrow">PENDIDIKAN KESETARAAN</span>
+              <h1 className="login-pkbm-title">PKBM<span>Pusat Kegiatan Belajar Masyarakat</span></h1>
+              <h2 className="login-mission">Ruang belajar setara.<br /><em>Potensi tanpa batas.</em></h2>
               <p>
-                Sistem penilaian Pendidikan Kesetaraan terpadu dari Tujuan Pembelajaran hingga penerbitan rapor &amp; leger.
+                Catat capaian dan tumbuhkan potensi.<br />Rapor yang tertata untuk pendidikan yang setara.
               </p>
-            </div>
-            <div className="login-feature-list">
-              <div><Check size={14} strokeWidth={2.2} /><span>Penilaian &amp; deskripsi capaian berbasis fase</span></div>
-              <div><Check size={14} strokeWidth={2.2} /><span>Cetak rapor, pelengkap &amp; matriks leger instan</span></div>
-              <div><Check size={14} strokeWidth={2.2} /><span>Sinkronisasi data dengan Web Service Dapodik</span></div>
+              <div className="login-programs" aria-label="Jenjang pendidikan kesetaraan">
+                <div className="login-program login-program-a"><span aria-hidden="true">A</span><strong>Paket A<small>Setara SD</small></strong></div>
+                <div className="login-program login-program-b"><span aria-hidden="true">B</span><strong>Paket B<small>Setara SMP</small></strong></div>
+                <div className="login-program login-program-c"><span aria-hidden="true">C</span><strong>Paket C<small>Setara SMA</small></strong></div>
+              </div>
             </div>
           </aside>
 
           <section className="login-panel">
-            {!setup && pkbm && (
-              <div className="login-pkbm-card">
-                <span className="login-pkbm-logo">
-                  {pkbm.logo ? (
-                    <img src={pkbm.logo} alt={pkbm.name} />
-                  ) : (
-                    <GraduationCap size={18} strokeWidth={1.75} />
-                  )}
-                </span>
-                <div className="login-pkbm-meta">
-                  <strong>{pkbm.name}</strong>
-                  {pkbm.npsn && <span>NPSN {pkbm.npsn}</span>}
-                </div>
-              </div>
-            )}
-
             <div className="login-heading">
               {setup && (
                 <span className="section-tag">
-                  <ShieldCheck size={14} /> AKTIVASI AWAL SISTEM
+                   <ShieldCheck size={14} /> PENGGUNAAN PERTAMA
                 </span>
               )}
               <h2>
                 {setup
-                  ? "Siapkan e-Rapor PKBM"
+                   ? "Aktivasi e-Rapor"
                   : changeRequired
                     ? "Buat Kata Sandi Baru"
-                    : "Masuk ke e-Rapor"}
+                     : "Selamat datang"}
               </h2>
               <p>
                 {setup
-                  ? "Lengkapi identitas lembaga dan akun administrator utama."
+                   ? "Daftarkan PKBM dan buat akun administrator untuk mulai menggunakan e-Rapor."
                   : changeRequired
                     ? "Demi keamanan akun, ganti kata sandi awal sebelum melanjutkan."
-                    : "Gunakan akun pendidik atau pengelola dan pilih semester aktif."}
+                     : "Masuk ke e-Rapor untuk melanjutkan."}
               </p>
             </div>
+
+            {setup && <div className="login-activation-note">
+              <Building2 size={18} aria-hidden="true" />
+              <span><strong>Satu langkah untuk memulai</strong>Profil lembaga dan akun pertama dibuat saat Anda memilih Aktifkan e-Rapor.</span>
+            </div>}
 
             <form method="post" action="/api/auth" onSubmit={submit} className="login-form">
               <input type="hidden" name="action" value={setup ? "setup" : "login"} />
@@ -161,14 +140,14 @@ export function AuthScreen({ setup, pkbm }: { setup: boolean; pkbm?: PkbmPreview
               )}
 
               <label className="login-field">
-                <span>{setup ? "Email Administrator" : "Username, Email, atau NIP"}</span>
+                <span>{setup ? "Email Administrator" : "Nama pengguna"}</span>
                 <div className="login-input-wrap">
                   <UserRound size={17} className="login-input-icon" />
                   <input
                     name={setup ? "email" : "identifier"}
                     type={setup ? "email" : "text"}
                     defaultValue={setup ? "administrator@pkbm.sch.id" : undefined}
-                    placeholder={setup ? "nama@pkbm.sch.id" : "Masukkan username atau NIP"}
+                    placeholder={setup ? "nama@pkbm.sch.id" : "Masukkan nama pengguna"}
                     required
                     maxLength={254}
                     autoComplete="username"
@@ -201,20 +180,6 @@ export function AuthScreen({ setup, pkbm }: { setup: boolean; pkbm?: PkbmPreview
                 </div>
               </label>
 
-              {!setup && pkbm && (
-                <label className="login-field">
-                  <span>Semester Aktif</span>
-                  <div className="login-input-wrap">
-                    <CalendarRange size={15} strokeWidth={1.75} className="login-input-icon" />
-                    <select name="semester" defaultValue={pkbm.semester}>
-                      {pkbm.semesters.map(s => (
-                        <option key={s} value={s}>{s}</option>
-                      ))}
-                    </select>
-                  </div>
-                </label>
-              )}
-
               {changeRequired && (
                 <label className="login-field">
                   <span>Kata Sandi Pribadi Baru</span>
@@ -242,12 +207,22 @@ export function AuthScreen({ setup, pkbm }: { setup: boolean; pkbm?: PkbmPreview
                 </label>
               )}
 
+              {!setup && <label className="login-field">
+                <span>Semester</span>
+                <div className="login-input-wrap">
+                  <CalendarRange size={15} className="login-input-icon" />
+                  <select name="semester" defaultValue={semester}>
+                    {semesters.map(value => <option key={value} value={value}>{value}</option>)}
+                  </select>
+                </div>
+              </label>}
+
               {error && <div role="alert" className="alert error login-alert">{error}</div>}
 
               <button type="submit" className="button primary login-submit" disabled={busy}>
                 <span>
                   {busy
-                    ? "Memverifikasi…"
+                     ? (setup ? "Mengaktifkan e-Rapor…" : "Memverifikasi…")
                     : setup
                       ? "Aktifkan e-Rapor"
                       : changeRequired
@@ -257,14 +232,16 @@ export function AuthScreen({ setup, pkbm }: { setup: boolean; pkbm?: PkbmPreview
                 {busy ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} strokeWidth={2} />}
               </button>
             </form>
+            {!setup && <div className="login-support">
+              <p>Kendala akun? Hubungi administrator PKBM Anda.</p>
+            </div>}
           </section>
         </div>
       </div>
 
       <footer className="login-footer">
-        <span>e-Rapor Pendidikan Kesetaraan</span>
-        <span>·</span>
-        <span>v1.0</span>
+        <span className="login-footer-brand"><strong>e-Rapor PKBM</strong><span>Pendidikan Kesetaraan</span></span>
+        <span className="login-version" aria-label={`Versi aplikasi ${APP_VERSION}`}>v{APP_VERSION}</span>
       </footer>
     </main>
   );

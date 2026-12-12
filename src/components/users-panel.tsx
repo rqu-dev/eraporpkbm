@@ -1,12 +1,35 @@
 "use client";
-import { useState } from "react";
-import { ArrowDownToLine, ArrowUpDown, Check, ChevronLeft, ChevronRight, Copy, FileSpreadsheet, KeyRound, LoaderCircle, LogIn, Pencil, Plus, Search, ShieldCheck, Sparkles, Trash2, UserCheck, Users, Wand2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import {
+  ArrowDownToLine,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Copy,
+  FileSpreadsheet,
+  KeyRound,
+  LoaderCircle,
+  LogIn,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  Search,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  UserCheck,
+  UserPlus,
+  Users,
+  Wand2
+} from "lucide-react";
 import type { Boot, BootUser, Classroom, Role, Student } from "@/lib/types";
 import { accountRoles, buildCleanUsername, initialPassword } from "@/lib/access";
 import { formatPersonName } from "@/lib/domain";
 import { AlpineModal, confirmAction } from "./alpine-dialog";
 
-type UserTab = "allStaff" | "admin" | "tutor" | "students" | "parents";
+type UserTab = "staff" | "students" | "parents";
+type StaffFilter = "all" | "pengelola" | "pendidik" | "pending";
 type GenerateTargetRole = Role | "all" | "students" | "parents";
 
 interface GeneratedStaffItem {
@@ -35,6 +58,25 @@ const ROLE_LABELS: Record<string, string> = {
 
 function isSyntheticEmail(email?: string) {
   return !email || /@(dapodik|lokal)\.invalid$/i.test(email.trim());
+}
+
+function SafeEmail({ email }: { email: string }) {
+  const at = email.indexOf("@");
+  if (at === -1) return <>{email}</>;
+  return <span suppressHydrationWarning>{email.slice(0, at)}<span>@</span>{email.slice(at + 1)}</span>;
+}
+
+function initialsOf(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return "U";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function avatarTone(role: Role) {
+  if (role === "admin" || role === "kepala") return "blue";
+  if (role === "operator") return "amber";
+  return "green";
 }
 
 export function UsersPanel({
@@ -68,14 +110,14 @@ export function UsersPanel({
   onRefresh: () => Promise<void>;
   onToast: (message: string, error?: boolean) => void;
 }) {
-  const [tab, setTab] = useState<UserTab>("allStaff");
+  const [tab, setTab] = useState<UserTab>("staff");
+  const [staffFilter, setStaffFilter] = useState<StaffFilter>("all");
   const [query, setQuery] = useState("");
-  const [roleFilter, setRoleFilter] = useState<string>("");
   const [classFilter, setClassFilter] = useState("");
   const [pageSize, setPageSize] = useState<number>(10);
   const [page, setPage] = useState<number>(1);
-  const [sortBy, setSortBy] = useState<"name" | "username" | "role" | "status">("name");
-  const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const moreRef = useRef<HTMLDivElement | null>(null);
 
   // Modal Generate User sesuai Role
   const [genOpen, setGenOpen] = useState(false);
@@ -88,13 +130,23 @@ export function UsersPanel({
   const [genStaffResult, setGenStaffResult] = useState<GeneratedStaffItem[] | null>(null);
   const [genPortalResult, setGenPortalResult] = useState<IssuedPortalItem[] | null>(null);
 
+  useEffect(() => {
+    if (!moreOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (moreRef.current && !moreRef.current.contains(e.target as Node)) {
+        setMoreOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    return () => document.removeEventListener("mousedown", onPointerDown);
+  }, [moreOpen]);
+
   const sortedUsers = [...data.users].sort((a, b) => a.name.localeCompare(b.name, "id"));
   const adminUsers = sortedUsers.filter(u => ["admin", "operator", "kepala"].includes(u.role));
   const tutorUsers = sortedUsers.filter(u => ["tutor", "wali"].includes(u.role));
   const parentsList = activeStudents.filter(s => Boolean(s.guardian?.trim()));
   const activeWaliIds = new Set(activeClasses.map(c => c.waliId).filter(Boolean));
 
-  // Deteksi username lama yang masih memakai titik pemisah kata nama (berbeda dari hasil buildCleanUsername)
   const dottedUsernameCount = sortedUsers.filter(u => {
     if (!u.active || !u.username || !u.username.includes(".")) return false;
     return u.username !== buildCleanUsername(u.name);
@@ -105,29 +157,16 @@ export function UsersPanel({
   const activePortalCount = activeStudents.filter(s => Boolean(data.portalKeys?.[s.id])).length;
 
   const q = query.trim().toLowerCase();
-  function matchesRoleFilter(u: BootUser, rf: string) {
-    if (!rf) return true;
-    if (rf === "wali") return accountRoles(u).includes("wali") || activeWaliIds.has(u.id);
-    return accountRoles(u).includes(rf as Role);
-  }
 
-  const filterStaff = (list: BootUser[]) =>
-    list.filter(u => {
-      if (!matchesRoleFilter(u, roleFilter)) return false;
-      if (!q) return true;
-      return `${u.name} ${u.username || ""} ${u.nip || ""} ${isSyntheticEmail(u.email) ? "" : u.email}`
-        .toLowerCase()
-        .includes(q);
-    });
-
-  const visibleStaff =
-    tab === "allStaff"
-      ? filterStaff(sortedUsers)
-      : tab === "admin"
-        ? filterStaff(adminUsers)
-        : tab === "tutor"
-          ? filterStaff(tutorUsers)
-          : [];
+  const visibleStaff = sortedUsers.filter(u => {
+    if (staffFilter === "pengelola" && !["admin", "operator", "kepala"].includes(u.role)) return false;
+    if (staffFilter === "pendidik" && !["tutor", "wali"].includes(u.role) && !activeWaliIds.has(u.id)) return false;
+    if (staffFilter === "pending" && !(u.active && (!u.hasPassword || !u.username))) return false;
+    if (!q) return true;
+    return `${u.name} ${u.username || ""} ${u.nip || ""} ${isSyntheticEmail(u.email) ? "" : u.email}`
+      .toLowerCase()
+      .includes(q);
+  });
 
   const sortedStudents = [...activeStudents].sort((a, b) => a.name.localeCompare(b.name, "id"));
   const visibleStudents = sortedStudents.filter(s =>
@@ -160,16 +199,21 @@ export function UsersPanel({
     return { total: pool.length, pending: pending.length };
   }
 
-  const roleCards: { id: GenerateTargetRole; label: string; sub: string; total: number; pending: number }[] = [
+  const staffRoleCards: { id: GenerateTargetRole; label: string; sub: string; total: number; pending: number }[] = [
+    { id: "all", label: "Semua Staf & Tutor", sub: "Seluruh akun staf aktif", ...staffStatsForRole("all") },
     { id: "tutor", label: "Tutor", sub: "Pendidik pengampu mapel", ...staffStatsForRole("tutor") },
-    { id: "wali", label: "Wali Kelas", sub: "Tutor wali kelas rombel", ...staffStatsForRole("wali") },
+    { id: "wali", label: "Wali Kelas", sub: "Wali kelas rombel", ...staffStatsForRole("wali") },
     { id: "operator", label: "Operator", sub: "Pengelola data & Dapodik", ...staffStatsForRole("operator") },
     { id: "kepala", label: "Kepala PKBM", sub: "Pimpinan & supervisi", ...staffStatsForRole("kepala") },
-    { id: "admin", label: "Administrator", sub: "Akses penuh sistem", ...staffStatsForRole("admin") },
-    { id: "all", label: "Semua Staf & Tutor", sub: "Seluruh akun staf aktif", ...staffStatsForRole("all") },
-    { id: "students", label: "Siswa / Warga Belajar", sub: "Kode akses Portal (/portal)", ...portalStats("students", genClassId) },
-    { id: "parents", label: "Orang Tua / Wali", sub: "Kode akses Portal Ortu", ...portalStats("parents", genClassId) }
+    { id: "admin", label: "Administrator", sub: "Akses penuh sistem", ...staffStatsForRole("admin") }
   ];
+
+  const portalRoleCards: { id: GenerateTargetRole; label: string; sub: string; total: number; pending: number }[] = [
+    { id: "students", label: "Siswa / Warga Belajar", sub: "Kode akses /portal", ...portalStats("students", genClassId) },
+    { id: "parents", label: "Orang Tua / Wali", sub: "Kode akses portal ortu", ...portalStats("parents", genClassId) }
+  ];
+
+  const allRoleCards = [...staffRoleCards, ...portalRoleCards];
 
   function openGenerateModal(defaultTarget?: GenerateTargetRole) {
     const fallback: GenerateTargetRole =
@@ -178,10 +222,10 @@ export function UsersPanel({
         ? "students"
         : tab === "parents"
           ? "parents"
-          : tab === "admin"
-            ? ((roleFilter as Role) || "operator")
-            : tab === "tutor"
-              ? ((roleFilter as Role) || "tutor")
+          : staffFilter === "pendidik"
+            ? "tutor"
+            : staffFilter === "pengelola"
+              ? "operator"
               : "all");
     setGenTarget(fallback);
     setGenClassId(classFilter);
@@ -328,6 +372,31 @@ export function UsersPanel({
     }
   }
 
+  function exportStaffCsv() {
+    const esc = (v: string) => `"${String(v ?? "").replaceAll('"', '""')}"`;
+    const header = ["No", "Nama Lengkap", "Username", "Sandi Awal", "Peran", "NIP", "Status"];
+    const lines = [
+      header.map(esc).join(","),
+      ...visibleStaff.map((u, i) => [
+        String(i + 1),
+        formatPersonName(u),
+        u.username || "",
+        u.hasPassword ? initialPassword : "Belum digenerate",
+        ROLE_LABELS[u.role] || u.role,
+        u.nip || "",
+        u.active ? "Aktif" : "Nonaktif"
+      ].map(esc).join(","))
+    ];
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "daftar-akun-staf-erapor.csv";
+    a.click();
+    URL.revokeObjectURL(url);
+    onToast(`${visibleStaff.length} akun staf diekspor ke CSV.`);
+  }
+
   async function deleteUser(u: BootUser) {
     const confirmed = await confirmAction({
       title: `Hapus Pengguna ${u.name}?`,
@@ -341,7 +410,7 @@ export function UsersPanel({
     await onAct({ action: "delete", kind: "users", id: u.id }, `Pengguna ${u.name} dihapus.`);
   }
 
-  const selectedCard = roleCards.find(c => c.id === genTarget) || roleCards[0];
+  const selectedCard = allRoleCards.find(c => c.id === genTarget) || allRoleCards[0];
   const isPortalTarget = genTarget === "students" || genTarget === "parents";
   const selectedRoleStats = !isPortalTarget ? staffStatsForRole(genTarget as Role | "all") : null;
   const actionableCount = isPortalTarget
@@ -350,44 +419,18 @@ export function UsersPanel({
       ? (selectedRoleStats?.resettable || 0)
       : (selectedCard.pending + (genReformatDots ? (selectedRoleStats?.dotted || 0) : 0));
 
-  const isStaffTab = tab === "allStaff" || tab === "admin" || tab === "tutor";
-
-  function toggleSort(col: "name" | "username" | "role" | "status") {
-    if (sortBy === col) setSortDir(d => (d === "asc" ? "desc" : "asc"));
-    else {
-      setSortBy(col);
-      setSortDir("asc");
-    }
-    setPage(1);
-  }
-
-  const orderedStaff = [...visibleStaff].sort((a, b) => {
-    const dir = sortDir === "asc" ? 1 : -1;
-    if (sortBy === "username") {
-      return (a.username || "~").localeCompare(b.username || "~", "id") * dir;
-    }
-    if (sortBy === "role") {
-      return (ROLE_LABELS[a.role] || a.role).localeCompare(ROLE_LABELS[b.role] || b.role, "id") * dir;
-    }
-    if (sortBy === "status") {
-      const sa = !a.active ? 2 : (!a.hasPassword || !a.username ? 1 : 0);
-      const sb = !b.active ? 2 : (!b.hasPassword || !b.username ? 1 : 0);
-      return (sa - sb) * dir || a.name.localeCompare(b.name, "id");
-    }
-    return a.name.localeCompare(b.name, "id") * dir;
-  });
-
-  const totalEntries = isStaffTab
-    ? orderedStaff.length
-    : tab === "students"
-      ? visibleStudents.length
-      : visibleParents.length;
+  const totalEntries =
+    tab === "staff"
+      ? visibleStaff.length
+      : tab === "students"
+        ? visibleStudents.length
+        : visibleParents.length;
   const totalPages = Math.max(1, Math.ceil(totalEntries / pageSize));
   const safePage = Math.min(Math.max(1, page), totalPages);
   const startIdx = (safePage - 1) * pageSize;
   const endIdx = Math.min(startIdx + pageSize, totalEntries);
 
-  const pagedStaff = orderedStaff.slice(startIdx, endIdx);
+  const pagedStaff = visibleStaff.slice(startIdx, endIdx);
   const pagedStudents = visibleStudents.slice(startIdx, endIdx);
   const pagedParents = visibleParents.slice(startIdx, endIdx);
 
@@ -405,91 +448,145 @@ export function UsersPanel({
   const pageItems = buildPageNumbers(safePage, totalPages);
 
   return (
-    <div className="stack">
-      <section className="metrics" style={{ marginBottom: 0 }}>
-        <article className="metric card">
-          <div className="metric-top"><span>Staf &amp; Pendidik</span><span className="metric-icon blue"><ShieldCheck size={19} /></span></div>
-          <strong>{sortedUsers.length}</strong>
-          <small>{adminUsers.length} pengelola · {tutorUsers.length} tutor/wali</small>
-        </article>
-        <article className="metric card">
-          <div className="metric-top"><span>Siap Login</span><span className="metric-icon green"><KeyRound size={19} /></span></div>
-          <strong>{readyStaffCount}/{sortedUsers.length}</strong>
-          <small>{pendingAllStaffCount > 0 ? `${pendingAllStaffCount} akun belum digenerate` : "Seluruh akun sudah memiliki username"}</small>
-        </article>
-        <article className="metric card">
-          <div className="metric-top"><span>Warga Belajar</span><span className="metric-icon purple"><Users size={19} /></span></div>
-          <strong>{activeStudents.length}</strong>
-          <small>{activeClasses.length} rombel · {parentsList.length} data orang tua</small>
-        </article>
-        <article className="metric card">
-          <div className="metric-top"><span>Akses Portal</span><span className="metric-icon amber"><UserCheck size={19} /></span></div>
-          <strong>{activePortalCount}</strong>
-          <small>Kode akses siswa &amp; orang tua aktif</small>
-        </article>
+    <div className="stack users-view">
+      {/* Ringkasan ringkas */}
+      <section className="users-summary-grid" aria-label="Ringkasan akun">
+        <button
+          type="button"
+          className={`users-stat card ${tab === "staff" && staffFilter === "all" ? "is-focus" : ""}`}
+          onClick={() => { setTab("staff"); setStaffFilter("all"); setPage(1); }}
+        >
+          <span className="users-stat-icon blue"><ShieldCheck size={17} /></span>
+          <div className="users-stat-body">
+            <span className="users-stat-label">Staf &amp; Tutor</span>
+            <strong>{sortedUsers.length}</strong>
+            <small>{readyStaffCount} siap login</small>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className={`users-stat card ${tab === "staff" && staffFilter === "pending" ? "is-focus" : ""}`}
+          onClick={() => { setTab("staff"); setStaffFilter(pendingAllStaffCount > 0 ? "pending" : "all"); setPage(1); }}
+        >
+          <span className={`users-stat-icon ${pendingAllStaffCount > 0 ? "amber" : "green"}`}><KeyRound size={17} /></span>
+          <div className="users-stat-body">
+            <span className="users-stat-label">Perlu Akses</span>
+            <strong>{pendingAllStaffCount}</strong>
+            <small>{pendingAllStaffCount > 0 ? "Belum digenerate" : "Semua akun siap"}</small>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className={`users-stat card ${tab === "students" ? "is-focus" : ""}`}
+          onClick={() => { setTab("students"); setPage(1); }}
+        >
+          <span className="users-stat-icon purple"><Users size={17} /></span>
+          <div className="users-stat-body">
+            <span className="users-stat-label">Warga Belajar</span>
+            <strong>{activeStudents.length}</strong>
+            <small>{activeClasses.length} rombel aktif</small>
+          </div>
+        </button>
+
+        <button
+          type="button"
+          className={`users-stat card ${tab === "parents" ? "is-focus" : ""}`}
+          onClick={() => { setTab("parents"); setPage(1); }}
+        >
+          <span className="users-stat-icon green"><UserCheck size={17} /></span>
+          <div className="users-stat-body">
+            <span className="users-stat-label">Akses Portal</span>
+            <strong>{activePortalCount}</strong>
+            <small>{parentsList.length} data orang tua</small>
+          </div>
+        </button>
       </section>
 
       {dottedUsernameCount > 0 && (
         <div className="status-strip card" style={{ marginBottom: 0 }}>
           <div className="status-strip-info">
             <span className="badge amber"><Wand2 size={12} /> {dottedUsernameCount} username lama memakai titik</span>
-            <span className="muted">Rapikan otomatis menjadi format bersih tanpa titik pemisah (contoh: <code>adeliaisroleta</code>).</span>
+            <span className="muted">Rapikan otomatis menjadi format tanpa titik (contoh: <code>adeliaisroleta</code>).</span>
           </div>
           <button type="button" className="button tiny primary" disabled={busy} onClick={() => void reformatAllDottedUsernames()}>
-            <Wand2 size={13} />Rapikan Semua Username
+            <Wand2 size={13} />Rapikan Semua
           </button>
         </div>
       )}
 
+      {/* Kartu utama daftar pengguna */}
       <section className="card">
         <div className="card-heading">
           <div>
-            <h2>Daftar Pengguna &amp; Hak Akses</h2>
-            <p>Username digenerate bersih tanpa titik pemisah nama · sandi awal <code>{initialPassword}</code></p>
+            <h2>Pengguna &amp; Hak Akses</h2>
+            <p>Kelola akun login staf, tutor, dan akses portal. Sandi awal: <code>{initialPassword}</code></p>
           </div>
           <div className="button-group">
             <button type="button" className="button primary" disabled={busy} onClick={() => openGenerateModal()}>
-              <Sparkles size={15} />Generate User per Role
-            </button>
-            <button type="button" className="button secondary" onClick={onAddLocalTutor}>
-              <Plus size={15} />Tutor Lokal
+              <Sparkles size={15} />Generate Akses
             </button>
             <button type="button" className="button secondary" onClick={onAddUser}>
               <Plus size={15} />Tambah User
             </button>
-            <a className="button secondary" href="/api/export?type=gtk">
-              <ArrowDownToLine size={15} />Template GTK
-            </a>
             <button type="button" className="button secondary" disabled={busy} onClick={onTriggerGtkImport}>
               <FileSpreadsheet size={15} />Impor GTK
             </button>
+            <div className="users-more-wrap" ref={moreRef}>
+              <button
+                type="button"
+                className="button secondary"
+                aria-expanded={moreOpen}
+                aria-haspopup="menu"
+                onClick={() => setMoreOpen(v => !v)}
+              >
+                <MoreHorizontal size={15} />Lainnya<ChevronDown size={13} />
+              </button>
+              {moreOpen && (
+                <div className="users-more-menu" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setMoreOpen(false); onAddLocalTutor(); }}
+                  >
+                    <UserPlus size={14} />Tambah Tutor Lokal
+                  </button>
+                  <a
+                    role="menuitem"
+                    href="/api/export?type=gtk"
+                    onClick={() => setMoreOpen(false)}
+                  >
+                    <ArrowDownToLine size={14} />Unduh Template GTK (.xlsx)
+                  </a>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setMoreOpen(false); exportStaffCsv(); }}
+                  >
+                    <ArrowDownToLine size={14} />Ekspor Akun Staf (.csv)
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="subtab-bar">
+        {/* 3 Tab utama */}
+        <div className="subtab-bar" role="tablist" aria-label="Kelompok pengguna">
           <button
             type="button"
-            className={`subtab-btn ${tab === "allStaff" ? "active" : ""}`}
-            onClick={() => { setTab("allStaff"); setRoleFilter(""); setQuery(""); setPage(1); }}
+            role="tab"
+            aria-selected={tab === "staff"}
+            className={`subtab-btn ${tab === "staff" ? "active" : ""}`}
+            onClick={() => { setTab("staff"); setQuery(""); setPage(1); }}
           >
-            Semua User Staf &amp; Tutor ({sortedUsers.length})
+            Staf &amp; Tutor ({sortedUsers.length})
           </button>
           <button
             type="button"
-            className={`subtab-btn ${tab === "admin" ? "active" : ""}`}
-            onClick={() => { setTab("admin"); setRoleFilter(""); setQuery(""); setPage(1); }}
-          >
-            Admin &amp; Pengelola ({adminUsers.length})
-          </button>
-          <button
-            type="button"
-            className={`subtab-btn ${tab === "tutor" ? "active" : ""}`}
-            onClick={() => { setTab("tutor"); setRoleFilter(""); setQuery(""); setPage(1); }}
-          >
-            Tutor &amp; Wali Kelas ({tutorUsers.length})
-          </button>
-          <button
-            type="button"
+            role="tab"
+            aria-selected={tab === "students"}
             className={`subtab-btn ${tab === "students" ? "active" : ""}`}
             onClick={() => { setTab("students"); setQuery(""); setPage(1); }}
           >
@@ -497,6 +594,8 @@ export function UsersPanel({
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === "parents"}
             className={`subtab-btn ${tab === "parents" ? "active" : ""}`}
             onClick={() => { setTab("parents"); setQuery(""); setPage(1); }}
           >
@@ -504,114 +603,223 @@ export function UsersPanel({
           </button>
         </div>
 
-        <div className="ta-toolbar">
-          <div className="ta-entries">
-            <span>Tampilkan</span>
-            <select
-              aria-label="Jumlah baris per halaman"
-              value={pageSize}
-              onChange={e => {
-                setPageSize(Number(e.target.value));
-                setPage(1);
-              }}
-            >
-              {[10, 25, 50, 100].map(size => (
-                <option key={size} value={size}>{size}</option>
-              ))}
-            </select>
-            <span>data</span>
+        {/* Toolbar filter & pencarian */}
+        <div className="users-toolbar">
+          <div className="users-toolbar-left">
+            {tab === "staff" ? (
+              <div className="users-filter-chips" role="group" aria-label="Filter peran staf">
+                <button
+                  type="button"
+                  className={`users-chip ${staffFilter === "all" ? "active" : ""}`}
+                  onClick={() => { setStaffFilter("all"); setPage(1); }}
+                >
+                  Semua ({sortedUsers.length})
+                </button>
+                <button
+                  type="button"
+                  className={`users-chip ${staffFilter === "pengelola" ? "active" : ""}`}
+                  onClick={() => { setStaffFilter("pengelola"); setPage(1); }}
+                >
+                  Pengelola ({adminUsers.length})
+                </button>
+                <button
+                  type="button"
+                  className={`users-chip ${staffFilter === "pendidik" ? "active" : ""}`}
+                  onClick={() => { setStaffFilter("pendidik"); setPage(1); }}
+                >
+                  Tutor &amp; Wali ({tutorUsers.length})
+                </button>
+                {pendingAllStaffCount > 0 && (
+                  <button
+                    type="button"
+                    className={`users-chip amber ${staffFilter === "pending" ? "active" : ""}`}
+                    onClick={() => { setStaffFilter("pending"); setPage(1); }}
+                  >
+                    Belum digenerate ({pendingAllStaffCount})
+                  </button>
+                )}
+              </div>
+            ) : (
+              <select
+                aria-label="Filter rombel"
+                className="users-class-select"
+                value={classFilter}
+                onChange={e => { setClassFilter(e.target.value); setPage(1); }}
+              >
+                <option value="">Semua rombel ({activeClasses.length})</option>
+                {activeClasses.map(c => (
+                  <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
+                ))}
+              </select>
+            )}
           </div>
 
-          <div className="ta-toolbar-right">
-            <div className="search-field" style={{ minWidth: 220 }}>
+          <div className="users-toolbar-right">
+            <div className="search-field users-search">
               <Search size={15} />
               <input
                 aria-label="Cari pengguna"
                 value={query}
                 onChange={e => { setQuery(e.target.value); setPage(1); }}
-                placeholder={tab === "students" ? "Cari NISN atau nama siswa…" : tab === "parents" ? "Cari nama orang tua atau siswa…" : "Cari username, nama, NIP…"}
+                placeholder={
+                  tab === "students"
+                    ? "Cari nama atau NISN siswa…"
+                    : tab === "parents"
+                      ? "Cari orang tua atau siswa…"
+                      : "Cari nama, username, NIP…"
+                }
               />
             </div>
+            <select
+              aria-label="Jumlah baris per halaman"
+              className="users-size-select"
+              value={pageSize}
+              onChange={e => { setPageSize(Number(e.target.value)); setPage(1); }}
+            >
+              {[10, 25, 50, 100].map(size => (
+                <option key={size} value={size}>{size} / hal</option>
+              ))}
+            </select>
           </div>
         </div>
 
-        {isStaffTab && (
-          <div className="table-scroll">
-            <div style={{ display: "grid", gap: 8 }}>
-              {pagedStaff.map((u, idx) => {
-                const codes = [...new Set([
-                  ...data.subjects.filter(s => s.teacherId === u.id).map(s => s.code),
-                  ...data.assignments.filter(a => a.userId === u.id).map(a => data.subjects.find(s => s.id === a.subjectId)?.code ?? "")
-                ].filter(Boolean))];
-                const waliRooms = activeClasses.filter(c => c.waliId === u.id).map(c => c.name);
-                const cleanEmail = isSyntheticEmail(u.email) ? "" : u.email;
-                const needsGenerate = !u.hasPassword || !u.username;
-                const isSelf = u.id === data.user.id;
-                const effectiveRoles = [
-                  ...accountRoles(u).map(r => ROLE_LABELS[r] || r),
-                  ...(waliRooms.length > 0 && !accountRoles(u).includes("wali") ? ["Wali Kelas"] : [])
-                ];
-                const meta = [u.username ? `@${u.username}` : "belum ada username", ...effectiveRoles, codes.length ? `Mapel: ${codes.join(", ")}` : "", waliRooms.length ? `Wali: ${waliRooms.join(", ")}` : ""].filter(Boolean).join(" · ");
-                return (
-                  <div key={u.id} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 12px", border: "1px solid var(--line)", borderRadius: 12, background: "var(--surface)", minWidth: 0 }}>
-                    <div style={{ width: 34, height: 34, borderRadius: 10, display: "grid", placeItems: "center", background: "var(--surface-soft)", color: "var(--accent)", flex: "0 0 auto" }}>
-                      <UserCheck size={16} />
-                    </div>
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ display: "flex", alignItems: "center", gap: 8, minWidth: 0 }}>
-                        <strong style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{formatPersonName(u)}</strong>
-                        <span className={`ta-pill with-dot ${u.active ? (needsGenerate ? "amber" : "green") : "neutral"}`} style={{ flex: "0 0 auto" }}><i />{!u.active ? "Nonaktif" : needsGenerate ? "Perlu generate" : "Aktif"}</span>
+        {/* Daftar Staf & Tutor */}
+        {tab === "staff" && (
+          <div className="users-list-wrap">
+            {pagedStaff.length > 0 ? (
+              <div className="users-list">
+                {pagedStaff.map(u => {
+                  const codes = [...new Set([
+                    ...data.subjects.filter(s => s.teacherId === u.id).map(s => s.code),
+                    ...data.assignments.filter(a => a.userId === u.id).map(a => data.subjects.find(s => s.id === a.subjectId)?.code ?? "")
+                  ].filter(Boolean))];
+                  const waliRooms = activeClasses.filter(c => c.waliId === u.id).map(c => c.name);
+                  const cleanEmail = isSyntheticEmail(u.email) ? "" : u.email;
+                  const needsGenerate = !u.hasPassword || !u.username;
+                  const isSelf = u.id === data.user.id;
+                  const effectiveRoles = [
+                    ...accountRoles(u).map(r => ROLE_LABELS[r] || r),
+                    ...(waliRooms.length > 0 && !accountRoles(u).includes("wali") ? ["Wali Kelas"] : [])
+                  ];
+                  const displayName = formatPersonName(u);
+                  return (
+                    <div key={u.id} className={`user-row ${!u.active ? "is-inactive" : ""}`}>
+                      <div className="user-row-main">
+                        <div className={`user-avatar ${avatarTone(u.role)}`} aria-hidden="true">
+                          {initialsOf(u.name)}
+                        </div>
+                        <div className="user-row-info">
+                          <div className="user-row-title">
+                            <strong>{displayName}</strong>
+                            <span className={`ta-pill with-dot ${!u.active ? "neutral" : needsGenerate ? "amber" : "green"}`}>
+                              <i />
+                              {!u.active ? "Nonaktif" : needsGenerate ? "Belum digenerate" : "Aktif"}
+                            </span>
+                          </div>
+                          <div className="user-row-meta">
+                            {u.username ? (
+                              <button
+                                type="button"
+                                className="user-handle-btn"
+                                title={`Salin username ${u.username}`}
+                                aria-label={`Salin ${u.username}`}
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(u.username || "");
+                                  onToast(`Username "${u.username}" disalin.`);
+                                }}
+                              >
+                                <span className="username-mono">@{u.username}</span>
+                                <Copy size={12} />
+                              </button>
+                            ) : (
+                              <span className="user-meta-muted">Belum ada username</span>
+                            )}
+                            {effectiveRoles.map(roleLabel => (
+                              <span key={roleLabel} className="user-role-tag">{roleLabel}</span>
+                            ))}
+                            {waliRooms.length > 0 && (
+                              <span className="user-meta-detail">Wali: {waliRooms.join(", ")}</span>
+                            )}
+                            {codes.length > 0 && (
+                              <span className="user-meta-detail">Mapel: {codes.join(", ")}</span>
+                            )}
+                            {u.nip && <span className="user-meta-detail">NIP {u.nip}</span>}
+                            {cleanEmail && (
+                              <span className="user-meta-detail"><SafeEmail email={cleanEmail} /></span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      <small className="cell-sub" style={{ display: "block", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{meta}{u.nip ? ` · NIP ${u.nip}` : ""}{cleanEmail ? ` · ${cleanEmail}` : ""}</small>
+
+                      <div className="user-row-actions">
+                        <button
+                          type="button"
+                          className={`button tiny ${needsGenerate ? "primary" : "secondary"}`}
+                          disabled={busy || !u.active}
+                          onClick={() => void generateSingle(u)}
+                          title={needsGenerate ? "Buat username & sandi awal" : "Reset kata sandi ke sandi awal"}
+                        >
+                          <KeyRound size={13} />{needsGenerate ? "Generate" : "Reset Sandi"}
+                        </button>
+                        {data.user.role === "admin" && !data.impersonator && !isSelf && u.active && (
+                          <button
+                            type="button"
+                            className="button tiny secondary"
+                            disabled={busy}
+                            onClick={() => void loginAsUser(u)}
+                            title={`Masuk sebagai ${displayName}`}
+                          >
+                            <LogIn size={13} />Login As
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="icon-button"
+                          title="Sunting pengguna"
+                          aria-label={`Sunting ${u.name}`}
+                          onClick={() => onEditUser(u)}
+                        >
+                          <Pencil size={15} />
+                        </button>
+                        {!isSelf && (
+                          <button
+                            type="button"
+                            className="icon-button danger-icon"
+                            title="Hapus pengguna"
+                            aria-label={`Hapus ${u.name}`}
+                            disabled={busy}
+                            onClick={() => void deleteUser(u)}
+                          >
+                            <Trash2 size={15} />
+                          </button>
+                        )}
+                      </div>
                     </div>
-                    <div className="row-actions" style={{ justifyContent: "flex-end", flex: "0 0 auto" }}>
-                      {u.username && (
-                        <button type="button" className="icon-button" title={`Salin username ${u.username}`} aria-label={`Salin ${u.username}`} onClick={() => { void navigator.clipboard?.writeText(u.username || ""); onToast(`Username "${u.username}" disalin.`); }}>
-                          <Copy size={15} />
-                        </button>
-                      )}
-                      <button className="icon-button" title="Sunting pengguna" aria-label={`Sunting ${u.name}`} onClick={() => onEditUser(u)}>
-                        <Pencil size={15} />
-                      </button>
-                      {data.user.role === "admin" && !data.impersonator && !isSelf && u.active && (
-                        <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void loginAsUser(u)} title={`Masuk sebagai ${formatPersonName(u)}`}>
-                          <LogIn size={13} />Login As
-                        </button>
-                      )}
-                      <button type="button" className={`button tiny ${needsGenerate ? "primary" : "secondary"}`} disabled={busy || !u.active} onClick={() => void generateSingle(u)} title={needsGenerate ? "Generate akun" : "Reset akses"}>
-                        <KeyRound size={13} />{needsGenerate ? "Generate" : "Reset"}
-                      </button>
-                      {!isSelf && (
-                        <button type="button" className="icon-button danger-icon" title="Hapus pengguna" aria-label={`Hapus ${u.name}`} disabled={busy} onClick={() => void deleteUser(u)}>
-                          <Trash2 size={15} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            {!pagedStaff.length && (
+                  );
+                })}
+              </div>
+            ) : (
               <div className="empty">
                 <div className="empty-icon"><ShieldCheck size={24} strokeWidth={1.5} /></div>
-                <h3>Belum ada pengguna pada filter ini</h3>
-                <p>Tambahkan pengguna baru, ubah filter role, atau sinkronkan GTK dari Dapodik.</p>
+                <h3>Tidak ada pengguna ditemukan</h3>
+                <p>Ubah kata kunci pencarian, pilih filter lain, atau tambahkan pengguna baru.</p>
               </div>
             )}
           </div>
         )}
 
+        {/* Daftar Siswa */}
         {tab === "students" && (
           <div className="table-scroll">
             <table className="responsive-table ta-table">
               <thead>
                 <tr>
-                  <th style={{ width: 62 }}>NO</th>
-                  <th>NISN / USERNAME</th>
-                  <th>NAMA SISWA</th>
+                  <th style={{ width: 54 }}>NO</th>
+                  <th>SISWA</th>
+                  <th>NISN</th>
                   <th>ROMBEL</th>
                   <th>STATUS PORTAL</th>
-                  <th style={{ width: 180, textAlign: "right" }}>AKSI</th>
+                  <th style={{ width: 170, textAlign: "right" }}>AKSI</th>
                 </tr>
               </thead>
               <tbody>
@@ -620,12 +828,12 @@ export function UsersPanel({
                   return (
                     <tr key={s.id}>
                       <td data-label="No" className="ta-no-cell">{startIdx + idx + 1}</td>
-                      <td data-label="NISN">
-                        <span className="username-mono">{s.nisn || s.nis || "—"}</span>
-                      </td>
-                      <td data-label="Nama Siswa">
+                      <td data-label="Siswa">
                         <strong className="ta-user-name">{s.name}</strong>
                         <small className="cell-sub">{s.gender === "L" ? "Laki-laki" : "Perempuan"}</small>
+                      </td>
+                      <td data-label="NISN">
+                        <span className="username-mono">{s.nisn || s.nis || "—"}</span>
                       </td>
                       <td data-label="Rombel">{className(s.classroomId)}</td>
                       <td data-label="Portal">
@@ -646,7 +854,7 @@ export function UsersPanel({
                             disabled={busy}
                             onClick={() => onOpenPortal(s)}
                           >
-                            <KeyRound size={13} />{expires ? "Kelola / Reset" : "Generate Akses"}
+                            <KeyRound size={13} />{expires ? "Kelola Akses" : "Buat Akses"}
                           </button>
                         </div>
                       </td>
@@ -659,23 +867,24 @@ export function UsersPanel({
               <div className="empty">
                 <div className="empty-icon"><Users size={24} strokeWidth={1.5} /></div>
                 <h3>Belum ada data siswa</h3>
-                <p>Tambahkan warga belajar atau tarik data dari Dapodik terlebih dahulu.</p>
+                <p>Tambahkan warga belajar atau sinkronkan dari Dapodik terlebih dahulu.</p>
               </div>
             )}
           </div>
         )}
 
+        {/* Daftar Orang Tua / Wali */}
         {tab === "parents" && (
           <div className="table-scroll">
             <table className="responsive-table ta-table">
               <thead>
                 <tr>
-                  <th style={{ width: 62 }}>NO</th>
-                  <th>NAMA ORANG TUA / WALI</th>
-                  <th>NAMA SISWA (ANAK)</th>
+                  <th style={{ width: 54 }}>NO</th>
+                  <th>ORANG TUA / WALI</th>
+                  <th>SISWA (ANAK)</th>
                   <th>ROMBEL</th>
                   <th>STATUS PORTAL</th>
-                  <th style={{ width: 180, textAlign: "right" }}>AKSI</th>
+                  <th style={{ width: 170, textAlign: "right" }}>AKSI</th>
                 </tr>
               </thead>
               <tbody>
@@ -710,7 +919,7 @@ export function UsersPanel({
                             disabled={busy}
                             onClick={() => onOpenPortal(s)}
                           >
-                            <UserCheck size={13} />{expires ? "Kelola / Reset" : "Generate Akses"}
+                            <UserCheck size={13} />{expires ? "Kelola Akses" : "Buat Akses"}
                           </button>
                         </div>
                       </td>
@@ -729,60 +938,64 @@ export function UsersPanel({
           </div>
         )}
 
+        {/* Pagination */}
         <div className="ta-pagination-bar">
           <div className="ta-pagination-info">
             {totalEntries > 0 ? (
               <>
-                Menampilkan <strong>{startIdx + 1}</strong> sampai <strong>{endIdx}</strong> dari <strong>{totalEntries}</strong> data
+                Menampilkan <strong>{startIdx + 1}–{endIdx}</strong> dari <strong>{totalEntries}</strong> data
               </>
             ) : (
               "Menampilkan 0 data"
             )}
           </div>
-          <div className="ta-pagination-controls" role="navigation" aria-label="Navigasi halaman tabel">
-            <button
-              type="button"
-              className="ta-page-btn nav"
-              aria-label="Halaman sebelumnya"
-              disabled={safePage <= 1}
-              onClick={() => setPage(Math.max(1, safePage - 1))}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            {pageItems.map((item, i) =>
-              item === "dots" ? (
-                <span key={`dots-${i}`} className="ta-page-dots">…</span>
-              ) : (
-                <button
-                  key={item}
-                  type="button"
-                  className={`ta-page-btn ${safePage === item ? "active" : ""}`}
-                  aria-current={safePage === item ? "page" : undefined}
-                  onClick={() => setPage(item)}
-                >
-                  {item}
-                </button>
-              )
-            )}
-            <button
-              type="button"
-              className="ta-page-btn nav"
-              aria-label="Halaman berikutnya"
-              disabled={safePage >= totalPages}
-              onClick={() => setPage(Math.min(totalPages, safePage + 1))}
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
+          {totalPages > 1 && (
+            <div className="ta-pagination-controls" role="navigation" aria-label="Navigasi halaman">
+              <button
+                type="button"
+                className="ta-page-btn nav"
+                aria-label="Halaman sebelumnya"
+                disabled={safePage <= 1}
+                onClick={() => setPage(Math.max(1, safePage - 1))}
+              >
+                <ChevronLeft size={16} />
+              </button>
+              {pageItems.map((item, i) =>
+                item === "dots" ? (
+                  <span key={`dots-${i}`} className="ta-page-dots">…</span>
+                ) : (
+                  <button
+                    key={item}
+                    type="button"
+                    className={`ta-page-btn ${safePage === item ? "active" : ""}`}
+                    aria-current={safePage === item ? "page" : undefined}
+                    onClick={() => setPage(item)}
+                  >
+                    {item}
+                  </button>
+                )
+              )}
+              <button
+                type="button"
+                className="ta-page-btn nav"
+                aria-label="Halaman berikutnya"
+                disabled={safePage >= totalPages}
+                onClick={() => setPage(Math.min(totalPages, safePage + 1))}
+              >
+                <ChevronRight size={16} />
+              </button>
+            </div>
+          )}
         </div>
       </section>
 
+      {/* Modal Generate Akses */}
       <AlpineModal
         open={genOpen}
         onClose={() => { if (!genBusy) setGenOpen(false); }}
-        eyebrow="MANAJEMEN PENGGUNA · E-RAPOR"
-        title="Generate User & Akses Sesuai Role"
-        subtitle="Buat username bersih tanpa titik pemisah nama beserta sandi awal secara otomatis per role."
+        eyebrow="MANAJEMEN PENGGUNA"
+        title="Generate Akses Pengguna"
+        subtitle={`Buat username bersih dan sandi awal (${initialPassword}) atau kode akses portal secara massal.`}
         tone="primary"
         icon="generate"
         wide
@@ -790,9 +1003,9 @@ export function UsersPanel({
       >
         <div className="modal-body stack">
           <div>
-            <span className="eyebrow" style={{ display: "block", marginBottom: 8 }}>1. PILIH ROLE TARGET</span>
+            <span className="eyebrow" style={{ display: "block", marginBottom: 8 }}>1. PILIH TARGET — STAF &amp; PENDIDIK</span>
             <div className="role-gen-grid">
-              {roleCards.map(card => {
+              {staffRoleCards.map(card => {
                 const active = genTarget === card.id;
                 return (
                   <button
@@ -811,44 +1024,43 @@ export function UsersPanel({
                         {card.pending > 0 ? `${card.pending} baru` : `${card.total} akun`}
                       </span>
                     </div>
-                    <small>{card.sub} · Total {card.total}</small>
+                    <small>{card.sub}</small>
+                  </button>
+                );
+              })}
+            </div>
+
+            <span className="eyebrow" style={{ display: "block", margin: "12px 0 8px" }}>PORTAL SISWA &amp; ORANG TUA</span>
+            <div className="role-gen-grid">
+              {portalRoleCards.map(card => {
+                const active = genTarget === card.id;
+                return (
+                  <button
+                    key={card.id}
+                    type="button"
+                    className={`role-gen-card ${active ? "active" : ""}`}
+                    onClick={() => {
+                      setGenTarget(card.id);
+                      setGenStaffResult(null);
+                      setGenPortalResult(null);
+                    }}
+                  >
+                    <div className="role-gen-top">
+                      <strong>{card.label}</strong>
+                      <span className={`badge ${card.pending > 0 ? "amber" : "green"}`}>
+                        {card.pending > 0 ? `${card.pending} baru` : `${card.total} data`}
+                      </span>
+                    </div>
+                    <small>{card.sub}</small>
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {!isPortalTarget && (
-            <div>
-              <span className="eyebrow" style={{ display: "block", marginBottom: 8 }}>2. POLA USERNAME</span>
-              <div className="role-mode-row">
-                <label className={`role-mode-option ${!genPreferNip ? "active" : ""}`}>
-                  <input type="radio" name="usernameFmt" checked={!genPreferNip} onChange={() => setGenPreferNip(false)} />
-                  <div>
-                    <strong>Nama digabung tanpa titik (Disarankan)</strong>
-                    <small>Contoh: Adelia Isroleta → <code>adeliaisroleta</code></small>
-                  </div>
-                </label>
-                <label className={`role-mode-option ${genPreferNip ? "active" : ""}`}>
-                  <input type="radio" name="usernameFmt" checked={genPreferNip} onChange={() => setGenPreferNip(true)} />
-                  <div>
-                    <strong>NIP jika ada, selain itu nama tanpa titik</strong>
-                    <small>Contoh: <code>199204092024212027</code> atau <code>adeliaisroleta</code></small>
-                  </div>
-                </label>
-              </div>
-              {(selectedRoleStats?.dotted || 0) > 0 && (
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, marginTop: 10, fontWeight: 500 }}>
-                  <input type="checkbox" checked={genReformatDots} onChange={e => setGenReformatDots(e.target.checked)} />
-                  Sekaligus rapikan {selectedRoleStats?.dotted} username lama yang masih memakai titik pemisah pada role ini
-                </label>
-              )}
-            </div>
-          )}
-
           {isPortalTarget && (
             <label>
-              Filter Rombongan Belajar (opsional)
+              Filter Rombel (opsional)
               <select
                 value={genClassId}
                 onChange={e => {
@@ -865,7 +1077,7 @@ export function UsersPanel({
           )}
 
           <div>
-            <span className="eyebrow" style={{ display: "block", marginBottom: 8 }}>{isPortalTarget ? "2. MODE KODE AKSES" : "3. MODE KATA SANDI"}</span>
+            <span className="eyebrow" style={{ display: "block", marginBottom: 8 }}>2. CAKUPAN PROSES</span>
             <div className="role-mode-row">
               <label className={`role-mode-option ${!genIncludeReset ? "active" : ""}`}>
                 <input
@@ -875,8 +1087,8 @@ export function UsersPanel({
                   onChange={() => setGenIncludeReset(false)}
                 />
                 <div>
-                  <strong>Hanya akun yang belum memiliki akses ({selectedCard.pending})</strong>
-                  <small>Aman · kata sandi akun yang sudah aktif tidak direset.</small>
+                  <strong>Hanya yang belum punya akses ({selectedCard.pending})</strong>
+                  <small>Aman · akun yang sudah aktif tidak diubah.</small>
                 </div>
               </label>
               <label className={`role-mode-option ${genIncludeReset ? "active" : ""}`}>
@@ -889,18 +1101,48 @@ export function UsersPanel({
                 <div>
                   <strong>
                     {isPortalTarget
-                      ? `Perbarui semua kode akses (${selectedCard.total})`
-                      : `Generate & reset sandi awal pada role ini (${selectedRoleStats?.resettable || 0})`}
+                      ? `Perbarui semua kode (${selectedCard.total})`
+                      : `Generate & reset semua (${selectedRoleStats?.resettable || 0})`}
                   </strong>
                   <small>
                     {isPortalTarget
-                      ? "Membuat kode portal 90 hari baru pada cakupan terpilih."
-                      : `Mengatur kata sandi ke ${initialPassword} (akun Anda sendiri tidak ikut direset).`}
+                      ? "Buat kode portal baru (berlaku 90 hari)."
+                      : `Sandi diatur ke ${initialPassword} (akun Anda tetap aman).`}
                   </small>
                 </div>
               </label>
             </div>
           </div>
+
+          {!isPortalTarget && (
+            <details className="users-advanced">
+              <summary>Pengaturan lanjutan format username</summary>
+              <div className="users-advanced-body">
+                <div className="role-mode-row">
+                  <label className={`role-mode-option ${!genPreferNip ? "active" : ""}`}>
+                    <input type="radio" name="usernameFmt" checked={!genPreferNip} onChange={() => setGenPreferNip(false)} />
+                    <div>
+                      <strong>Nama tanpa titik (Disarankan)</strong>
+                      <small>Contoh: <code>adeliaisroleta</code></small>
+                    </div>
+                  </label>
+                  <label className={`role-mode-option ${genPreferNip ? "active" : ""}`}>
+                    <input type="radio" name="usernameFmt" checked={genPreferNip} onChange={() => setGenPreferNip(true)} />
+                    <div>
+                      <strong>Utamakan NIP jika ada</strong>
+                      <small>Fallback ke nama tanpa titik</small>
+                    </div>
+                  </label>
+                </div>
+                {(selectedRoleStats?.dotted || 0) > 0 && (
+                  <label className="users-check-inline">
+                    <input type="checkbox" checked={genReformatDots} onChange={e => setGenReformatDots(e.target.checked)} />
+                    Rapikan {selectedRoleStats?.dotted} username lama yang masih memakai titik
+                  </label>
+                )}
+              </div>
+            </details>
+          )}
 
           {genStaffResult && genStaffResult.length > 0 && (
             <div className="gen-result-box">
@@ -923,7 +1165,7 @@ export function UsersPanel({
                   </button>
                 </div>
               </div>
-              <div className="table-scroll" style={{ maxHeight: 210 }}>
+              <div className="table-scroll" style={{ maxHeight: 200 }}>
                 <table>
                   <thead>
                     <tr><th>NO</th><th>USERNAME</th><th>NAMA USER</th><th>SANDI AWAL</th></tr>
@@ -946,7 +1188,7 @@ export function UsersPanel({
           {genPortalResult && genPortalResult.length > 0 && (
             <div className="gen-result-box">
               <div className="gen-result-head">
-                <strong><Check size={15} /> {genPortalResult.length} Kode Akses Portal Dibuat (Hanya Tampil Sekali)</strong>
+                <strong><Check size={15} /> {genPortalResult.length} Kode Akses Dibuat (Tampil Sekali)</strong>
                 <div className="button-group">
                   <button
                     type="button"
@@ -960,11 +1202,11 @@ export function UsersPanel({
                     <Copy size={13} />Salin Semua
                   </button>
                   <button type="button" className="button tiny primary" onClick={downloadGeneratedCsv}>
-                    <ArrowDownToLine size={13} />Unduh CSV Kode
+                    <ArrowDownToLine size={13} />Unduh CSV
                   </button>
                 </div>
               </div>
-              <div className="table-scroll" style={{ maxHeight: 210 }}>
+              <div className="table-scroll" style={{ maxHeight: 200 }}>
                 <table>
                   <thead>
                     <tr><th>Siswa</th><th>Orang Tua/Wali</th><th>Rombel</th><th>Kode Akses (90 Hari)</th></tr>
