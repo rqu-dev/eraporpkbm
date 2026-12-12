@@ -148,8 +148,10 @@ function showNip(opts?: PrintOptions) {
 }
 
 function resolveWaliName(r: Report, opts?: PrintOptions) {
+  const snapshot = (r.snapshot.waliName || "").trim();
+  if (r.status === "PUBLISHED" && snapshot) return snapshot;
   const live = r.snapshot.classroom.waliId ? opts?.waliNames?.[r.snapshot.classroom.waliId] : "";
-  return (live || r.snapshot.waliName || "").trim();
+  return (live || snapshot).trim();
 }
 
 function headSignatureBlock(r: Report, includeDate = false, opts?: PrintOptions) {

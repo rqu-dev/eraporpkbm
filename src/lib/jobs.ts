@@ -92,14 +92,31 @@ async function defaultRenderPdf(reports: Report[], docType: string, onProgress: 
 
 async function runJob(row: JobRow, renderer: PdfRenderer = defaultRenderPdf) {
   const now = () => new Date().toISOString();
-  const params = JSON.parse(row.params || "{}") as { classroomId?: string; docType?: string };
+  const params = JSON.parse(row.params || "{}") as { classroomId?: string; docType?: string; reportIds?: string[]; semester?: string };
   const owner = get<Account>("users", row.user_id);
   if (!owner) {
     db().prepare("UPDATE jobs SET status='failed', error=?, updated_at=? WHERE id=?").run("Akun pembuat pekerjaan tidak ditemukan.", now(), row.id);
     return;
   }
   try {
-    const reports = accessibleReports(owner, null, params.classroomId || null);
+    let reports: Report[] = [];
+    if (Array.isArray(params.reportIds) && params.reportIds.length > 0) {
+      const seen = new Set<string>();
+      for (const id of params.reportIds) {
+        if (typeof id !== "string" || !id || seen.has(id)) continue;
+        seen.add(id);
+        try {
+          const report = accessibleReports(owner, id, null)[0];
+          if (report?.status === "PUBLISHED") reports.push(report);
+        } catch { /* skip inaccessible/stale id */ }
+      }
+      const latest = new Map<string, Report>();
+      for (const report of reports) if (!latest.has(report.studentId) || latest.get(report.studentId)!.revision < report.revision) latest.set(report.studentId, report);
+      reports = [...latest.values()].sort((a, b) => a.snapshot.classroom.name.localeCompare(b.snapshot.classroom.name) || a.snapshot.student.name.localeCompare(b.snapshot.student.name));
+    } else {
+      reports = accessibleReports(owner, null, params.classroomId || null);
+      if (params.semester) reports = reports.filter(r => r.semester === params.semester);
+    }
     if (!reports.length) throw new Error("Tidak ada rapor terbit untuk dikemas.");
     db().prepare("UPDATE jobs SET status='running', total=?, progress=0, error='', updated_at=? WHERE id=?").run(reports.length, now(), row.id);
     const files = await renderer(reports, params.docType || "report", done => {

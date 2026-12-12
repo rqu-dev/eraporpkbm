@@ -664,7 +664,8 @@ test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per k
   const rHtml = reportHtml(sample, { waliNames: { [sample.snapshot.classroom.waliId]: "Hj. Wali Uji, S.Pd." } });
   assert.match(rHtml, /signatures-official/);
   assert.match(rHtml, /Ketua PKBM/);
-  assert.match(rHtml, /Hj\. Wali Uji, S\.Pd\./);
+  assert.match(rHtml, /Admin Uji/); // rapor terbit memakai nama wali dari snapshot (stabil historis)
+  assert.doesNotMatch(rHtml, /Hj\. Wali Uji, S\.Pd\./);
   assert.doesNotMatch(rHtml, /\bNIP\b/);
   assert.doesNotMatch(rHtml, /alt="Logo PKBM"/);
   assert.match(rHtml, /Mapel Tampilan Khusus/);
@@ -675,7 +676,7 @@ test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per k
 
   const lHtml = legerHtml([sample], { waliNames: { [sample.snapshot.classroom.waliId]: "Hj. Wali Uji, S.Pd." } });
   assert.match(lHtml, /LEGER NILAI FINAL PER ROMBEL/);
-  assert.match(lHtml, /Hj\. Wali Uji, S\.Pd\./);
+  assert.match(lHtml, /Admin Uji/); // snapshot terbit stabil
   assert.doesNotMatch(lHtml, /\bNIP\b/);
   assert.match(lHtml, /Rata-rata Kelas/);
   assert.match(lHtml, /Ketua PKBM/);
