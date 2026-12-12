@@ -420,8 +420,8 @@ export function CocurricularPanel({
         <section className="card">
           <div className="card-heading">
             <div>
-              <h2>Pemantauan 7 Kebiasaan Anak Indonesia Hebat (K1–K7) · {selectedClass?.name || "—"}</h2>
-              <p>Skala internal opsional (SB, B, MB, PB, BT). Status <strong>BT (Belum Teramati)</strong> tidak dianggap gagal dan tidak dijumlahkan ke nilai akademik.</p>
+              <h2>Pemantauan 7 Kebiasaan Anak Indonesia Hebat (K1–K7)</h2>
+              <p>Rombel: <strong>{selectedClass?.name || "Pilih rombel"}</strong>. Skala opsional: <strong>SB</strong> Sangat Baik, <strong>B</strong> Baik, <strong>MB</strong> Mulai Berkembang, <strong>PB</strong> Perlu Bimbingan, <strong>BT</strong> Belum Teramati. <strong>BT</strong> tidak masuk nilai akademik.</p>
             </div>
             <div className="button-group">
               {canEdit && changedRecords.length > 0 && (
@@ -434,29 +434,35 @@ export function CocurricularPanel({
 
           <div className="users-toolbar">
             <div className="users-toolbar-left">
-              <select
-                aria-label="Pilih rombel 7 KAIH"
-                className="users-class-select"
-                value={effectiveClassId}
-                onChange={e => { setClassroom(e.target.value); setSearch(""); }}
-              >
-                {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
-                {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
-              </select>
+              <label style={{ margin: 0, fontSize: 11, color: "var(--muted)", fontWeight: 600 }}>Rombel
+                <select
+                  aria-label="Pilih rombel 7 KAIH"
+                  className="users-class-select"
+                  value={effectiveClassId}
+                  onChange={e => { setClassroom(e.target.value); setSearch(""); }}
+                  style={{ marginTop: 4 }}
+                >
+                  {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
+                  {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
+                </select>
+              </label>
               {canEdit && (
-                <>
-                  <select
-                    aria-label="Skala default pengisian cepat 7 KAIH"
-                    className="users-size-select"
-                    value={defaultHabitRating}
-                    onChange={e => setDefaultHabitRating(e.target.value as HabitRating)}
-                  >
-                    {habitRatings.map(r => <option key={r} value={r}>{r} — {HABIT_RATING_LABELS[r]}</option>)}
-                  </select>
+                <div style={{ display: "flex", gap: 8, alignItems: "flex-end", flexWrap: "wrap" }}>
+                  <label style={{ margin: 0, fontSize: 11, color: "var(--muted)", fontWeight: 600 }}>Isi cepat (kosong saja)
+                    <select
+                      aria-label="Skala default pengisian cepat 7 KAIH"
+                      className="users-size-select"
+                      value={defaultHabitRating}
+                      onChange={e => setDefaultHabitRating(e.target.value as HabitRating)}
+                      style={{ marginTop: 4 }}
+                    >
+                      {habitRatings.map(r => <option key={r} value={r}>{r} — {HABIT_RATING_LABELS[r]}</option>)}
+                    </select>
+                  </label>
                   <button type="button" className="button tiny secondary" disabled={busy || !editableStudentsCount} onClick={fillEmptyHabits}>
-                    <Wand2 size={13} />Isi yang Kosong
+                    <Wand2 size={13} />Terapkan
                   </button>
-                </>
+                </div>
               )}
             </div>
             <div className="users-toolbar-right">
@@ -472,10 +478,11 @@ export function CocurricularPanel({
             </div>
           </div>
 
-          <div className="print-summary-line">
-            <span>
-              <strong>K1</strong> Bangun pagi · <strong>K2</strong> Beribadah · <strong>K3</strong> Berolahraga · <strong>K4</strong> Makan sehat · <strong>K5</strong> Gemar belajar · <strong>K6</strong> Bermasyarakat · <strong>K7</strong> Tidur cepat
-            </span>
+          <div style={{ margin: "0 18px 12px", padding: "10px 12px", border: "1px solid var(--border)", borderRadius: 10, background: "var(--surface-alt)", display: "grid", gap: 8 }}>
+            <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", textTransform: "uppercase", letterSpacing: ".03em" }}>Legenda Kebiasaan</div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 6, fontSize: 12 }}>
+              {HABITS_7KAIH.map(h => <div key={h.code} style={{ color: "var(--text)" }}><strong style={{ color: "var(--primary)" }}>{h.code}</strong> <span style={{ color: "var(--muted)" }}>{h.label}</span></div>)}
+            </div>
           </div>
 
           {filteredStudents.length > 0 ? (
@@ -489,7 +496,7 @@ export function CocurricularPanel({
                       {HABITS_7KAIH.map(h => (
                         <th key={h.code} style={{ textAlign: "center", minWidth: 74 }} title={h.label}>{h.code}</th>
                       ))}
-                      <th style={{ width: 92, textAlign: "center" }}>Cakupan</th>
+                      <th style={{ width: 110, textAlign: "center" }}>Teramati</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -523,8 +530,8 @@ export function CocurricularPanel({
                               )}
                             </td>
                           ))}
-                          <td data-label="Cakupan" style={{ textAlign: "center" }}>
-                            <span className={`badge ${observed === 7 ? "green" : observed > 0 ? "blue" : "neutral"}`}>
+                          <td data-label="Teramati" style={{ textAlign: "center" }}>
+                            <span className={`badge ${observed === 7 ? "green" : observed > 0 ? "blue" : "neutral"}`} title="Jumlah kebiasaan yang sudah diamati (bukan BT/kosong)">
                               {observed}/7
                             </span>
                           </td>

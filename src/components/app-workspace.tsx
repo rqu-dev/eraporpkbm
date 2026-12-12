@@ -694,42 +694,41 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
         return <>
           <section className="status-strip card">
             <div className="status-strip-info">
-              <Badge color={data.connection.lastSync ? "green" : "amber"}><Database size={12} />{data.connection.lastSync ? `Dapodik: ${date(data.connection.lastSync)}` : "Dapodik belum tersinkron"}</Badge>
-              <span className="muted">{data.institution.name}{data.institution.npsn ? ` · NPSN ${data.institution.npsn}` : ""} · {programs.length ? programs.map(p => `Paket ${p}`).join(", ") : "Belum ada paket aktif"}</span>
+              <Badge color={data.connection.lastSync ? "green" : "amber"}><Database size={12} />{data.connection.lastSync ? `Dapodik: ${date(data.connection.lastSync)}` : "Dapodik belum sinkron"}</Badge>
+              <span className="muted">{data.institution.name} ? Semester {semester}</span>
             </div>
             <div className="button-group">
               <button className="button tiny primary" onClick={() => navigate(data.students.length ? "reports" : "students")}>{data.students.length ? "Status Penilaian" : "Kelola data"}<ArrowRight size={13} /></button>
-              <button className="button tiny secondary" onClick={() => navigate("printReports")}><Printer size={13} />Cetak Rapor</button>
-              <button className="button tiny secondary" onClick={() => navigate("grades")}>Penilaian</button>
+              <button className="button tiny secondary" onClick={() => navigate("grades")}><ClipboardCheck size={13} />Input Nilai</button>
+              <button className="button tiny secondary" onClick={() => navigate("printReports")}><Printer size={13} />Cetak</button>
             </div>
           </section>
+
           <section className="metrics">
-            <Metric icon={Users} label="Warga belajar" value={activeStudents.length} subtitle={`${activeClasses.length} rombel · ${maleCount} L / ${femaleCount} P`} color="blue" />
-            <Metric icon={GraduationCap} label="Struktur akademik" value={`${activeSubjects.length} Mapel`} subtitle={programs.length ? programs.map(p => `Paket ${p}`).join(" · ") : "Mengikuti rombel aktif"} color="purple" />
-            <Metric icon={ClipboardCheck} label="Progres penilaian" value={`${completion}%`} subtitle={`${activeGrades.length}/${expectedCount} nilai · ${homeroomDoneCount} catatan wali`} color="amber" />
-            <Metric icon={FileCheck2} label="Rapor siap cetak" value={published} subtitle={`${activeStudents.length ? Math.round((published / activeStudents.length) * 100) : 0}% dari ${activeStudents.length} warga belajar`} color="green" />
+            <Metric icon={Users} label="Warga belajar" value={activeStudents.length} subtitle={`${activeClasses.length} rombel ? ${maleCount} L / ${femaleCount} P`} color="blue" />
+            <Metric icon={GraduationCap} label="Mapel aktif" value={activeSubjects.length} subtitle={programs.length ? programs.map(p => `Paket ${p}`).join(" ? ") : "Belum ada paket"} color="purple" />
+            <Metric icon={ClipboardCheck} label="Kelengkapan nilai" value={`${completion}%`} subtitle={`${activeGrades.length}/${expectedCount} nilai terisi`} color="amber" />
+            <Metric icon={FileCheck2} label="Rapor terbit" value={published} subtitle={`dari ${activeStudents.length} warga belajar`} color="green" />
           </section>
-          <div className="dashboard-columns"><section className="card academic-card"><div className="card-heading"><div><h2>Analitik paket &amp; capaian</h2><p>Perbandingan warga belajar, nilai, dan penerbitan semester ini</p></div><button className="text-button" onClick={() => navigate("analytics")}>Analisis lengkap <ArrowRight size={14} /></button></div>{programs.length ? <div className="chart-panel"><PackageComparisonChart items={packageMetrics} /></div> : <Empty icon={GraduationCap} title="Belum ada data rombel" description="Paket pendidikan dan grafik capaian akan tampil setelah data rombel tersedia." action={isAdmin && <button className="text-button" onClick={() => navigate("classrooms")}>Siapkan data akademik <ArrowRight size={14} /></button>} />}<div className="card-bottom"><span className="live-dot" />Semester {semester}<span>{programs.length} paket aktif</span></div></section>
-          <section className="card checklist-card"><div className="card-heading"><div><h2>Status penerbitan</h2><p>Proporsi siklus rapor semester ini</p></div><span className="round-icon"><BarChart3 size={17} /></span></div>{activeStudents.length ? <div className="chart-panel"><ReportStatusDonut counts={reportCounts} /></div> : <div className="checklist compact-checklist">{[{ title: "Lengkapi profil PKBM", sub: "Identitas & penandatangan", done: !!data.institution.npsn && !!data.institution.head, to: "settings" }, { title: "Siapkan data akademik", sub: "Rombel, warga & mapel", done: !!activeStudents.length && !!activeSubjects.length, to: "classrooms" }, { title: "Lengkapi hasil belajar", sub: "Nilai & deskripsi capaian", done: completion === 100 && expectedCount > 0, to: "grades" }, { title: "Status & cetak rapor", sub: "Generate & cetak dokumen", done: published > 0 && published === activeStudents.length, to: "reports" }].map((item, i) => <button className="checklist-item" onClick={() => navigate(item.to as View)} key={item.title}><span className={`step-circle ${item.done ? "done" : ""}`}>{item.done ? <Check size={13} /> : i + 1}</span><span><strong>{item.title}</strong><small>{item.sub}</small></span><ChevronRight size={14} /></button>)}</div>}<div className="checklist-footer"><ShieldCheck size={15} /><button className="text-button" onClick={() => navigate("reports")}>Buka Status Penilaian <ArrowRight size={13} /></button></div></section></div>
-          <div className="dashboard-columns bottom-columns">
+
+          <div className="dashboard-columns">
             <section className="card">
               <div className="card-heading">
-                <div><h2>Monitoring progres per kelas</h2><p>Kelengkapan nilai, catatan wali, dan rapor siap cetak</p></div>
-                <button className="text-button" onClick={() => navigate("reports")}>Semua kelas <ArrowRight size={14} /></button>
+                <div><h2>Progres per Kelas</h2><p>Ringkas kelengkapan nilai dan rapor terbit.</p></div>
+                <button className="text-button" onClick={() => navigate("reports")}>Lihat detail <ArrowRight size={14} /></button>
               </div>
               {classProgressRows.length ? (<>
                 <div className="table-scroll">
                   <table className="responsive-table">
-                    <thead><tr><th>Rombel</th><th>Wali Kelas</th><th>Nilai</th><th>Wali</th><th>Rapor</th><th /></tr></thead>
+                    <thead><tr><th>Rombel</th><th>Nilai</th><th>Catatan Wali</th><th>Rapor Terbit</th><th /></tr></thead>
                     <tbody>
                       {classProgressRows.slice((Math.min(dashClassPage, Math.max(1, Math.ceil(classProgressRows.length / dashClassPageSize))) - 1) * dashClassPageSize, Math.min(dashClassPage, Math.max(1, Math.ceil(classProgressRows.length / dashClassPageSize))) * dashClassPageSize).map(r => (
                         <tr key={r.classroom.id}>
-                          <td data-label="Rombel"><strong>{r.classroom.name}</strong><small className="cell-sub">Paket {r.classroom.program} · {r.members} warga</small></td>
-                          <td data-label="Wali">{personName(r.classroom.waliId)}</td>
+                          <td data-label="Rombel"><strong>{r.classroom.name}</strong><small className="cell-sub">Paket {r.classroom.program} ? {r.members} warga</small></td>
                           <td data-label="Nilai"><strong>{r.gradePct}%</strong></td>
-                          <td data-label="Catatan">{r.noted}/{r.members}</td>
-                          <td data-label="Rapor"><Badge color={r.pub === r.members && r.members > 0 ? "green" : "amber"}>{r.pub}/{r.members}</Badge></td>
-                          <td data-label="Aksi"><button type="button" className="text-button" onClick={() => { navigate("printReports"); setClassroom(r.classroom.id); }}>Cetak</button></td>
+                          <td data-label="Catatan Wali">{r.noted}/{r.members}</td>
+                          <td data-label="Rapor Terbit"><Badge color={r.pub === r.members && r.members > 0 ? "green" : "amber"}>{r.pub}/{r.members}</Badge></td>
+                          <td data-label="Aksi"><button type="button" className="text-button" onClick={() => { navigate("reports"); setClassroom(r.classroom.id); }}>Buka</button></td>
                         </tr>
                       ))}
                     </tbody>
@@ -737,12 +736,26 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
                 </div>
               <TablePaginationBar total={classProgressRows.length} page={Math.min(dashClassPage, Math.max(1, Math.ceil(classProgressRows.length / dashClassPageSize)))} pageSize={dashClassPageSize} onPageChange={setDashClassPage} onPageSizeChange={n => { setDashClassPageSize(n); setDashClassPage(1); }} label="rombel" /></>) : <p className="muted padded">Belum ada rombongan belajar aktif.</p>}
             </section>
-            <section className="card">
-              <div className="card-heading"><div><h2>Aktivitas terbaru</h2><p>Jejak perubahan terakhir</p></div>{["admin", "operator", "kepala"].includes(data.user.role) && <button className="text-button" onClick={() => navigate("audit")}>Lihat semua <ArrowRight size={14} /></button>}</div>
-              <div className="activity-list">{data.audit.slice(0, 5).map((a, i) => <div className="activity-item" key={a.id}><span className={`activity-dot dot-${i % 3}`} /><div><strong>{a.action}</strong><p>{a.actor} <span>·</span> {a.detail}</p></div><time suppressHydrationWarning>{new Date(a.at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })}</time></div>)}{!data.audit.length && <p className="muted padded">Aktivitas akan tampil sesuai hak akses Anda.</p>}</div>
+
+            <section className="card checklist-card">
+              <div className="card-heading"><div><h2>Langkah Berikutnya</h2><p>Cek cepat hal yang perlu diselesaikan.</p></div></div>
+              <div className="checklist compact-checklist">{[{ title: "Profil PKBM", sub: "Identitas & penandatangan", done: !!data.institution.npsn && !!data.institution.head, to: "settings" }, { title: "Data akademik", sub: "Rombel, warga, mapel", done: !!activeStudents.length && !!activeSubjects.length, to: "classrooms" }, { title: "Input nilai", sub: "Nilai & capaian lengkap", done: completion === 100 && expectedCount > 0, to: "grades" }, { title: "Terbitkan rapor", sub: "Generate & cetak", done: published > 0 && published === activeStudents.length, to: "reports" }].map((item, i) => <button className="checklist-item" onClick={() => navigate(item.to as View)} key={item.title}><span className={`step-circle ${item.done ? "done" : ""}`}>{item.done ? <Check size={13} /> : i + 1}</span><span><strong>{item.title}</strong><small>{item.sub}</small></span><ChevronRight size={14} /></button>)}</div>
+              <div className="checklist-footer"><ShieldCheck size={15} /><button className="text-button" onClick={() => navigate("reports")}>Buka Status Penilaian <ArrowRight size={13} /></button></div>
             </section>
           </div>
-        </>;
+
+          <div className="dashboard-columns bottom-columns">
+            <section className="card">
+              <div className="card-heading">
+                <div><h2>Status Rapor</h2><p>Ringkasan penerbitan semester ini.</p></div>
+              </div>
+              {activeStudents.length ? <div className="chart-panel"><ReportStatusDonut counts={reportCounts} /></div> : <p className="muted padded">Belum ada data siswa aktif.</p>}
+            </section>
+            <section className="card">
+              <div className="card-heading"><div><h2>Aktivitas Terbaru</h2><p>Perubahan terakhir di sistem.</p></div>{["admin", "operator", "kepala"].includes(data.user.role) && <button className="text-button" onClick={() => navigate("audit")}>Semua <ArrowRight size={14} /></button>}</div>
+              <div className="activity-list">{data.audit.slice(0, 5).map((a, i) => <div className="activity-item" key={a.id}><span className={`activity-dot dot-${i % 3}`} /><div><strong>{a.action}</strong><p>{a.actor} <span>?</span> {a.detail}</p></div><time suppressHydrationWarning>{new Date(a.at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })}</time></div>)}{!data.audit.length && <p className="muted padded">Belum ada aktivitas.</p>}</div>
+            </section>
+          </div>        </>;
       })())}
 
       {view === "students" && <section className="card"><input ref={batchPhotoInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={e => { void uploadBatchPhotos(e.target.files); e.target.value = ""; }} /><div className="card-heading"><div><h2>Daftar warga belajar <span className="count-pill">{activeStudents.length}</span></h2><p>Data pada semester aktif · urut abjad A–Z · pas foto 3×4 otomatis tampil pada Pelengkap Rapor</p></div>{isAdmin && <div className="button-group"><button type="button" className="button secondary" disabled={busy} onClick={() => batchPhotoInput.current?.click()} title="Nama file foto sesuai NISN/NIS, misal 0143776310.jpg"><Plus size={15} />Foto Massal (NISN)</button>{addButton("students", "Tambah lokal")}</div>}</div>{filters()}<div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th style={{ width: 58 }}>NO</th><th>Nama warga belajar</th><th>NISN / NIS</th><th>Paket</th><th>Rombel</th><th>Sumber</th><th /></tr></thead><tbody>{pagedStudents.map((s, idx) => <tr key={s.id}><td data-label="No" className="ta-no-cell">{studentStartIdx + idx + 1}</td><td data-label="Warga belajar"><div className="table-person">{s.photo ? <img src={s.photo} alt="" style={{ width: 34, height: 42, objectFit: "cover", borderRadius: 7, border: "1px solid var(--border)", flexShrink: 0 }} /> : <span className={`person-avatar ${s.gender === "P" ? "pink" : ""}`}>{s.name.slice(0, 2).toUpperCase()}</span>}<div><strong>{s.name}</strong><small>{s.gender === "L" ? "Laki-laki" : "Perempuan"}{s.photo ? " · Foto siap" : ""}</small></div></div></td><td data-label="NISN / NIS">{s.nisn || "Belum diisi"}<small className="cell-sub">{s.nis || "—"}</small></td><td data-label="Paket"><Badge color="blue">Paket {data.classrooms.find(c => c.id === s.classroomId)?.program}</Badge></td><td data-label="Rombel">{className(s.classroomId)}</td><td data-label="Sumber"><Badge color={s.source === "dapodik" ? "green" : "neutral"}>{s.source === "dapodik" ? "Dapodik" : "Input lokal"}</Badge></td><td data-label="Aksi">{isAdmin && <div className="row-actions"><label className="button tiny secondary" style={{ cursor: "pointer", margin: 0 }} title="Unggah pas foto 3×4 (maks 350 KB)">Foto<input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e => { void uploadSinglePhoto(s, e.target.files?.[0]); e.target.value = ""; }} /></label>{editButton("students", s)}{s.source !== "dapodik" && <button type="button" className="icon-button danger-icon" title="Hapus warga belajar lokal" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("students", s.id, `Hapus Warga Belajar ${s.name}?`, "Data warga belajar lokal yang belum memiliki catatan nilai atau rapor akan dihapus permanen.", `${s.name} · ${className(s.classroomId)}`, "Warga belajar lokal dihapus.")}><Trash2 size={15} /></button>}</div>}</td></tr>)}</tbody></table></div>{!filteredStudents.length && <Empty icon={Users} title="Belum ada warga belajar" description="Sinkronkan Dapodik atau tambahkan data lokal untuk memulai. Data lokal tidak dianggap sebagai hasil sinkronisasi." />}<TablePaginationBar total={filteredStudents.length} page={safeStudentPage} pageSize={studentPageSize} onPageChange={setStudentPage} onPageSizeChange={n => { setStudentPageSize(n); setStudentPage(1); }} label="warga belajar" /></section>}

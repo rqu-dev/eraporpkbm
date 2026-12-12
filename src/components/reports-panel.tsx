@@ -59,8 +59,6 @@ export function ReportsPanel({
   const [tab, setTab] = useState<ProgressTab>("students");
   const [search, setSearch] = useState("");
   const [programFilter, setProgramFilter] = useState("");
-  const [returnTarget, setReturnTarget] = useState<{ classroomId: string; subjectId: string; subjectName: string } | null>(null);
-  const [returnReason, setReturnReason] = useState("");
   const canGenerate = ["admin", "wali", "kepala"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
   const selectedClass = activeClasses.find(c => c.id === classroomId);
   const matrixClass = selectedClass || activeClasses[0];
@@ -70,14 +68,6 @@ export function ReportsPanel({
   const matrixSubjects = matrixClass
     ? activeSubjects.filter(s => s.program === matrixClass.program).sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || (a.reportName || a.name).localeCompare(b.reportName || b.name, "id"))
     : [];
-  const canReviewMatrix = Boolean(
-    matrixClass && (
-      data.user.role === "admin" ||
-      data.user.role === "kepala" ||
-      ((data.user.role === "wali" || data.user.role === "tutor") && matrixClass.waliId === data.user.id)
-    )
-  );
-
   // Helper kelengkapan per siswa
   const studentStatus = (s: Student) => {
     const cls = activeClasses.find(c => c.id === s.classroomId);
@@ -258,7 +248,7 @@ export function ReportsPanel({
                   aria-label="Pilih rombel matriks nilai"
                   className="users-class-select"
                   value={matrixClass?.id || ""}
-                  onChange={e => { setClassroom(e.target.value); setReturnTarget(null); }}
+                  onChange={e => setClassroom(e.target.value)}
                 >
                   {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
                   {!activeClasses.length && <option value="">Belum ada rombel</option>}
@@ -271,53 +261,11 @@ export function ReportsPanel({
               </div>
             </div>
 
-            {returnTarget && (
-              <div className="cocurricular-template-bar" style={{ margin: 0 }}>
-                <div className="cocurricular-template-head">
-                  <strong>Kembalikan Nilai ke Tutor: {returnTarget.subjectName}</strong>
-                  <small className="muted">Tuliskan alasan revisi agar tutor dapat memperbaiki dan mengirim ulang nilai mapel ini.</small>
-                </div>
-                <div className="cocurricular-template-controls">
-                  <input
-                    aria-label="Alasan pengembalian nilai"
-                    value={returnReason}
-                    onChange={e => setReturnReason(e.target.value)}
-                    placeholder="Contoh: Deskripsi capaian 2 siswa masih kosong / perlu penyesuaian nilai remedial…"
-                  />
-                  <button
-                    type="button"
-                    className="button primary"
-                    disabled={busy || returnReason.trim().length < 3}
-                    onClick={async () => {
-                      const ok = await onAct(
-                        {
-                          action: "review-subject-grades",
-                          classroomId: returnTarget.classroomId,
-                          subjectId: returnTarget.subjectId,
-                          decision: "PERLU_REVISI",
-                          reason: returnReason.trim()
-                        },
-                        `Nilai ${returnTarget.subjectName} dikembalikan ke tutor untuk revisi.`
-                      );
-                      if (ok) {
-                        setReturnTarget(null);
-                        setReturnReason("");
-                      }
-                    }}
-                  >
-                    <RotateCcw size={14} />Kembalikan untuk Revisi
-                  </button>
-                  <button type="button" className="button secondary" onClick={() => { setReturnTarget(null); setReturnReason(""); }}>
-                    Batal
-                  </button>
-                </div>
-              </div>
-            )}
-
             {matrixClass && matrixSubjects.length > 0 ? (
               <>
                 <div>
-                  <strong style={{ display: "block", fontSize: 13, marginBottom: 8 }}>1. Status &amp; Review per Mapel / Tutor</strong>
+                  <strong style={{ display: "block", fontSize: 13, marginBottom: 8 }}>1. Kelengkapan Nilai per Mata Pelajaran</strong>
+                  <p className="muted" style={{ marginBottom: 10, fontSize: 12 }}>Wali kelas dapat memantau nilai yang sudah masuk. Tidak ada verifikasi wajib.</p>
                   <div className="table-scroll">
                     <table className="responsive-table ta-table">
                       <thead>
@@ -325,8 +273,7 @@ export function ReportsPanel({
                           <th>Mata Pelajaran</th>
                           <th>Tutor Pengampu</th>
                           <th>Kelengkapan</th>
-                          <th>Status Workflow</th>
-                          <th style={{ textAlign: "right" }}>Review Wali Kelas</th>
+                          <th>Status</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -336,63 +283,13 @@ export function ReportsPanel({
                             .map(st => data.grades.find(g => g.studentId === st.id && g.subjectId === subj.id && g.semester === semester))
                             .filter((g): g is NonNullable<typeof g> => Boolean(g));
                           const complete = grades.filter(g => g.score !== null && Boolean(g.description.trim())).length;
-                          const rev = grades.find(g => g.workflowStatus === "PERLU_REVISI");
-                          const allVerified = grades.length === matrixStudents.length && matrixStudents.length > 0 && grades.every(g => g.workflowStatus === "TERVERIFIKASI");
-                          const allSubmitted = grades.length === matrixStudents.length && matrixStudents.length > 0 && grades.every(g => g.workflowStatus === "TERKIRIM" || g.workflowStatus === "TERVERIFIKASI");
-                          const wf = !grades.length
-                            ? { label: "Belum Mulai", tone: "neutral" }
-                            : rev
-                              ? { label: "Perlu Revisi", tone: "amber" }
-                              : allVerified
-                                ? { label: "Terverifikasi", tone: "green" }
-                                : allSubmitted
-                                  ? { label: "Terkirim", tone: "blue" }
-                                  : { label: "Draf", tone: "amber" };
+                          const done = complete === matrixStudents.length && matrixStudents.length > 0;
                           return (
                             <tr key={subj.id}>
-                              <td data-label="Mapel"><strong>{subj.reportName || subj.name}</strong><small className="cell-sub">{subj.group} · {subj.skk} SKK</small></td>
+                              <td data-label="Mapel"><strong>{subj.reportName || subj.name}</strong><small className="cell-sub">{subj.group} ? {subj.skk} SKK</small></td>
                               <td data-label="Tutor">{personName(assignedTutorId)}</td>
-                              <td data-label="Kelengkapan">
-                                <span className={`badge ${complete === matrixStudents.length && matrixStudents.length > 0 ? "green" : "amber"}`}>
-                                  {complete}/{matrixStudents.length} siswa
-                                </span>
-                              </td>
-                              <td data-label="Status">
-                                <span className={`ta-pill with-dot ${wf.tone}`}><i />{wf.label}</span>
-                                {rev?.reviewNote && <small className="cell-sub">{rev.reviewNote}</small>}
-                              </td>
-                              <td data-label="Aksi" className="ta-actions-cell">
-                                {canReviewMatrix && grades.length > 0 ? (
-                                  <div className="row-actions" style={{ justifyContent: "flex-end" }}>
-                                    {!allVerified && complete === matrixStudents.length && (
-                                      <button
-                                        type="button"
-                                        className="button tiny primary"
-                                        disabled={busy}
-                                        onClick={() => void onAct(
-                                          { action: "review-subject-grades", classroomId: matrixClass.id, subjectId: subj.id, decision: "TERVERIFIKASI" },
-                                          `Nilai ${subj.name} berhasil diverifikasi.`
-                                        )}
-                                      >
-                                        <CheckCircle2 size={13} />Verifikasi
-                                      </button>
-                                    )}
-                                    <button
-                                      type="button"
-                                      className="button tiny secondary"
-                                      disabled={busy}
-                                      onClick={() => {
-                                        setReturnTarget({ classroomId: matrixClass.id, subjectId: subj.id, subjectName: subj.reportName || subj.name });
-                                        setReturnReason(rev?.reviewNote || "");
-                                      }}
-                                    >
-                                      <RotateCcw size={13} />Kembalikan
-                                    </button>
-                                  </div>
-                                ) : (
-                                  <span className="muted">—</span>
-                                )}
-                              </td>
+                              <td data-label="Kelengkapan"><span className={`badge ${done ? "green" : "amber"}`}>{complete}/{matrixStudents.length} siswa</span></td>
+                              <td data-label="Status"><span className={`badge ${done ? "green" : grades.length ? "blue" : "neutral"}`}>{done ? "Lengkap" : grades.length ? "Proses" : "Belum ada"}</span></td>
                             </tr>
                           );
                         })}
@@ -401,13 +298,42 @@ export function ReportsPanel({
                   </div>
                 </div>
 
-
+                <div style={{ marginTop: 16 }}>
+                  <strong style={{ display: "block", fontSize: 13, marginBottom: 8 }}>2. Daftar Nilai Siswa (Baca Saja)</strong>
+                  <div className="table-scroll">
+                    <table className="ta-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 44 }}>No</th>
+                          <th>Nama Siswa</th>
+                          {matrixSubjects.map(s => <th key={s.id} style={{ textAlign: "center", minWidth: 72 }} title={s.reportName || s.name}>{(s.reportName || s.name).slice(0, 10)}</th>)}
+                          <th style={{ textAlign: "center" }}>Rata-rata</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {matrixStudents.map((st, idx) => {
+                          const vals = matrixSubjects.map(subj => data.grades.find(g => g.studentId === st.id && g.subjectId === subj.id && g.semester === semester)?.score ?? null);
+                          const nums = vals.filter((v): v is number => v !== null);
+                          const avg = nums.length ? (nums.reduce((a,b)=>a+b,0)/nums.length).toFixed(1) : "?";
+                          return (
+                            <tr key={st.id}>
+                              <td>{idx + 1}</td>
+                              <td><strong>{st.name}</strong><small className="cell-sub">{st.nisn || "?"}</small></td>
+                              {vals.map((v,i)=><td key={matrixSubjects[i].id} style={{ textAlign:"center" }}>{v === null ? <span className="muted">?</span> : scoreDisplay(v)}</td>)}
+                              <td style={{ textAlign:"center", fontWeight:700 }}>{avg}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
               </>
             ) : (
               <div className="empty">
                 <div className="empty-icon"><FileText size={26} strokeWidth={1.5} /></div>
                 <h3>Belum ada data rombel atau mata pelajaran</h3>
-                <p>Pilih rombel untuk memantau status review nilai per mapel.</p>
+                <p>Pilih rombel untuk melihat kelengkapan dan nilai siswa.</p>
               </div>
             )}
           </div>
