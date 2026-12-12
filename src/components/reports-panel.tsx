@@ -565,14 +565,15 @@ export function ReportsPanel({
                 <input aria-label="Cari siswa" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama warga belajar atau NISN…" />
               </div>
               <div className="filter-right">
-                <select aria-label="Filter paket" value={programFilter} onChange={e => { setProgramFilter(e.target.value); setClassroom(""); }}>
+                {!isWaliFocus && <select aria-label="Filter paket" value={programFilter} onChange={e => { setProgramFilter(e.target.value); setClassroom(""); }}>
                   <option value="">Semua paket</option>
                   {programs.map(p => <option key={p} value={p}>Paket {p}</option>)}
-                </select>
+                </select>}
                 <select aria-label="Filter rombel" value={classroomId} onChange={e => setClassroom(e.target.value)}>
-                  <option value="">Semua rombel</option>
+                  <option value="">{isWaliFocus ? "Semua rombel perwalian" : "Semua rombel"}</option>
                   {activeClasses.filter(c => !programFilter || c.program === programFilter).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
                 </select>
+                {(search || programFilter || classroomId) && <button type="button" className="button tiny secondary" onClick={() => { setSearch(""); setProgramFilter(""); setClassroom(""); }}>Reset filter</button>}
               </div>
             </div>
 
