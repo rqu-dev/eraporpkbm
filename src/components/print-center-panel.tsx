@@ -836,7 +836,7 @@ export function PrintCenterPanel({
               </>
             ) : (
               <>
-                {canGenerate && selectedClass && publishedInClass.length < classStudents.length && (
+                {mode !== "receipt" && canGenerate && selectedClass && publishedInClass.length < classStudents.length && (
                   <button
                     type="button"
                     className="button primary"
@@ -851,7 +851,7 @@ export function PrintCenterPanel({
                   target="_blank"
                   href={`/cetak?${buildParams({ type: meta.docType, classroom: effectiveClassId, ...(!publishedInClass.length ? { preview: "1" } : {}) })}`}
                 >
-                  <Printer size={15} />Cetak Massal Kelas
+                  <Printer size={15} />{mode === "receipt" ? "Cetak Tanda Terima" : "Cetak Massal Kelas"}
                 </a>
                 <a
                   className="button primary"
@@ -1018,8 +1018,8 @@ export function PrintCenterPanel({
         <section className="card">
           <div className="card-heading">
             <div>
-              <h2>Daftar Nilai Rapor Siswa · {selectedClass?.name || "—"}</h2>
-              <p>Semester {semester} · {publishedInClass.length} dari {classStudents.length} rapor resmi terbit · pratinjau langsung tersedia</p>
+              <h2>{mode === "receipt" ? "Daftar Penerima Rapor" : "Daftar Pelengkap Rapor Siswa"} · {selectedClass?.name || "—"}</h2>
+              <p>Semester {semester} · {publishedInClass.length} dari {classStudents.length} rapor resmi terbit{mode === "receipt" ? " · cetak tanda terima per kelas dari tombol di atas" : " · pratinjau langsung tersedia"}</p>
             </div>
             <button type="button" className="text-button" onClick={onNavigateReports}>
               Lihat status progres kelas <ArrowRight size={13} />

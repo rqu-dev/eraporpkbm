@@ -377,6 +377,12 @@ export function GradesPanel({
             </div>
           </label>
         )}
+        {(classroomId || subjectId || studentSearch) && (
+          <label style={{ width: "auto" }}>
+            &nbsp;
+            <button type="button" className="button secondary tiny" onClick={() => { setClassroom(""); setSubject(""); setStudentSearch(""); }}>Reset filter</button>
+          </label>
+        )}
       </div>
 
       {isPeriodLocked && (
