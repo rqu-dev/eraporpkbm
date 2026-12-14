@@ -23,7 +23,7 @@ Menu bukan batas keamanan. Setiap mutasi diperiksa di server. Peran tambahan dan
 1. Instalasi tanpa akun menampilkan **Aktivasi e-Rapor**: nama PKBM, administrator, email dan kata sandi. Aktivasi bukan sistem lisensi berbayar.
 2. Urutan halaman masuk: **Nama pengguna → Kata Sandi → Semester → Masuk**. Jika kata sandi baru diwajibkan, kolomnya tampil sebelum Semester. Label singkat tidak menghapus dukungan identitas login yang sudah ada pada server.
 3. Kata sandi awal yang wajib diganti menampilkan kolom kata sandi baru.
-4. Setelah autentikasi berhasil, tampil halaman **Pilih PKBM** dengan lembaga terdaftar dan tombol **Pilih**, lalu dashboard. Ini bukan pemilihan tenant multi-PKBM.
+4. Setelah autentikasi berhasil, sistem menampilkan notifikasi berhasil masuk lalu langsung membuka dashboard sesuai peran (warga belajar ke portal siswa). Halaman pemilihan PKBM lama tidak dipakai karena instalasi ini satu PKBM.
 5. Perubahan semester mengikuti aturan hak akses server; pilihan login bukan izin bagi setiap peran untuk mengganti semester global.
 
 Login menggunakan desain mobile-first, kartu masuk, warna biru/navy, tema terang/gelap, kartu Paket A/B/C pada desktop, serta portal dan panduan. Mobile memprioritaskan form. Target satu layar untuk login normal pada viewport yang diuji; keyboard, zoom, pesan kesalahan dan aktivasi tetap harus dapat diakses meskipun membutuhkan scroll.
