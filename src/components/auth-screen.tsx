@@ -196,12 +196,12 @@ export function AuthScreen({ setup, semesters = [], semester = "" }: { setup: bo
     }
   }
 
-  const title = setup ? "Aktivasi e-Rapor" : changeRequired ? "Buat Kata Sandi Baru" : "Masuk ke e-Rapor";
+  const title = setup ? "Aktivasi e-Rapor" : changeRequired ? "Buat Kata Sandi Baru" : "Masuk";
   const subtitle = setup
     ? "Daftarkan PKBM dan akun administrator untuk mulai menggunakan aplikasi."
     : changeRequired
       ? "Untuk keamanan, ganti kata sandi awal sebelum melanjutkan."
-      : "Gunakan akun Anda untuk mengelola penilaian dan rapor PKBM.";
+      : "Silahkan Masuk Untuk Memulai Aplikasi";
 
   return (
     <main className="login-shell login-editorial">
@@ -268,14 +268,14 @@ export function AuthScreen({ setup, semesters = [], semester = "" }: { setup: bo
               )}
 
               <label className="login-field">
-                <span>{setup ? "Email Administrator" : "Nama pengguna"}</span>
+                <span>{setup ? "Email Administrator" : "Username"}</span>
                 <div className="login-input-wrap">
                   <UserRound size={16} className="login-input-icon" />
                   <input
                     name={setup ? "email" : "identifier"}
                     type={setup ? "email" : "text"}
                     defaultValue={setup ? "administrator@pkbm.sch.id" : undefined}
-                    placeholder={setup ? "nama@pkbm.sch.id" : "Masukkan nama pengguna"}
+                    placeholder={setup ? "nama@pkbm.sch.id" : "Isi dengan pengguna"}
                     required
                     maxLength={254}
                     autoComplete="username"
@@ -284,13 +284,13 @@ export function AuthScreen({ setup, semesters = [], semester = "" }: { setup: bo
               </label>
 
               <label className="login-field">
-                <span>Kata Sandi</span>
+                <span>{setup ? "Kata Sandi" : "Password"}</span>
                 <div className="login-input-wrap has-toggle">
                   <Lock size={15} strokeWidth={1.75} className="login-input-icon" />
                   <input
                     name="password"
                     type={showPassword ? "text" : "password"}
-                    placeholder={setup ? "Minimal 10 karakter" : "Masukkan kata sandi"}
+                    placeholder={setup ? "Minimal 10 karakter" : "Ketikkan Kata Sandi"}
                     minLength={10}
                     maxLength={128}
                     required
@@ -324,18 +324,35 @@ export function AuthScreen({ setup, semesters = [], semester = "" }: { setup: bo
               )}
 
               {!setup && (
-                <label className="login-field">
-                  <span>Semester</span>
-                  <div className="login-input-wrap">
-                    <CalendarRange size={15} className="login-input-icon" />
-                    <select name="semester" defaultValue={semester}>
-                      {semesters.map(value => <option key={value} value={value}>{value}</option>)}
-                    </select>
+                <>
+                  <div className="login-field">
+                    <span>PKBM :</span>
+                    <div className="login-input-wrap">
+                      <Building2 size={15} className="login-input-icon" />
+                      <input value="PKBM aktif (dipilih setelah masuk)" readOnly aria-label="PKBM" />
+                    </div>
                   </div>
-                </label>
+                  <label className="login-field">
+                    <span>Semester</span>
+                    <div className="login-input-wrap">
+                      <CalendarRange size={15} className="login-input-icon" />
+                      <select name="semester" defaultValue={semester || ""} required>
+                        <option value="" disabled>Pilih Semester</option>
+                        {semesters.map(value => <option key={value} value={value}>{value}</option>)}
+                      </select>
+                    </div>
+                  </label>
+                </>
               )}
 
               {error && <div role="alert" className="alert error login-alert">{error}</div>}
+
+              {!setup && !changeRequired && (
+                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", marginTop: -4 }}>
+                  <span className="muted" style={{ fontSize: 12 }}>Isi User &amp; Password dengan benar</span>
+                  <span className="muted" style={{ fontSize: 12 }}>Lupa Password ?</span>
+                </div>
+              )}
 
               <button type="submit" className="button primary login-submit" disabled={busy}>
                 <span>{busy ? (setup ? "Mengaktifkan e-Rapor?" : "Memverifikasi?") : setup ? "Aktifkan e-Rapor" : changeRequired ? "Simpan & Masuk" : "Masuk"}</span>
