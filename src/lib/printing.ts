@@ -72,6 +72,8 @@ function subjectLabel(s: Subject) {
 }
 
 function subjectShortLabel(s: Subject) {
+  const manual = (s.shortName || "").trim();
+  if (manual) return manual;
   const name = subjectLabel(s).trim();
   const map: [RegExp, string][] = [
     [/pendidikan agama|kepercayaan/i, "PAI"],

@@ -33,7 +33,7 @@ export const schemas = {
     guardianJob: text.optional(),
     photo: rasterDataUri.optional()
   }),
-  subjects: z.object({ name: text.min(1), code: text.min(1), dapodikId: z.string().trim().max(120).regex(/^[0-9]*$/, "ID mapel Dapodik harus berupa angka.").optional(), program, group: z.enum(["Umum", "Pilihan", "Pemberdayaan", "Keterampilan"]), skk: z.coerce.number().min(0).max(1000), teacherId: text, semester: text.min(1), order: z.coerce.number().int().min(0).max(999).optional(), reportName: text.optional() }),
+  subjects: z.object({ name: text.min(1), shortName: z.string().trim().max(40).optional(), code: text.min(1), dapodikId: z.string().trim().max(120).regex(/^[0-9]*$/, "ID mapel Dapodik harus berupa angka.").optional(), program, group: z.enum(["Umum", "Pilihan", "Pemberdayaan", "Keterampilan"]), skk: z.coerce.number().min(0).max(1000), teacherId: text, semester: text.min(1), order: z.coerce.number().int().min(0).max(999).optional(), reportName: text.optional() }),
   objectives: z.object({
     subjectId: id,
     code: text.min(1),

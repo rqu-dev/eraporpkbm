@@ -30,7 +30,7 @@ export interface Student extends Base {
   guardianJob?: string;
   photo?: string;
 }
-export interface Subject extends Base { name: string; code: string; dapodikId?: string; program: "A" | "B" | "C"; group: "Umum" | "Pilihan" | "Pemberdayaan" | "Keterampilan"; skk: number; teacherId: string; semester: string; order?: number; reportName?: string }
+export interface Subject extends Base { name: string; shortName?: string; code: string; dapodikId?: string; program: "A" | "B" | "C"; group: "Umum" | "Pilihan" | "Pemberdayaan" | "Keterampilan"; skk: number; teacherId: string; semester: string; order?: number; reportName?: string }
 export type KktpApproach = "deskripsi" | "rubrik" | "interval";
 export interface KktpIntervalBand {
   min: number;

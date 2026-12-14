@@ -6,6 +6,7 @@ import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
 interface MappingDraft {
   order: number;
+  shortName: string;
   reportName: string;
   group: Subject["group"];
   skk: number;
@@ -36,6 +37,7 @@ export function SubjectMappingPanel({
     scoped.forEach((s, idx) => {
       next[s.id] = {
         order: s.order && s.order > 0 ? s.order : idx + 1,
+        shortName: s.shortName || "",
         reportName: s.reportName || "",
         group: s.group,
         skk: s.skk,
@@ -46,7 +48,7 @@ export function SubjectMappingPanel({
   }, [selectedProgram, subjects]);
 
   const getDraft = (s: Subject, idx: number): MappingDraft =>
-    drafts[s.id] || { order: s.order && s.order > 0 ? s.order : idx + 1, reportName: s.reportName || "", group: s.group, skk: s.skk, dapodikId: s.dapodikId || "" };
+    drafts[s.id] || { order: s.order && s.order > 0 ? s.order : idx + 1, shortName: s.shortName || "", reportName: s.reportName || "", group: s.group, skk: s.skk, dapodikId: s.dapodikId || "" };
 
   function patch(id: string, fallback: MappingDraft, changes: Partial<MappingDraft>) {
     setDrafts(prev => ({ ...prev, [id]: { ...(prev[id] || fallback), ...changes } }));
@@ -77,10 +79,12 @@ export function SubjectMappingPanel({
     const d = drafts[s.id];
     if (!d) return [];
     const oldOrder = s.order ?? 0;
+    const oldShortName = (s.shortName || "").trim();
     const oldReportName = (s.reportName || "").trim();
     const oldDapodikId = (s.dapodikId || "").trim();
     const same =
       d.order === oldOrder &&
+      d.shortName.trim() === oldShortName &&
       d.reportName.trim() === oldReportName &&
       d.group === s.group &&
       Number(d.skk) === Number(s.skk) &&
@@ -97,6 +101,7 @@ export function SubjectMappingPanel({
       group: d.group,
       skk: Math.max(0, Number(d.skk) || 0),
       order: Math.max(0, Math.min(999, Number(d.order) || 0)),
+      shortName: d.shortName.trim(),
       reportName: d.reportName.trim(),
       dapodikId: d.dapodikId.trim()
     }];
@@ -147,6 +152,7 @@ export function SubjectMappingPanel({
               <tr>
                 <th style={{ width: "120px" }}>No. Urut</th>
                 <th>Mata Pelajaran</th>
+                <th style={{ width: "120px" }}>Nama Singkat</th>
                 <th>Nama Tampilan di Rapor (opsional)</th>
                 <th style={{ width: "155px" }}>Kelompok Rapor</th>
                 <th style={{ width: "120px" }}>SKK (Beban Belajar)</th>
@@ -179,6 +185,13 @@ export function SubjectMappingPanel({
                       <small className="cell-sub">
                         <code>{s.code}</code> · Paket {s.program} · {s.source === "dapodik" ? "Dapodik" : "Mapel Lokal"}
                       </small>
+                    </td>
+                    <td data-label="Nama Singkat">
+                      <input
+                        placeholder="Mis. MTK"
+                        value={d.shortName}
+                        onChange={e => patch(s.id, d, { shortName: e.target.value })}
+                      />
                     </td>
                     <td data-label="Nama Tampilan Rapor">
                       <input
