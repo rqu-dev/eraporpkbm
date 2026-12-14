@@ -27,6 +27,7 @@ import { SubjectMappingPanel } from "./subject-mapping-panel";
 import { TutorDashboard, type HomeroomStartTab } from "./tutor-dashboard";
 import { PackageComparisonChart, ReportStatusDonut } from "./charts";
 import { TablePaginationBar } from "./table-pagination";
+import { ProfilePanel } from "./profile-panel";
 
 type View = "dashboard" | "students" | "classrooms" | "subjects" | "objectives" | "assessments" | "grades" | "cocurricular" | "homeroom" | "extracurricular" | "achievements" | "waliNotes" | "analytics" | "reports" | "printReports" | "printSupplement" | "printLeger" | "printReceipt" | "dapodik" | "users" | "settings" | "audit" | "references" | "sendGrades" | "profile";
 const PRINT_VIEWS: View[] = ["printReports", "printSupplement", "printLeger", "printReceipt"];
@@ -1319,7 +1320,10 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
         />
       )}
 
-      {(view === "profile" || view === "audit") && (() => {
+      {(view === "profile" || view === "audit") && (
+        <div className="stack">
+          {view === "profile" && <ProfilePanel data={data} onPasswordChanged={() => { void refresh(); }} />}
+          {(() => {
         const baseRows = auditPage?.rows || data.audit;
         const actors = [...new Set(baseRows.map(a => a.actor).filter(Boolean))].sort();
         const rows = baseRows.filter(a => {
@@ -1349,6 +1353,8 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
         }
         return <section className="card"><div className="card-heading"><div><h2>{data.user.role === "admin" ? "Log Aktivitas Semua User" : "Log Aktivitas Saya"}</h2><p>{data.user.role === "admin" ? "Mencatat login, perubahan nilai, rapor, Dapodik, AI, akun, dan backup/restore secara rinci." : "Riwayat aktivitas akun Anda di e-Rapor."}</p></div><div className="button-group"><button type="button" className="button tiny secondary" onClick={downloadAuditCsv}><ArrowDownToLine size={14} />Ekspor CSV</button><Badge><ShieldCheck size={13} />Tercatat di server</Badge></div></div><div className="filters"><div className="search-field"><Search size={17} /><input aria-label="Cari aktivitas" value={auditQuery} onChange={e => { setAuditQuery(e.target.value); setAuditOffset(0); }} placeholder="Cari pengguna, aksi, atau detail…" /></div><div className="filter-right">{data.user.role === "admin" && <select aria-label="Filter pengguna" value={auditActorFilter} onChange={e => setAuditActorFilter(e.target.value)}><option value="">Semua pengguna</option>{actors.map(name => <option key={name} value={name}>{name}</option>)}</select>}<select aria-label="Filter kategori" value={auditCategoryFilter} onChange={e => setAuditCategoryFilter(e.target.value)}><option value="">Semua kategori</option><option value="auth">Login &amp; Akun</option><option value="grade">Nilai &amp; Pembelajaran</option><option value="report">Rapor &amp; Cetak</option><option value="dapodik">Dapodik</option><option value="ai">Fitur AI</option><option value="system">Pengaturan &amp; Backup</option></select></div></div><div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aktivitas</th><th>Perangkat</th><th>Detail</th></tr></thead><tbody>{rows.map(a => <tr key={a.id}><td data-label="Waktu" className="nowrap" suppressHydrationWarning><strong style={{ display:'block', fontSize:12 }}>{new Date(a.at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: 'medium', timeStyle: 'short' })}</strong><small className="muted">{new Date(a.at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", weekday: 'long' })}</small></td><td data-label="Pengguna"><strong>{a.actor}</strong></td><td data-label="Aktivitas"><Badge color={/restore|hapus/i.test(a.action) ? "amber" : /terbit|generate/i.test(a.action) ? "green" : "blue"}>{a.action}</Badge></td><td data-label="Perangkat" className="description-cell">{(a as any).device || <span className="muted">—</span>}</td><td data-label="Detail" className="description-cell">{a.detail}</td></tr>)}</tbody></table></div>{!rows.length && <Empty icon={Activity} title="Belum ada aktivitas cocok" description="Coba ubah filter pengguna, kategori, atau kata kunci pencarian." />}<TablePaginationBar total={total} page={Math.floor(auditOffset / auditLimit) + 1} pageSize={auditLimit} onPageChange={p => setAuditOffset((p - 1) * auditLimit)} onPageSizeChange={n => { setAuditLimit(n); setAuditOffset(0); }} label="entri log" /></section>;
       })()}
+        </div>
+      )}
       <footer className="main-footer"><span>e-Rapor PKBM <span className="footer-dot">·</span> Pendidikan Kesetaraan</span><span className="version" aria-label={`Versi aplikasi ${APP_VERSION}`}>v{APP_VERSION}</span></footer>
       </main>
     </div>
