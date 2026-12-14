@@ -1,6 +1,6 @@
-# PRD 1.2 — e-Rapor PKBM
+# PRD 1.2 - e-Rapor PKBM
 
-Tanggal pembaruan: 12 Desember 2026. Versi dokumen **1.2** berbeda dari versi aplikasi: nomor versi aplikasi mengikuti `package.json` melalui `src/lib/version.ts`.
+Tanggal pembaruan: 14 Desember 2026. Versi dokumen **1.2** berbeda dari versi aplikasi: nomor versi aplikasi mengikuti `package.json` melalui `src/lib/version.ts`.
 
 ## 1. Tujuan dan batas produk
 Mengelola hasil belajar pendidikan kesetaraan dari data akademik, TP, nilai, kelengkapan wali kelas, penerbitan, hingga distribusi rapor.
@@ -12,7 +12,7 @@ Data operasional tidak diisi data contoh otomatis. Pengujian menggunakan databas
 | --- | --- |
 | Administrator | Profil, akun, penugasan, data akademik, Dapodik, penerbitan, cetak, audit, backup/restore; Login As untuk pemeriksaan akun lain. |
 | Operator | Administrasi lembaga, data akademik, Dapodik dan backup sesuai pemeriksaan server; tidak mengubah nilai. |
-| Tutor | TP dan nilai pada penugasan yang dimiliki. Tutor merangkap wali memperoleh akses perwalian. |
+| Tutor | TP dan nilai pada penugasan yang dimiliki. Tutor merangkap wali memperoleh akses perwalian. Tutor/pembina yang ditugaskan sebagai pembina ekstrakurikuler dapat menginput kegiatan ekstrakurikuler sesuai penugasan. |
 | Wali kelas | Kehadiran, ekskul, kokurikuler, catatan, keputusan, penerbitan dan cetak rombel perwalian. |
 | Kepala PKBM | Pemantauan, penerbitan, revisi dan cetak sesuai otorisasi server. |
 | Warga belajar/orang tua | Portal berkode akses sementara untuk melihat hasil belajar yang tersedia. |
@@ -40,20 +40,20 @@ Footer login dan workspace mengambil versi dari satu sumber, bukan string versi 
 | Pemilihan PKBM | Tersedia setelah login; `pkbm-select-screen.tsx`, `app/page.tsx`. Hanya lembaga instalasi ini. |
 | Profil dan kepala PKBM | Tersedia; nama, NIP, jabatan, logo, spesimen tanda tangan dan aturan cetak pada pengaturan. |
 | Akun dan Login As | Tersedia; peran tambahan, generate/reset akun, impor GTK, audit dan kembali ke admin. |
-| Master akademik | Tersedia; siswa, rombel, mapel, sumber data, penugasan dan referensi. |
+| Master akademik | Tersedia; siswa, rombel, mapel, sumber data, penugasan dan referensi. Mapel mendukung **nama singkat** (manual, bisa diedit cepat di tabel mapel/mapping) untuk tampilan leger/cetak yang sempit. |
 | Pas foto | Unggah satuan/massal sudah ditemukan di workspace dan operasi service. Foto lokal tidak diklaim berasal dari Web Service Dapodik. Verifikasi menyeluruh tetap diperlukan. |
 | Tujuan pembelajaran | Tersedia; fase, referensi, checklist dan generator AI sesuai kebijakan akses. |
 | Input nilai | Tersedia; nilai dan TP, deskripsi, nilai tersimpan serta Excel. UI asesmen telah disederhanakan; mesin domain lama tetap ada. |
 | SKK | Dijelaskan sebagai Satuan Kredit Kompetensi/beban belajar, bukan nilai. Isi sesuai struktur kurikulum lembaga. |
-| Kelengkapan wali | Kehadiran, ekskul/prestasi, kokurikuler/8 DPL, catatan/keputusan dan rekap tersedia. Ekskul masih berbasis teks. |
+| Kelengkapan wali | Kehadiran, ekskul/prestasi, kokurikuler/8 DPL, catatan/keputusan dan rekap tersedia. Ekskul masih berbasis teks. Admin dapat menetapkan **penugasan pembina ekstrakurikuler** per kegiatan/semester; pembina yang ditugaskan dapat menginput ekstrakurikuler. |
 | Perkembangan siswa | Grafik lintas semester, perbandingan mapel, kehadiran dan keputusan tersedia. Rekomendasi bukan keputusan otomatis. |
 | Penerbitan | Draf lengkap dapat diterbitkan langsung oleh peran berwenang; tidak wajib persetujuan berjenjang kepala. |
 | Revisi | Snapshot dan checksum rapor lama dipertahankan; proses revisi membuka perubahan sesuai aturan. |
 | Cetak | Rapor, pelengkap lima lembar, leger, tanda terima, transkrip; opsi kertas/margin dan PDF. Renderer bersama di `printing.ts`. |
 | Portal | Kode akses, riwayat, foto/grafik dan kontrol pelengkap ditemukan di `app/portal/page.tsx` dan `lib/portal.ts`. PRD lama yang menyebut kontrol pelengkap belum terhubung sudah tidak mutakhir. |
-| Dapodik | Baca, staging, rekonsiliasi, profil/GTK/mapel dan pratinjau kirim tersedia. UAT tulis nyata belum dinyatakan lulus. |
+| Dapodik | Baca, staging, rekonsiliasi, profil/GTK/mapel dan pratinjau kirim tersedia. Alamat lembaga dari profil Dapodik disusun otomatis (jalan + desa/kelurahan; tanpa kecamatan/kabupaten) untuk menghindari alamat terlalu panjang/terpotong. UAT tulis nyata belum dinyatakan lulus. |
 | Antrean ZIP | Antrean/progres/retry tersedia; cakupan job belum sepenuhnya dibekukan saat eksekusi (lihat risiko). |
-| Backup dan audit | Backup SQLite, restore dan audit tersedia; pengamanan restore serentak bukan jaminan atomisitas seluruh proses. |
+| Backup dan audit | Backup SQLite, restore dan audit tersedia; pengamanan restore serentak bukan jaminan atomisitas seluruh proses. Log aktivitas dapat dibuka dari **Profil**: user melihat log sendiri, admin melihat semua log. |
 
 ## 5. Aturan domain yang wajib dipertahankan
 - Nilai kosong berbeda dari nol; formatif tidak otomatis dihitung ke nilai rapor.
