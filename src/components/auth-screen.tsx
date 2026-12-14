@@ -155,7 +155,7 @@ function LoginHeroGraphic() {
   );
 }
 
-export function AuthScreen({ setup, semesters = [], semester = "" }: { setup: boolean; semesters?: string[]; semester?: string }) {
+export function AuthScreen({ setup, semesters = [], semester = "", institutionName = "" }: { setup: boolean; semesters?: string[]; semester?: string; institutionName?: string }) {
   const [changeRequired, setChangeRequired] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
@@ -326,13 +326,16 @@ export function AuthScreen({ setup, semesters = [], semester = "" }: { setup: bo
 
               {!setup && (
                 <>
-                  <div className="login-field">
+                  <label className="login-field">
                     <span>PKBM :</span>
                     <div className="login-input-wrap">
                       <Building2 size={15} className="login-input-icon" />
-                      <input value="PKBM aktif (dipilih setelah masuk)" readOnly aria-label="PKBM" />
+                      <select name="pkbm" defaultValue={institutionName || ""} required>
+                        <option value="" disabled>Pilih PKBM</option>
+                        {institutionName && <option value={institutionName}>{institutionName}</option>}
+                      </select>
                     </div>
-                  </div>
+                  </label>
                   <label className="login-field">
                     <span>Semester</span>
                     <div className="login-input-wrap">
