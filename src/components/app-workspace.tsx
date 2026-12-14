@@ -146,6 +146,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   const [studentPageSize, setStudentPageSize] = useState(25);
   const [subjectPage, setSubjectPage] = useState(1);
   const [subjectPageSize, setSubjectPageSize] = useState(25);
+  const [editingShortName, setEditingShortName] = useState<{ id: string; value: string } | null>(null);
   const [assessmentPage, setAssessmentPage] = useState(1);
   const [assessmentPageSize, setAssessmentPageSize] = useState(10);
   const [expandedClassIds, setExpandedClassIds] = useState<Set<string>>(new Set());
@@ -1061,7 +1062,33 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
                 const subjStart = (safeSubjPage - 1) * subjectPageSize;
                 const pagedSubjs = filteredSubjs.slice(subjStart, subjStart + subjectPageSize);
                 return <>
-                  <div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th style={{ width: 58 }}>NO</th><th>Kode</th><th>Mata pelajaran</th><th>Nama singkat</th><th>Paket</th><th>Kelompok</th><th>SKK (Beban Belajar)</th><th>Tutor</th><th /></tr></thead><tbody>{pagedSubjs.map((s, idx) => <tr key={s.id}><td data-label="No" className="ta-no-cell">{subjStart + idx + 1}</td><td data-label="Kode"><code>{s.code}</code>{s.dapodikId && <small className="cell-sub">Dapodik: {s.dapodikId}</small>}</td><td data-label="Mata pelajaran"><strong>{s.name}</strong>{s.reportName ? <small className="cell-sub">Rapor: {s.reportName}</small> : null}<small className="cell-sub"><Badge color={s.source === "dapodik" ? "green" : "blue"}>{s.source === "dapodik" ? "Dapodik" : "Mapel Lokal"}</Badge></small></td><td data-label="Nama singkat">{s.shortName || <span className="muted">-</span>}</td><td data-label="Paket"><Badge color="blue">Paket {s.program}</Badge></td><td data-label="Kelompok">{s.group}</td><td data-label="SKK (Beban Belajar)">{s.skk}</td><td data-label="Tutor">{personName(s.teacherId)}</td><td data-label="Aksi"><div className="row-actions">{isAdmin && editButton("subjects", s)}{data.user.role === "admin" && <button className="button tiny secondary" onClick={() => setAssignmentSubject(s)}>Penugasan</button>}{isAdmin && <button type="button" className="icon-button danger-icon" title="Hapus mata pelajaran" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("subjects", s.id, `Hapus Mata Pelajaran ${s.name}?`, "Mata pelajaran yang belum memiliki nilai, TP, atau asesmen akan dihapus permanen.", `${s.code} · Paket ${s.program} · ${s.group}`, "Mata pelajaran dihapus.")}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table></div>
+                  <div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th style={{ width: 50 }}>No</th><th>Mata pelajaran</th><th>Nama singkat</th><th>Paket</th><th>Kelompok</th><th>SKK</th><th>Tutor</th><th /></tr></thead><tbody>{pagedSubjs.map((s, idx) => <tr key={s.id}><td data-label="No" className="ta-no-cell">{subjStart + idx + 1}</td><td data-label="Mata pelajaran"><strong>{s.name}</strong><small className="cell-sub"><code>{s.code}</code>{s.dapodikId ? ` · Dapodik: ${s.dapodikId}` : ""} · <Badge color={s.source === "dapodik" ? "green" : "blue"}>{s.source === "dapodik" ? "Dapodik" : "Lokal"}</Badge></small></td><td data-label="Nama singkat" onDoubleClick={() => setEditingShortName({ id: s.id, value: s.shortName || "" })} title="Klik dua kali untuk edit nama singkat">
+                    {editingShortName?.id === s.id ? (
+                      <input
+                        autoFocus
+                        className="inline-score-input"
+                        style={{ width: 110 }}
+                        value={editingShortName.value}
+                        maxLength={40}
+                        placeholder="Mis. MTK"
+                        onChange={e => setEditingShortName({ id: s.id, value: e.target.value })}
+                        onBlur={(e) => {
+                          const el = e.target as HTMLInputElement;
+                          if (el.dataset.cancel === "1") { setEditingShortName(null); return; }
+                          const val = el.value.trim();
+                          setEditingShortName(null);
+                          if (val === (s.shortName || "")) return;
+                          void act({ action: "save", kind: "subjects", id: s.id, record: { ...s, shortName: val } }, "Nama singkat mapel disimpan.");
+                        }}
+                        onKeyDown={e => {
+                          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                          if (e.key === "Escape") { (e.target as HTMLInputElement).dataset.cancel = "1"; setEditingShortName(null); }
+                        }}
+                      />
+                    ) : (
+                      <span style={{ cursor: "text", display: "inline-block", minWidth: 48, padding: "2px 0" }}>{s.shortName || <span className="muted">-</span>}</span>
+                    )}
+                  </td><td data-label="Paket"><Badge color="blue">Paket {s.program}</Badge></td><td data-label="Kelompok">{s.group}</td><td data-label="SKK (Beban Belajar)">{s.skk}</td><td data-label="Tutor">{personName(s.teacherId)}</td><td data-label="Aksi"><div className="row-actions">{isAdmin && editButton("subjects", s)}{data.user.role === "admin" && <button className="button tiny secondary" onClick={() => setAssignmentSubject(s)}>Penugasan</button>}{isAdmin && <button type="button" className="icon-button danger-icon" title="Hapus mata pelajaran" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("subjects", s.id, `Hapus Mata Pelajaran ${s.name}?`, "Mata pelajaran yang belum memiliki nilai, TP, atau asesmen akan dihapus permanen.", `${s.code} · Paket ${s.program} · ${s.group}`, "Mata pelajaran dihapus.")}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table></div>
                   {!activeSubjects.length && <Empty icon={BookOpen} title="Susun struktur pembelajaran" description="Mata pelajaran dapat disinkronkan otomatis dari pembelajaran Dapodik atau ditambahkan secara lokal." />}
                   <TablePaginationBar total={filteredSubjs.length} page={safeSubjPage} pageSize={subjectPageSize} onPageChange={setSubjectPage} onPageSizeChange={n => { setSubjectPageSize(n); setSubjectPage(1); }} label="mata pelajaran" />
                 </>;
