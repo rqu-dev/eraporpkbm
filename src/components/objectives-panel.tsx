@@ -36,7 +36,7 @@ const PHASES: { value: "A" | "B" | "C" | "D" | "E" | "F"; label: string; program
   { value: "B", label: "Fase B · Paket A (Kls 3–4)", program: "A" },
   { value: "C", label: "Fase C · Paket A (Kls 5–6)", program: "A" },
   { value: "D", label: "Fase D · Paket B (Kls 7–9)", program: "B" },
-  { value: "E", label: "Fase E · Paket C (Kls 10)", program: "C" },
+  { value: "E", label: "Fase E · Paket C", program: "C" },
   { value: "F", label: "Fase F · Paket C (Kls 11–12)", program: "C" }
 ];
 
@@ -103,7 +103,7 @@ export function ObjectivesPanel({
   const [aiProviderUsed, setAiProviderUsed] = useState("");
   const [rows, setRows] = useState<QuickTpRow[]>([]);
 
-  const isTutorRole = data.user.role === "tutor";
+  const isTutorRole = data.user.role === "tutor" || data.user.role === "wali" || (data.user.role === "kepala" && (data.assignments.some(a => a.userId === data.user.id) || activeSubjects.some(s => s.teacherId === data.user.id)));
   const taughtClasses = useMemo(() => {
     const base = !isTutorRole
       ? activeClasses

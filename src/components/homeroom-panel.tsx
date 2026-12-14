@@ -59,10 +59,11 @@ export function HomeroomPanel({
   const [tab, setTab] = useState<HomeroomTab>(() => focus !== "all" ? (focus as HomeroomTab) : normalizeTab(initialTab));
   const [search, setSearch] = useState("");
   const [drafts, setDrafts] = useState<Record<string, HomeroomDraft>>({});
-  const ekskulOptions = data.extracurricularCatalog?.length ? data.extracurricularCatalog : ["Pramuka", "Keterampilan Komputer & TIK", "Kewirausahaan", "Olahraga", "Seni & Budaya"];
-  const [ekskulName, setEkskulName] = useState(ekskulOptions[0] || "Pramuka");
+  const ekskulOptions = data.extracurricularCatalog || [];
+  const [selectedEkskul, setEkskulName] = useState("");
+  const ekskulName = ekskulOptions.includes(selectedEkskul) ? selectedEkskul : "";
   const [ekskulPredikat, setEkskulPredikat] = useState<"Sangat Baik" | "Baik" | "Cukup" | "Kurang">("Baik");
-  const [ekskulKet, setEkskulKet] = useState("Aktif mengikuti kegiatan secara teratur");
+  const [ekskulKet, setEkskulKet] = useState("");
   const [noteTemplateIdx, setNoteTemplateIdx] = useState(0);
 
   useEffect(() => { if (focus !== "all") setTab(focus as HomeroomTab); else if (initialTab) setTab(normalizeTab(initialTab)); }, [initialTab, focus]);
@@ -73,6 +74,8 @@ export function HomeroomPanel({
   const inputPager = useTablePagination(sortedStudents, 25);
 
   const isLocked = (studentId: string) => {
+    const studentClassId = filteredStudents.find(s => s.id === studentId)?.classroomId;
+    if (data.user.role !== "admin" && studentClassId && data.gradingLock?.lockedClassIds?.includes(studentClassId)) return true;
     const reports = activeReports.filter(r => r.studentId === studentId);
     if (!reports.length) return false;
     if (reports.some(r => r.status !== "PUBLISHED")) return true;
@@ -184,16 +187,29 @@ export function HomeroomPanel({
               <>
                 {canEdit && <div className="cocurricular-template-bar"><div className="cocurricular-template-head"><strong>Pilihan Cepat Ekstrakurikuler &amp; Predikat</strong><small className="muted">Pilih kegiatan, predikat, keterangan lalu klik <strong>+ Tambah</strong> di baris siswa.</small></div>
                   <div className="cocurricular-template-controls">
-                    <select aria-label="Pilih kegiatan ekstrakurikuler" value={ekskulName} onChange={e => setEkskulName(e.target.value)} style={{ maxWidth: 230 }}>{ekskulOptions.map(item => <option key={item} value={item}>{item}</option>)}</select>
+                    <select aria-label="Pilih kegiatan ekstrakurikuler" disabled={!ekskulOptions.length} value={ekskulName} onChange={e => setEkskulName(e.target.value)} style={{ maxWidth: 260 }}><option value="">Pilih kegiatan dari Dapodik</option>{ekskulOptions.map(item => <option key={item} value={item}>{item}</option>)}</select>
+                    {!ekskulOptions.length && <small>Belum ada kegiatan Dapodik untuk semester ini. Minta operator menarik dan menerapkan data terbaru.</small>}
                     <select aria-label="Pilih predikat ekstrakurikuler" value={ekskulPredikat} onChange={e => setEkskulPredikat(e.target.value as typeof ekskulPredikat)} style={{ maxWidth: 150 }}><option value="Sangat Baik">Sangat Baik</option><option value="Baik">Baik</option><option value="Cukup">Cukup</option><option value="Kurang">Kurang</option></select>
-                    <input aria-label="Keterangan ekstrakurikuler" value={ekskulKet} onChange={e => setEkskulKet(e.target.value)} placeholder="Keterangan singkat (opsional)?" />
+                    <input aria-label="Keterangan ekstrakurikuler" value={ekskulKet} onChange={e => setEkskulKet(e.target.value)} placeholder="Keterangan singkat (opsional)" />
                   </div></div>}
                 <table className="responsive-table ta-table">
                   <thead><tr><th style={{ width: 52 }}>No</th><th style={{ width: 220 }}>Warga belajar</th><th>Ekstrakurikuler (nama, predikat &amp; keterangan)</th></tr></thead>
-                  <tbody>{inputPager.paged.map((s, idx) => { const locked = isLocked(s.id); const d = getDraft(s.id); const appendEkskul = () => { const entry = `${ekskulName} (${ekskulPredikat})${ekskulKet.trim() ? ` — ${ekskulKet.trim()}` : ""}`; patchDraft(s.id, { extracurricular: d.extracurricular.trim() ? `${d.extracurricular.trim()}\n${entry}` : entry }); }; return (
+                  <tbody>{inputPager.paged.map((s, idx) => {
+                    const locked = isLocked(s.id);
+                    const d = getDraft(s.id);
+                    const addEntries = (entries: string[]) => {
+                      const lines = d.extracurricular.trim().split("\n").filter(Boolean);
+                      patchDraft(s.id, { extracurricular: [...new Set([...lines, ...entries])].join("\n") });
+                    };
+                    const appendEkskul = () => addEntries([`${ekskulName} (${ekskulPredikat})${ekskulKet.trim() ? ` - ${ekskulKet.trim()}` : ""}`]);
+                    const results = (data.extracurricularResults || []).filter(r => r.studentId === s.id);
+                    return (
                     <tr key={s.id}>
                       <td data-label="No" className="ta-no-cell">{inputPager.startIdx + idx + 1}</td>
-                      <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small>{canEdit && !locked && <button type="button" className="button tiny secondary" style={{ marginTop: 6 }} onClick={appendEkskul}>+ {ekskulName.split(" ")[0]} ({ekskulPredikat})</button>}</td>
+                      <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small>{canEdit && !locked && <>
+                        <button type="button" className="button tiny secondary" disabled={!ekskulName} style={{ marginTop: 6 }} onClick={appendEkskul}>+ Tambah kegiatan</button>
+                        {!!results.length && <button type="button" className="button tiny secondary" onClick={() => addEntries(results.map(r => `${r.name}${r.score ? ` (${r.score})` : ""}${r.description ? ` - ${r.description}` : ""}`))}>Gunakan hasil Dapodik ({results.length})</button>}
+                      </>}</td>
                       <td data-label="Ekstrakurikuler" className="description-cell">{canEdit && !locked ? <textarea className="inline-desc-input" rows={2} placeholder="Contoh: Pramuka (Baik) — aktif mengikuti kegiatan latihan rutin" value={d.extracurricular} onChange={e => patchDraft(s.id, { extracurricular: e.target.value })} /> : (d.extracurricular || <span className="muted">?</span>)}</td>
                     </tr>); })}</tbody>
                 </table>

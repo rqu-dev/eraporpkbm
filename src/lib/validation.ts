@@ -63,7 +63,8 @@ export const schemas = {
   }),
   homeroom: z.object({ studentId: id, semester: text.min(1), sick: z.coerce.number().int().min(0).max(366), permitted: z.coerce.number().int().min(0).max(366), absent: z.coerce.number().int().min(0).max(366), note: z.string().max(3000), extracurricular: z.string().max(3000), cocurricular: z.string().max(3000), achievement: z.string().max(3000), decision: text }),
   users: z.object({ name: text.min(1), titlePrefix: z.string().trim().max(40).optional(), titleSuffix: z.string().trim().max(80).optional(), email: z.email().max(254).transform(s => s.toLowerCase()), username: z.string().trim().toLowerCase().max(64).regex(/^(?:[a-z0-9][a-z0-9._-]*)?$/, "Username hanya boleh berisi huruf kecil, angka, titik, garis bawah atau tanda hubung.").optional(), role: z.enum(["admin", "operator", "tutor", "wali", "kepala"]), active: z.boolean(), nip: z.string().trim().max(30).optional(), password: z.string().min(10).max(128).optional() }),
-  assignments: z.object({ userId: id, subjectId: id, classroomId: id })
+  assignments: z.object({ userId: id, subjectId: id, classroomId: id }),
+  extracurricularAssignments: z.object({ userId: id, activity: z.string().trim().min(1).max(120), semester: text.min(1) })
 };
 // Kontrak baris impor GTK setelah pengelompokan per email pada /api/import.
 export const gtkRecordSchema = z.object({
@@ -80,6 +81,7 @@ export const institutionSchema = z.object({
   name: text.min(1),
   npsn: z.string().regex(/^([A-Za-z0-9]{1,20})?$/, "NPSN maksimal 20 karakter huruf/angka atau kosong"),
   nss: text.optional(),
+  postalCode: z.string().trim().max(20).optional(),
   address: z.string().max(1000),
   village: text.optional(),
   district: text.optional(),

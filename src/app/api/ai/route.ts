@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { isSameOrigin } from "@/lib/request";
 import { errorMessage } from "@/lib/validation";
-import { analyzeLearningWithAi, generateObjectivesWithAi, getAiConfig, getRoleAiPolicy, saveAiConfig } from "@/lib/ai";
+import { analyzeLearningWithAi, generateObjectivesWithAi, generateTutorReminderWithAi, getAiConfig, getRoleAiPolicy, saveAiConfig } from "@/lib/ai";
 
 export const runtime = "nodejs";
 
@@ -40,6 +40,10 @@ export async function POST(req: NextRequest) {
     if (action === "analyze-learning") {
       const report = await analyzeLearningWithAi(user, body);
       return NextResponse.json({ ok: true, report });
+    }
+    if (action === "tutor-reminder") {
+      const result = await generateTutorReminderWithAi(user, body);
+      return NextResponse.json({ ok: true, ...result });
     }
     return NextResponse.json({ error: "Tindakan AI tidak dikenal." }, { status: 400 });
   } catch (e) {

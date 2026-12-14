@@ -12,6 +12,7 @@
     "backup": "tsx scripts/backup.ts"
   },
   "dependencies": {
+    "@e965/xlsx": "0.20.3",
     "@types/alpinejs": "^3.17.0",
     "alpinejs": "^3.17.6",
     "fflate": "^0.8.4",

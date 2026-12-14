@@ -27,6 +27,7 @@ import type { Boot, BootUser, Classroom, Role, Student } from "@/lib/types";
 import { accountRoles, buildCleanUsername, initialPassword } from "@/lib/access";
 import { formatPersonName } from "@/lib/domain";
 import { AlpineModal, confirmAction } from "./alpine-dialog";
+import { StudentAccountsManager } from "./student-accounts-manager";
 
 type UserTab = "staff" | "students" | "parents";
 type StaffFilter = "all" | "pengelola" | "pendidik" | "pending";
@@ -37,6 +38,7 @@ interface GeneratedStaffItem {
   name: string;
   username: string;
   role: Role;
+  usesInitialPassword: boolean;
 }
 
 interface IssuedPortalItem {
@@ -297,7 +299,7 @@ export function UsersPanel({
       csv = [
         "No,Username,Nama_User,Role,Kata_Sandi_Awal",
         ...genStaffResult.map((r, i) =>
-          [String(i + 1), r.username, r.name, ROLE_LABELS[r.role] || r.role, initialPassword].map(esc).join(",")
+          [String(i + 1), r.username, r.name, ROLE_LABELS[r.role] || r.role, r.usesInitialPassword ? initialPassword : ""].map(esc).join(",")
         )
       ].join("\n");
       filename = `daftar-user-${genTarget}-${new Date().toISOString().slice(0, 10)}.csv`;
@@ -372,30 +374,6 @@ export function UsersPanel({
     }
   }
 
-  function exportStaffCsv() {
-    const esc = (v: string) => `"${String(v ?? "").replaceAll('"', '""')}"`;
-    const header = ["No", "Nama Lengkap", "Username", "Sandi Awal", "Peran", "NIP", "Status"];
-    const lines = [
-      header.map(esc).join(","),
-      ...visibleStaff.map((u, i) => [
-        String(i + 1),
-        formatPersonName(u),
-        u.username || "",
-        u.hasPassword ? initialPassword : "Belum digenerate",
-        ROLE_LABELS[u.role] || u.role,
-        u.nip || "",
-        u.active ? "Aktif" : "Nonaktif"
-      ].map(esc).join(","))
-    ];
-    const blob = new Blob(["\uFEFF" + lines.join("\n")], { type: "text/csv;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = "daftar-akun-staf-erapor.csv";
-    a.click();
-    URL.revokeObjectURL(url);
-    onToast(`${visibleStaff.length} akun staf diekspor ke CSV.`);
-  }
 
   async function deleteUser(u: BootUser) {
     const confirmed = await confirmAction({
@@ -521,9 +499,10 @@ export function UsersPanel({
         <div className="card-heading">
           <div>
             <h2>Pengguna &amp; Hak Akses</h2>
-            <p>Kelola akun login staf, tutor, dan akses portal. Sandi awal: <code>{initialPassword}</code></p>
+            <p>Ekspor semua akun login aktif. Kolom sandi kosong jika akun memakai sandi pribadi.</p>
           </div>
           <div className="button-group">
+            <a className="button secondary" href="/api/export?type=akun" download><ArrowDownToLine size={15} />Ekspor Akun (.xls)</a>
             <button type="button" className="button primary" disabled={busy} onClick={() => openGenerateModal()}>
               <Sparkles size={15} />Generate Akses
             </button>
@@ -559,13 +538,6 @@ export function UsersPanel({
                   >
                     <ArrowDownToLine size={14} />Unduh Template GTK (.xlsx)
                   </a>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => { setMoreOpen(false); exportStaffCsv(); }}
-                  >
-                    <ArrowDownToLine size={14} />Ekspor Akun Staf (.csv)
-                  </button>
                 </div>
               )}
             </div>
@@ -686,119 +658,88 @@ export function UsersPanel({
         {/* Daftar Staf & Tutor */}
         {tab === "staff" && (
           <div className="users-list-wrap">
-            {pagedStaff.length > 0 ? (
-              <div className="users-list">
-                {pagedStaff.map(u => {
-                  const codes = [...new Set([
-                    ...data.subjects.filter(s => s.teacherId === u.id).map(s => s.code),
-                    ...data.assignments.filter(a => a.userId === u.id).map(a => data.subjects.find(s => s.id === a.subjectId)?.code ?? "")
-                  ].filter(Boolean))];
-                  const waliRooms = activeClasses.filter(c => c.waliId === u.id).map(c => c.name);
-                  const cleanEmail = isSyntheticEmail(u.email) ? "" : u.email;
-                  const needsGenerate = !u.hasPassword || !u.username;
-                  const isSelf = u.id === data.user.id;
-                  const effectiveRoles = [
-                    ...accountRoles(u).map(r => ROLE_LABELS[r] || r),
-                    ...(waliRooms.length > 0 && !accountRoles(u).includes("wali") ? ["Wali Kelas"] : [])
-                  ];
-                  const displayName = formatPersonName(u);
-                  return (
-                    <div key={u.id} className={`user-row ${!u.active ? "is-inactive" : ""}`}>
-                      <div className="user-row-main">
-                        <div className={`user-avatar ${avatarTone(u.role)}`} aria-hidden="true">
-                          {initialsOf(u.name)}
-                        </div>
-                        <div className="user-row-info">
-                          <div className="user-row-title">
-                            <strong>{displayName}</strong>
-                            <span className={`ta-pill with-dot ${!u.active ? "neutral" : needsGenerate ? "amber" : "green"}`}>
-                              <i />
-                              {!u.active ? "Nonaktif" : needsGenerate ? "Belum digenerate" : "Aktif"}
-                            </span>
-                          </div>
-                          <div className="user-row-meta">
-                            {u.username ? (
-                              <button
-                                type="button"
-                                className="user-handle-btn"
-                                title={`Salin username ${u.username}`}
-                                aria-label={`Salin ${u.username}`}
-                                onClick={() => {
-                                  void navigator.clipboard?.writeText(u.username || "");
-                                  onToast(`Username "${u.username}" disalin.`);
-                                }}
-                              >
-                                <span className="username-mono">@{u.username}</span>
-                                <Copy size={12} />
-                              </button>
-                            ) : (
-                              <span className="user-meta-muted">Belum ada username</span>
-                            )}
-                            {effectiveRoles.map(roleLabel => (
-                              <span key={roleLabel} className="user-role-tag">{roleLabel}</span>
-                            ))}
-                            {waliRooms.length > 0 && (
-                              <span className="user-meta-detail">Wali: {waliRooms.join(", ")}</span>
-                            )}
-                            {codes.length > 0 && (
-                              <span className="user-meta-detail">Mapel: {codes.join(", ")}</span>
-                            )}
-                            {u.nip && <span className="user-meta-detail">NIP {u.nip}</span>}
-                            {cleanEmail && (
-                              <span className="user-meta-detail"><SafeEmail email={cleanEmail} /></span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="user-row-actions">
-                        <button
-                          type="button"
-                          className={`button tiny ${needsGenerate ? "primary" : "secondary"}`}
-                          disabled={busy || !u.active}
-                          onClick={() => void generateSingle(u)}
-                          title={needsGenerate ? "Buat username & sandi awal" : "Reset kata sandi ke sandi awal"}
-                        >
-                          <KeyRound size={13} />{needsGenerate ? "Generate" : "Reset Sandi"}
-                        </button>
-                        {data.user.role === "admin" && !data.impersonator && !isSelf && u.active && (
-                          <button
-                            type="button"
-                            className="button tiny secondary"
-                            disabled={busy}
-                            onClick={() => void loginAsUser(u)}
-                            title={`Masuk sebagai ${displayName}`}
-                          >
-                            <LogIn size={13} />Login As
-                          </button>
-                        )}
-                        <button
-                          type="button"
-                          className="icon-button"
-                          title="Sunting pengguna"
-                          aria-label={`Sunting ${u.name}`}
-                          onClick={() => onEditUser(u)}
-                        >
-                          <Pencil size={15} />
-                        </button>
-                        {!isSelf && (
-                          <button
-                            type="button"
-                            className="icon-button danger-icon"
-                            title="Hapus pengguna"
-                            aria-label={`Hapus ${u.name}`}
-                            disabled={busy}
-                            onClick={() => void deleteUser(u)}
-                          >
-                            <Trash2 size={15} />
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
+            {pagedStaff.length > 0 ? (() => {
+              const adminStaff = pagedStaff.filter(u => ["admin","operator","kepala"].includes(u.role));
+              const tutorStaff = pagedStaff.filter(u => !["admin","operator","kepala"].includes(u.role));
+              const renderTable = (rows: typeof pagedStaff, title: string, subtitle: string) => (
+                <div className="table-scroll" style={{ marginBottom: 14 }}>
+                  <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)", background: "var(--surface-alt)" }}>
+                    <strong style={{ fontSize: 13 }}>{title}</strong>
+                    <span className="muted" style={{ marginLeft: 8, fontSize: 12 }}>{subtitle}</span>
+                  </div>
+                  <table className="responsive-table ta-table">
+                    <thead>
+                      <tr>
+                        <th style={{ width: 54 }}>NO</th>
+                        <th>NAMA</th>
+                        <th>USERNAME</th>
+                        <th>PERAN</th>
+                        <th>STATUS</th>
+                        <th style={{ textAlign: "right" }}>AKSI</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {rows.map((u, idx) => {
+                        const codes = [...new Set([
+                          ...data.subjects.filter(s => s.teacherId === u.id).map(s => s.code),
+                          ...data.assignments.filter(a => a.userId === u.id).map(a => data.subjects.find(s => s.id === a.subjectId)?.code ?? "")
+                        ].filter(Boolean))];
+                        const waliRooms = activeClasses.filter(c => c.waliId === u.id).map(c => c.name);
+                        const cleanEmail = isSyntheticEmail(u.email) ? "" : u.email;
+                        const needsGenerate = !u.hasPassword || !u.username;
+                        const isSelf = u.id === data.user.id;
+                        const effectiveRoles = [
+                          ...accountRoles(u).map(r => ROLE_LABELS[r] || r),
+                          ...(waliRooms.length > 0 && !accountRoles(u).includes("wali") ? ["Wali Kelas"] : [])
+                        ];
+                        const displayName = formatPersonName(u);
+                        return (
+                          <tr key={u.id}>
+                            <td data-label="No" className="ta-no-cell">{idx + 1}</td>
+                            <td data-label="Nama">
+                              <strong className="ta-user-name">{displayName}</strong>
+                              <small className="cell-sub">{u.nip ? `NIP ${u.nip}` : (cleanEmail ? cleanEmail : "?")}{waliRooms.length ? ` ? Wali: ${waliRooms.join(", ")}` : ""}{codes.length ? ` ? Mapel: ${codes.join(", ")}` : ""}</small>
+                            </td>
+                            <td data-label="Username">{u.username ? <span className="username-mono">@{u.username}</span> : <span className="muted">Belum ada</span>}</td>
+                            <td data-label="Peran">{effectiveRoles.map(r => <span key={r} className="badge neutral" style={{ marginRight: 4, marginBottom: 2 }}>{r}</span>)}</td>
+                            <td data-label="Status">
+                              {(() => { const lastSeen = (u as any).lastSeenAt as string; const isOnline = !!lastSeen && (Date.now() - new Date(lastSeen).getTime() < 10 * 60 * 1000); return (<div style={{ display: "grid", gap: 4 }}><span className={`badge ${!u.active ? "neutral" : needsGenerate ? "amber" : "green"}`}>{!u.active ? "Nonaktif" : needsGenerate ? "Belum digenerate" : "Aktif"}</span><span className={`badge ${isOnline ? "green" : "neutral"}`} style={{ fontSize: 10 }}>{isOnline ? "● Online" : "● Offline"}</span></div>); })()}
+                            </td>
+                            <td data-label="Aksi" style={{ textAlign: "right" }}>
+                              <div className="row-actions" style={{ justifyContent: "flex-end" }}>
+                                <button type="button" className={`button tiny ${needsGenerate ? "primary" : "secondary"}`} disabled={busy || !u.active} onClick={() => void generateSingle(u)} title={needsGenerate ? "Buat username & sandi awal" : "Reset kata sandi ke sandi awal"}>
+                                  <KeyRound size={13} />{needsGenerate ? "Generate" : "Reset"}
+                                </button>
+                                {data.user.role === "admin" && !data.impersonator && !isSelf && u.active && (
+                                  <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void loginAsUser(u)} title={`Masuk sebagai ${displayName}`}>
+                                    <LogIn size={13} />Login As
+                                  </button>
+                                )}
+                                <button type="button" className="icon-button" title="Sunting pengguna" aria-label={`Sunting ${u.name}`} onClick={() => onEditUser(u)}>
+                                  <Pencil size={15} />
+                                </button>
+                                {!isSelf && (
+                                  <button type="button" className="icon-button danger-icon" title="Hapus pengguna" aria-label={`Hapus ${u.name}`} disabled={busy} onClick={() => void deleteUser(u)}>
+                                    <Trash2 size={15} />
+                                  </button>
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              );
+              return (
+                <div>
+                  {adminStaff.length > 0 && renderTable(adminStaff, "Admin", adminStaff.length + " akun")}
+                  {tutorStaff.length > 0 && renderTable(tutorStaff, "Tutor", tutorStaff.length + " akun")}
+                </div>
+              );
+            })()
+            : (
               <div className="empty">
                 <div className="empty-icon"><ShieldCheck size={24} strokeWidth={1.5} /></div>
                 <h3>Tidak ada pengguna ditemukan</h3>
@@ -810,6 +751,8 @@ export function UsersPanel({
 
         {/* Daftar Siswa */}
         {tab === "students" && (
+          <>
+          <StudentAccountsManager classNameById={className} />
           <div className="table-scroll">
             <table className="responsive-table ta-table">
               <thead>
@@ -871,6 +814,7 @@ export function UsersPanel({
               </div>
             )}
           </div>
+          </>
         )}
 
         {/* Daftar Orang Tua / Wali */}
@@ -1153,7 +1097,7 @@ export function UsersPanel({
                     type="button"
                     className="button tiny secondary"
                     onClick={() => {
-                      const text = genStaffResult.map((r, i) => `${i + 1}\t${r.username}\t${r.name}\t${initialPassword}`).join("\n");
+                      const text = genStaffResult.map((r, i) => `${i + 1}\t${r.username}\t${r.name}\t${r.usesInitialPassword ? initialPassword : ""}`).join("\n");
                       void navigator.clipboard?.writeText(text);
                       onToast("Daftar username disalin ke papan klip.");
                     }}
@@ -1176,7 +1120,7 @@ export function UsersPanel({
                         <td>{i + 1}</td>
                         <td><span className="username-mono">{r.username}</span></td>
                         <td><strong>{r.name}</strong></td>
-                        <td><code>{initialPassword}</code></td>
+                        <td><code>{r.usesInitialPassword ? initialPassword : "—"}</code></td>
                       </tr>
                     ))}
                   </tbody>

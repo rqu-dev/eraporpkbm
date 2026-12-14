@@ -1,4 +1,5 @@
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { currentSession, needsSetup } from "@/lib/auth";
 import { sanitizeHost } from "@/lib/request";
 import { all, institution } from "@/lib/db";
@@ -25,7 +26,9 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
     return <AuthScreen setup={setup} semesters={semesters} semester={profile.semester} />;
   }
 
+  if (user.role === "siswa") redirect("/siswa");
   const view = (await searchParams).view || "dashboard";
+  if ((view === "grades" || view === "assessments") && !["tutor", "wali"].includes(user.role)) redirect("/?view=reports");
   if (view === "select-pkbm") {
     const profile = institution();
     const classrooms = all<Classroom>("classrooms");

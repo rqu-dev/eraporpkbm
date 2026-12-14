@@ -235,9 +235,9 @@ export function ReferencePanel({
                     onChange={e => { setProgramFilter(e.target.value); setOffset(0); }}
                   >
                     <option value="">Semua Paket (A, B, C)</option>
-                    <option value="A">Paket A (Setara SD)</option>
-                    <option value="B">Paket B (Setara SMP)</option>
-                    <option value="C">Paket C (Setara SMA)</option>
+                    <option value="A">Paket A</option>
+                    <option value="B">Paket B</option>
+                    <option value="C">Paket C</option>
                   </select>
                 </div>
               )}
@@ -422,9 +422,9 @@ export function ReferencePanel({
               <label>
                 Jenjang Paket <span className="required">*</span>
                 <select name="program">
-                  <option value="A">Paket A (Setara SD)</option>
-                  <option value="B">Paket B (Setara SMP)</option>
-                  <option value="C">Paket C (Setara SMA)</option>
+                  <option value="A">Paket A</option>
+                  <option value="B">Paket B</option>
+                  <option value="C">Paket C</option>
                 </select>
               </label>
               <label>

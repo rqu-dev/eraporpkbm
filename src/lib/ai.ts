@@ -101,7 +101,8 @@ export function defaultAiConfig(): AiConfig {
       operator: { enabled: false, generateTp: false, analyzeLearning: false, draftDescription: false, dailyLimit: 10 },
       tutor: { enabled: true, generateTp: true, analyzeLearning: true, draftDescription: true, dailyLimit: 30 },
       wali: { enabled: true, generateTp: false, analyzeLearning: true, draftDescription: true, dailyLimit: 25 },
-      kepala: { enabled: true, generateTp: false, analyzeLearning: true, draftDescription: false, dailyLimit: 30 }
+      kepala: { enabled: true, generateTp: false, analyzeLearning: true, draftDescription: false, dailyLimit: 30 },
+      siswa: { enabled: false, generateTp: false, analyzeLearning: false, draftDescription: false, dailyLimit: 0 }
     }
   };
 }
@@ -149,7 +150,8 @@ const aiConfigSchema = z.object({
     operator: rolePolicySchema,
     tutor: rolePolicySchema,
     wali: rolePolicySchema,
-    kepala: rolePolicySchema
+    kepala: rolePolicySchema,
+    siswa: rolePolicySchema
   })
 });
 
@@ -597,4 +599,38 @@ export async function analyzeLearningWithAi(user: Account, raw: unknown): Promis
       atRiskCount: atRiskStudents.length
     }
   };
+}
+
+export async function generateTutorReminderWithAi(user: Account, raw: unknown): Promise<{ provider: AiProvider; message: string }> {
+  const { config, usageKey, used } = assertAiAccess(user, "analyzeLearning");
+  if (!["admin", "operator", "kepala"].includes(user.role)) throw new Error("Hanya admin/operator/kepala yang dapat membuat pengingat tutor.");
+  const input = z.object({
+    targetName: z.string().trim().max(120).optional(),
+    items: z.array(z.string().trim().min(1).max(220)).max(30).default([])
+  }).parse(raw || {});
+  const items = input.items.length ? input.items : ["Belum ada rincian kekurangan yang dikirim."];
+  const scope = input.targetName ? `untuk ${input.targetName}` : "untuk tutor";
+  const local = `Yth. ${input.targetName || "Bapak/Ibu Tutor"},\n\nMohon bantuan untuk melengkapi data berikut:\n${items.map((it, i) => `${i + 1}. ${it}`).join("\n")}\n\nSilakan lengkapi pada aplikasi e-Rapor PKBM agar proses penilaian dan rapor berjalan lancar. Terima kasih.`;
+  let message = local;
+  let usedProvider: AiProvider = "local";
+  if (config.provider !== "local" && config.hasApiKey) {
+    const prompt = [
+      "Buatkan pesan pengingat singkat, sopan, dan jelas dalam Bahasa Indonesia untuk tutor PKBM.",
+      `Target: ${scope}`,
+      "Daftar yang belum terisi:",
+      ...items.map((it, i) => `${i + 1}. ${it}`),
+      "Kembalikan HANYA JSON valid: {\"message\":\"...\"}"
+    ].join("\n");
+    const rawText = await callExternalLlm(config, prompt);
+    if (rawText) {
+      try {
+        const match = rawText.match(/\{[\s\S]*\}/);
+        const parsed = JSON.parse(match ? match[0] : rawText) as { message?: string };
+        if (parsed.message && parsed.message.trim()) { message = parsed.message.trim().slice(0, 2000); usedProvider = config.provider; }
+      } catch {}
+    }
+  }
+  recordAiUsage(usageKey, used);
+  audit(user.name, "AI: Pengingat tutor", `${scope} (${usedProvider})`);
+  return { provider: usedProvider, message };
 }

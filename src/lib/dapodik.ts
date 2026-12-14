@@ -36,6 +36,7 @@ const gtkEntry = z.object({
   titleSuffix: z.string().max(80).optional().default(""),
   email: z.email().max(254),
   role: z.enum(["admin", "operator", "tutor", "wali", "kepala"]),
+  extraRoles: z.array(z.enum(["admin", "operator", "tutor", "wali", "kepala"])).max(5).optional().default([]),
   nip: z.string().max(30)
 });
 // NISN sumber dilonggarkan menjadi digit 0–20; input lokal tetap memakai aturan yang sama
@@ -59,6 +60,8 @@ const lessonEntry = z.object({
 // dan baris tanpa ID stabil memakai sidik jari isi agar tetap tersimpan apa adanya.
 const ekskulEntry = z.object({
   id: externalId,
+  semester: z.string().max(80).optional(),
+  studentId: externalId.optional(),
   rombelId: z.string().max(120).default(""),
   anggotaRombelId: z.string().max(120).default(""),
   name: z.string().max(300).default(""),
@@ -71,6 +74,7 @@ const payloadSchema = z.object({
     npsn: z.string().min(1).max(30),
     address: z.string().max(1000),
     nss: z.string().max(300).optional(),
+    postalCode: z.string().max(20).optional(),
     village: z.string().max(300).optional(),
     district: z.string().max(300).optional(),
     province: z.string().max(300).optional(),
@@ -85,7 +89,8 @@ const payloadSchema = z.object({
   students: z.array(studentEntry).max(20000),
   gtk: z.array(gtkEntry).max(2000),
   lessons: z.array(lessonEntry).max(20000).default([]),
-  eks: z.array(ekskulEntry).max(20000).default([])
+  eks: z.array(ekskulEntry).max(20000).default([]),
+  ekskulGroups: z.array(z.object({ semester: z.string().max(80), name: z.string().min(1).max(300) })).max(20000).optional()
 });
 type Payload = z.infer<typeof payloadSchema>;
 type Stage = { id: string; at: string; counts: Record<string, number>; payload: Payload; url:string; semester:string; warnings?: string[] };
@@ -173,13 +178,14 @@ export function mapEkskul(rows: Record<string, unknown>[], options: { mode: "sem
       const anggota = String(row.anggota_rombel_id || "").trim();
       if (anggota && options.memberIds.size && !options.memberIds.has(anggota)) continue;
     }
-    const id = [row.nilai_ekstrakurikuler_id, row.ekstrakurikuler_id, row.id]
+    const id = [row.nilai_ekstrakurikuler_id, row.id]
       .map(v => String(v ?? "").trim()).find(v => externalId.safeParse(v).success)
       || createHash("sha256").update(JSON.stringify(row)).digest("hex").slice(0, 40);
     if (seen.has(id)) continue;
     seen.add(id);
     out.push({
       id,
+      semester: /^\d{4}[12]$/.test(String(row.semester_id ?? "")) ? semesterFromId(String(row.semester_id)) : undefined,
       rombelId: String(row.rombongan_belajar_id ?? "").trim(),
       anggotaRombelId: String(row.anggota_rombel_id ?? "").trim(),
       name: String(row.nama_ekskul ?? row.nama ?? "").trim(),
@@ -322,10 +328,14 @@ function schoolProfile(school: WsRow, ptks: WsRow[]) {
       })
     : namedHead;
   const email = column(school, "email");
+  const street = column(school, "alamat_jalan");
+  const city = column(school, "kabupaten_kota", "kota");
+  const fullAddress = street && city && !street.toLowerCase().includes(city.toLowerCase()) ? `${street}, ${city}` : (street || city);
   return payloadSchema.shape.institution.parse({
     name: column(school, "nama"), npsn: column(school, "npsn"), nss: column(school, "nss"),
-    address: column(school, "alamat_jalan"), village: column(school, "desa_kelurahan"),
-    district: column(school, "kecamatan"), city: column(school, "kabupaten_kota", "kota"),
+    postalCode: column(school, "kode_pos"),
+    address: fullAddress || street, village: column(school, "desa_kelurahan"),
+    district: column(school, "kecamatan"), city,
     province: column(school, "provinsi"), website: column(school, "website"),
     phone: column(school, "nomor_telepon"), email: z.email().safeParse(email).success ? email : "",
     head: headName, headNip: column(head || {}, "nip") || column(school, "nip_kepala_sekolah")
@@ -400,6 +410,7 @@ async function fetchDapodik(config: Connection, npsn: string, bearer: string, mo
   };
 
   // Pass 1: Rombel utama (reguler)
+  const ekskulGroups: NonNullable<Payload["ekskulGroups"]> = [];
   for (const row of rombelRows) {
     const id = String(row.rombongan_belajar_id || "").trim();
     const name = String(row.nama || "").trim();
@@ -407,7 +418,10 @@ async function fetchDapodik(config: Connection, npsn: string, bearer: string, mo
     if (!name) throw new Error("Terdapat rombel tanpa nama pada Dapodik.");
     const label = semesterFromId(String(row.semester_id || ""));
     if (mode === "semester" && label !== active) continue;
-    if (isEkskulRombel(row)) continue;
+    if (isEkskulRombel(row)) {
+      ekskulGroups.push({ semester: label, name });
+      continue;
+    }
     const level = rombelLevel(row);
     const program = deriveProgram(`${row.jurusan_id_str || ""} ${row.kurikulum_id_str || ""} ${name}`, level);
     if (isElectiveRombel(row)) {
@@ -500,13 +514,15 @@ async function fetchDapodik(config: Connection, npsn: string, bearer: string, mo
     const name = String(row.nama || "").trim();
     if (!name) throw new Error("Terdapat PTK tanpa nama pada Dapodik.");
     const { titlePrefix, titleSuffix } = gtkTitles(row);
+    const role = gtkRole(String(row.jenis_ptk_id_str || "")) as "admin" | "operator" | "tutor" | "wali" | "kepala";
     gtk.push({
       id,
       name,
       titlePrefix,
       titleSuffix,
       email: gtkEmail(row, id),
-      role: gtkRole(String(row.jenis_ptk_id_str || "")),
+      role,
+      extraRoles: role === "kepala" ? ["tutor"] : [],
       nip: String(row.nip || row.nuptk || "").trim().slice(0, 30)
     });
   }
@@ -519,15 +535,28 @@ async function fetchDapodik(config: Connection, npsn: string, bearer: string, mo
   let eks: Payload["eks"] = [];
   try {
     const memberIds = new Set<string>();
+    const enrollments = new Map<string, { studentId: string; semester: string; rombelId: string } | null>();
     for (const row of rombelRows) {
-      if (!rombelIds.has(String(row.rombongan_belajar_id || "").trim())) continue;
+      const rombelId = String(row.rombongan_belajar_id || "").trim();
+      if (!rombelIds.has(rombelId) && !isEkskulRombel(row)) continue;
+      const semester = semesterFromId(String(row.semester_id));
+      if (mode === "semester" && semester !== active) continue;
       for (const member of links(row, "anggota_rombel")) {
         const anggota = String(member.anggota_rombel_id ?? "").trim();
-        if (anggota) memberIds.add(anggota);
+        if (!anggota) continue;
+        memberIds.add(anggota);
+        const studentId = String(member.peserta_didik_id ?? "").trim();
+        if (studentId) enrollments.set(anggota, enrollments.has(anggota) ? null : { studentId, semester, rombelId });
       }
     }
     const eksRows = await wsRows(root, "getNilai", npsn, bearer, { table: "ekskul" });
     eks = mapEkskul(eksRows, { mode, activeSemesterId: semesterIdFromLabel(active), memberIds });
+    for (const entry of eks) {
+      const member = enrollments.get(entry.anggotaRombelId);
+      if (!member || (entry.semester && entry.semester !== member.semester) || (entry.rombelId && entry.rombelId !== member.rombelId)) continue;
+      entry.semester = member.semester;
+      entry.studentId = member.studentId;
+    }
   } catch (error) {
     warnings.push(`Ekstrakurikuler tidak dapat ditarik: ${error instanceof Error ? error.message : String(error)}`);
   }
@@ -547,7 +576,7 @@ async function fetchDapodik(config: Connection, npsn: string, bearer: string, mo
   if (missing.length) warnings.push(`Identitas pelengkap belum lengkap. Jumlah peserta dengan kolom kosong dari sumber: ${missing.join("; ")}. Periksa di Dapodik lalu tarik ulang bila tersedia.`);
   const payload = payloadSchema.parse({
     institution: schoolProfile(school, ptkRows),
-    classrooms, students, gtk, lessons, eks
+    classrooms, students, gtk, lessons, eks, ekskulGroups
   });
   validateRelations(payload);
   return { payload, skipped, warnings };
@@ -744,7 +773,7 @@ export function syncSubjectsFromDapodikLessons(
           : "Umum";
     const tutorCandidate = lesson.teacherPtkId ? accountByPtk.get(lesson.teacherPtkId) || "" : "";
     const tutorAccount = tutorCandidate ? users.get(tutorCandidate) : undefined;
-    const validTutorId = tutorAccount && accountRoles(tutorAccount).some(r => r === "tutor" || r === "admin") ? tutorAccount.id : "";
+    const validTutorId = tutorAccount && accountRoles(tutorAccount).some(r => r === "tutor" || r === "admin" || r === "kepala") ? tutorAccount.id : "";
     const dapodikId = /^[0-9]+$/.test(code) ? code : undefined;
 
     if (!subject) {
@@ -830,9 +859,9 @@ export async function dapodikAction(user: Account, action: string, data: Record<
         titlePrefix,
         titleSuffix,
         email: gtkEmail(row, id),
-        role: gtkRole(String(row.jenis_ptk_id_str || "")),
+        role: gtkRole(String(row.jenis_ptk_id_str || "")) as Role,
         nip: String(row.nip || row.nuptk || "").trim().slice(0, 30)
-      });
+      } as any);
     }
     return transaction(() => {
       const res = syncDapodikGtk(user, gtkRecords);
@@ -1007,7 +1036,18 @@ export async function dapodikAction(user: Account, action: string, data: Record<
       }
       // Pembelajaran dan ekskul tersimpan apa adanya; mapel & penugasan ikut diselaraskan.
       setSetting("dapodikLessons", payload.lessons);
-      setSetting("dapodikEkskul", payload.eks);
+      const ekskulUnavailable = stage.warnings?.some(w => w.startsWith("Ekstrakurikuler tidak dapat ditarik"));
+      if (!ekskulUnavailable) setSetting("dapodikEkskul", payload.eks);
+      if (payload.ekskulGroups) {
+        const semesters = new Set([stage.semester, ...payload.classrooms.map(c => c.semester), ...payload.ekskulGroups.map(g => g.semester), ...payload.eks.flatMap(g => g.semester ? [g.semester] : [])]);
+        for (const semester of semesters) {
+          const names = payload.ekskulGroups.filter(g => g.semester === semester).map(g => g.name);
+          const gradeNames = ekskulUnavailable ? setting<string[]>(`dapodikEkskulGrades:${semester}`, []) : payload.eks.filter(g => g.semester === semester && g.name).map(g => g.name);
+          setSetting(`dapodikEkskulGrades:${semester}`, [...new Set(gradeNames)]);
+          if (!ekskulUnavailable) setSetting(`dapodikEkskulResults:${semester}`, payload.eks.filter(g => g.semester === semester && g.studentId && g.name));
+          setSetting(`dapodikEkskulCatalog:${semester}`, [...new Set([...names, ...gradeNames])].sort((a, b) => a.localeCompare(b, "id")));
+        }
+      }
       const syncedSubjects = syncSubjectsFromDapodikLessons(payload.lessons, savedClasses, accountByPtk);
       const merged = consolidateElectiveClassroomsInTx();
       const lastCounts: Record<string, number> = { classrooms: payload.classrooms.length, students: payload.students.length, gtk: payload.gtk.length, lessons: payload.lessons.length, eks: payload.eks.length };

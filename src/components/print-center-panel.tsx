@@ -35,6 +35,7 @@ export function PrintCenterPanel({
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
   const [paper, setPaper] = useState<"a4" | "f4" | "letter">("a4");
+  const [format, setFormat] = useState("archive");
   const [ml, setMl] = useState(20);
   const [mr, setMr] = useState(20);
   const [mt, setMt] = useState(20);
@@ -43,11 +44,10 @@ export function PrintCenterPanel({
   const [part, setPart] = useState("all");
   const [footer, setFooter] = useState(true);
   const [sigMode, setSigMode] = useState<"none" | "image">("none");
-  const [ksPos, setKsPos] = useState<"sejajar" | "bawah-tengah">(
-    data.institution.signatureLayout === "sejajar-3-kolom" ? "sejajar" : "bawah-tengah"
-  );
+  const [ksPos, setKsPos] = useState<"sejajar" | "bawah-tengah" | "">("");
   const [waliNameMode, setWaliNameMode] = useState<"show" | "blank">("show");
   const [nipMode, setNipMode] = useState<"hide" | "show">("hide");
+  const [watermark, setWatermark] = useState<"none" | "logo">("none");
   const [search, setSearch] = useState("");
   const [reportTab, setReportTab] = useState<"print" | "calendar">("print");
   const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "published" | "draft">("all");
@@ -82,6 +82,7 @@ export function PrintCenterPanel({
   function buildParams(extra: Record<string, string>) {
     const p = new URLSearchParams({
       paper,
+      format,
       part,
       footer: footer ? "1" : "0",
       ml: String(ml),
@@ -93,6 +94,7 @@ export function PrintCenterPanel({
       ksPos,
       waliNameMode,
       nipMode,
+      watermark,
       ...extra
     });
     return p.toString();
@@ -378,7 +380,7 @@ export function PrintCenterPanel({
 
   if (mode === "report") {
     const paperLabel = paper === "a4" ? "A4" : paper === "f4" ? "F4" : "Letter";
-    const ksLabel = ksPos === "bawah-tengah" ? "TTD Kepala bawah tengah" : "TTD sejajar";
+    const ksLabel = !ksPos ? "TTD sesuai format rapor" : ksPos === "bawah-tengah" ? "TTD Kepala bawah tengah" : "TTD sejajar";
     const isSingleClassWali = activeClasses.length === 1 && (data.user.role === "wali" || data.user.role === "tutor");
     return (
       <div className="stack print-reports-view">
@@ -571,6 +573,13 @@ export function PrintCenterPanel({
                   <span className="eyebrow">KERTAS, MARGIN &amp; HALAMAN</span>
                   <div className="print-settings-grid">
                     <label>
+                      Format cetak
+                      <select value={format} onChange={e => setFormat(e.target.value)}>
+                        <option value="archive">Sesuai versi rapor terbit</option>
+                        <option value="km">KM Paket A/B/C (termasuk arsip lama)</option>
+                      </select>
+                    </label>
+                    <label>
                       Ukuran Kertas
                       <select value={paper} onChange={e => setPaper(e.target.value as "a4" | "f4" | "letter")}>
                         <option value="a4">A4 (210 × 297 mm)</option>
@@ -621,6 +630,7 @@ export function PrintCenterPanel({
                     <label>
                       Posisi Tanda Tangan KS
                       <select value={ksPos} onChange={e => setKsPos(e.target.value as "sejajar" | "bawah-tengah")}>
+                        <option value="">Sesuai format rapor</option>
                         <option value="bawah-tengah">Di Bawah Tengah (Resmi 2 Baris)</option>
                         <option value="sejajar">Sejajar Wali Kelas</option>
                       </select>
@@ -637,6 +647,13 @@ export function PrintCenterPanel({
                       <select value={nipMode} onChange={e => setNipMode(e.target.value as "hide" | "show")}>
                         <option value="hide">Tanpa NIP</option>
                         <option value="show">Tampilkan NIP</option>
+                      </select>
+                    </label>
+                    <label>
+                      Watermark logo PKBM
+                      <select value={watermark} onChange={e => setWatermark(e.target.value as "none" | "logo")}>
+                        <option value="none">Tanpa watermark</option>
+                        <option value="logo">Tampilkan watermark logo</option>
                       </select>
                     </label>
                   </div>
@@ -909,6 +926,7 @@ export function PrintCenterPanel({
             <label>
               Posisi Tanda Tangan KS
               <select value={ksPos} onChange={e => setKsPos(e.target.value as "sejajar" | "bawah-tengah")}>
+                <option value="">Sesuai format rapor</option>
                 <option value="bawah-tengah">Di Bawah Tengah (Resmi 2 Baris)</option>
                 <option value="sejajar">Sejajar Wali Kelas</option>
               </select>
@@ -925,6 +943,13 @@ export function PrintCenterPanel({
               <select value={nipMode} onChange={e => setNipMode(e.target.value as "hide" | "show")}>
                 <option value="hide">Tanpa NIP</option>
                 <option value="show">Tampilkan NIP</option>
+              </select>
+            </label>
+            <label>
+              Watermark logo PKBM
+              <select value={watermark} onChange={e => setWatermark(e.target.value as "none" | "logo")}>
+                <option value="none">Tanpa watermark</option>
+                <option value="logo">Tampilkan watermark logo</option>
               </select>
             </label>
             <label>

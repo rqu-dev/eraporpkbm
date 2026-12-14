@@ -60,8 +60,10 @@ export function ReportsPanel({
   const [search, setSearch] = useState("");
   const [programFilter, setProgramFilter] = useState("");
   const canGenerate = ["admin", "wali", "kepala"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
-  const selectedClass = activeClasses.find(c => c.id === classroomId);
-  const matrixClass = selectedClass || activeClasses[0];
+  const packageClasses = activeClasses.filter(c => !programFilter || c.program === programFilter);
+  const selectedClass = packageClasses.find(c => c.id === classroomId);
+  const filteredClasses = packageClasses.filter(c => !classroomId || c.id === classroomId);
+  const matrixClass = selectedClass || filteredClasses[0];
   const matrixStudents = matrixClass
     ? activeStudents.filter(s => s.classroomId === matrixClass.id).sort((a, b) => a.name.localeCompare(b.name, "id", { sensitivity: "base" }))
     : [];
@@ -110,7 +112,7 @@ export function ReportsPanel({
   });
 
   // 2. Progres per Kelas
-  const classRows = activeClasses.filter(c => !programFilter || c.program === programFilter).map(c => {
+  const classRows = filteredClasses.map(c => {
     const members = activeStudents.filter(s => s.classroomId === c.id);
     const subjs = activeSubjects.filter(m => m.program === c.program);
     const expected = members.length * subjs.length;
@@ -132,10 +134,10 @@ export function ReportsPanel({
 
   // 3. Progres per Guru / Tutor
   const tutorRows = data.users
-    .filter(u => u.active && accountRoles(u).some(r => ["tutor", "admin"].includes(r)))
+    .filter(u => u.active && accountRoles(u).some(r => ["tutor", "wali"].includes(r)))
     .map(u => {
       const pairs: { classroom: Classroom; subject: Subject }[] = [];
-      for (const c of activeClasses) {
+      for (const c of filteredClasses) {
         for (const s of activeSubjects.filter(m => m.program === c.program)) {
           const explicit = data.assignments.find(a => a.classroomId === c.id && a.subjectId === s.id);
           const ownerId = explicit?.userId || s.teacherId;
@@ -191,8 +193,8 @@ export function ReportsPanel({
       <section className="card">
         <div className="card-heading">
           <div>
-            <h2>Status Penilaian &amp; Generate Rapor · {semester}</h2>
-            <p>Snapshot rapor terbit tersimpan permanen · koreksi setelah terbit melalui revisi baru</p>
+            <h2>Status Penilaian &amp; Rapor · {semester}</h2>
+            <p>Pantau kelengkapan nilai, lalu generate rapor saat data sudah siap.</p>
           </div>
           <div className="button-group">
             {canGenerate && selectedClass && (
@@ -222,37 +224,31 @@ export function ReportsPanel({
           </div>
         </div>
 
-        <div className="subtab-bar">
-          <button type="button" className={`subtab-btn ${tab === "students" ? "active" : ""}`} onClick={() => setTab("students")}>
-            {isWaliFocus ? `Siswa Rombel (${activeStudents.length})` : `Per Siswa / Warga (${activeStudents.length})`}
-          </button>
-          <button type="button" className={`subtab-btn ${tab === "matrix" ? "active" : ""}`} onClick={() => setTab("matrix")}>
-            Review Nilai Kelas
-          </button>
-          {(!isWaliFocus || activeClasses.length > 1) && <button type="button" className={`subtab-btn ${tab === "classes" ? "active" : ""}`} onClick={() => setTab("classes")}>
-            Per Kelas / Rombel ({activeClasses.length})
-          </button>}
-          {!isWaliFocus && <button type="button" className={`subtab-btn ${tab === "packages" ? "active" : ""}`} onClick={() => setTab("packages")}>
-            Per Jenjang Paket ({programs.length})
-          </button>}
-          {!isWaliFocus && <button type="button" className={`subtab-btn ${tab === "tutors" ? "active" : ""}`} onClick={() => setTab("tutors")}>
-            Per Guru / Tutor ({tutorRows.length})
-          </button>}
+        <div className="filters" style={{ paddingTop: 10, paddingBottom: 10, alignItems: "center", gap: 10 }}>
+          <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent", flex: "1 1 320px" }}>
+            <button type="button" className={`subtab-btn ${tab === "students" ? "active" : ""}`} onClick={() => setTab("students")}>Siswa ({activeStudents.length})</button>
+            <button type="button" className={`subtab-btn ${tab === "matrix" ? "active" : ""}`} onClick={() => setTab("matrix")}>Nilai per Mapel</button>
+            {(!isWaliFocus || activeClasses.length > 1) && <button type="button" className={`subtab-btn ${tab === "classes" ? "active" : ""}`} onClick={() => setTab("classes")}>Rombel ({activeClasses.length})</button>}
+            {!isWaliFocus && <button type="button" className={`subtab-btn ${tab === "tutors" ? "active" : ""}`} onClick={() => setTab("tutors")}>Tutor ({tutorRows.length})</button>}
+          </div>
+          {(!isWaliFocus || activeClasses.length > 1) && (
+            <div className="filter-right" style={{ marginLeft: "auto" }}>
+              {!isWaliFocus && <select aria-label="Filter paket" value={programFilter} onChange={e => { setProgramFilter(e.target.value); setClassroom(""); }}>
+                <option value="">Semua paket</option>
+                {programs.map(p => <option key={p} value={p}>Paket {p}</option>)}
+              </select>}
+              <select aria-label="Filter rombel" value={tab === "matrix" ? matrixClass?.id || "" : classroomId} onChange={e => setClassroom(e.target.value)}>
+                {tab !== "matrix" && <option value="">Semua rombel</option>}
+                {packageClasses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+              </select>
+            </div>
+          )}
         </div>
 
         {tab === "matrix" && (
           <div className="stack" style={{ padding: "14px 18px", gap: 16 }}>
             <div className="users-toolbar" style={{ padding: 0, border: 0 }}>
               <div className="users-toolbar-left">
-                <select
-                  aria-label="Pilih rombel matriks nilai"
-                  className="users-class-select"
-                  value={matrixClass?.id || ""}
-                  onChange={e => setClassroom(e.target.value)}
-                >
-                  {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
-                  {!activeClasses.length && <option value="">Belum ada rombel</option>}
-                </select>
                 {matrixClass && (
                   <span className="muted" style={{ fontSize: 12 }}>
                     Wali Kelas: <strong>{personName(matrixClass.waliId)}</strong> · {matrixStudents.length} siswa · {matrixSubjects.length} mapel (hanya baca, nilai hanya diubah tutor pengampu)
@@ -264,32 +260,53 @@ export function ReportsPanel({
             {matrixClass && matrixSubjects.length > 0 ? (
               <>
                 <div>
-                  <strong style={{ display: "block", fontSize: 13, marginBottom: 8 }}>1. Kelengkapan Nilai per Mata Pelajaran</strong>
-                  <p className="muted" style={{ marginBottom: 10, fontSize: 12 }}>Wali kelas dapat memantau nilai yang sudah masuk. Tidak ada verifikasi wajib.</p>
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap", marginBottom: 10 }}>
+                    <div>
+                      <strong style={{ display: "block", fontSize: 14, marginBottom: 4 }}>Status Penilaian Oleh Guru Mapel</strong>
+                      <p className="muted" style={{ margin: 0, fontSize: 12 }}>Pantau jumlah nilai rapor dan deskripsi yang sudah diisi per mata pelajaran pada rombel terpilih.</p>
+                    </div>
+                    {matrixClass && <span className="badge neutral">{matrixClass.name}</span>}
+                  </div>
                   <div className="table-scroll">
                     <table className="responsive-table ta-table">
                       <thead>
                         <tr>
-                          <th>Mata Pelajaran</th>
-                          <th>Tutor Pengampu</th>
-                          <th>Kelengkapan</th>
-                          <th>Status</th>
+                          <th style={{ width: 56 }}>No</th>
+                          <th>Nama Mapel</th>
+                          <th>Rombel</th>
+                          <th style={{ textAlign: "center", minWidth: 140 }}>Nilai Rapor</th>
+                          <th style={{ textAlign: "center", minWidth: 140 }}>Deskripsi</th>
                         </tr>
                       </thead>
                       <tbody>
-                        {matrixSubjects.map(subj => {
-                          const assignedTutorId = data.assignments.find(a => a.classroomId === matrixClass.id && a.subjectId === subj.id)?.userId || subj.teacherId;
+                        {matrixSubjects.map((subj, i) => {
                           const grades = matrixStudents
                             .map(st => data.grades.find(g => g.studentId === st.id && g.subjectId === subj.id && g.semester === semester))
                             .filter((g): g is NonNullable<typeof g> => Boolean(g));
-                          const complete = grades.filter(g => g.score !== null && Boolean(g.description.trim())).length;
-                          const done = complete === matrixStudents.length && matrixStudents.length > 0;
+                          const nilaiCount = grades.filter(g => g.score !== null).length;
+                          const descCount = grades.filter(g => Boolean(g.description?.trim())).length;
+                          const total = matrixStudents.length;
+                          const nilaiPct = total ? Math.round((nilaiCount / total) * 100) : 0;
+                          const descPct = total ? Math.round((descCount / total) * 100) : 0;
+                          const nilaiDone = total > 0 && nilaiCount === total;
+                          const descDone = total > 0 && descCount === total;
                           return (
                             <tr key={subj.id}>
-                              <td data-label="Mapel"><strong>{subj.reportName || subj.name}</strong><small className="cell-sub">{subj.group} ? {subj.skk} SKK</small></td>
-                              <td data-label="Tutor">{personName(assignedTutorId)}</td>
-                              <td data-label="Kelengkapan"><span className={`badge ${done ? "green" : "amber"}`}>{complete}/{matrixStudents.length} siswa</span></td>
-                              <td data-label="Status"><span className={`badge ${done ? "green" : grades.length ? "blue" : "neutral"}`}>{done ? "Lengkap" : grades.length ? "Proses" : "Belum ada"}</span></td>
+                              <td data-label="No" className="ta-no-cell">{i + 1}</td>
+                              <td data-label="Nama Mapel"><strong>{subj.reportName || subj.name}</strong></td>
+                              <td data-label="Rombel">{matrixClass?.name || "—"}</td>
+                              <td data-label="Nilai Rapor" style={{ textAlign: "center" }}>
+                                <div style={{ display: "grid", gap: 4, justifyItems: "center" }}>
+                                  <span className={`badge ${nilaiDone ? "green" : "red"}`} style={!nilaiDone ? { background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" } : undefined}>{nilaiCount}/{total}</span>
+                                  <div className="progress-track" style={{ width: "100%", maxWidth: 120 }}><span style={{ width: `${nilaiPct}%`, background: nilaiDone ? "#16a34a" : "#ef4444" }} /></div>
+                                </div>
+                              </td>
+                              <td data-label="Deskripsi" style={{ textAlign: "center" }}>
+                                <div style={{ display: "grid", gap: 4, justifyItems: "center" }}>
+                                  <span className={`badge ${descDone ? "green" : "red"}`} style={!descDone ? { background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" } : undefined}>{descCount}/{total}</span>
+                                  <div className="progress-track" style={{ width: "100%", maxWidth: 120 }}><span style={{ width: `${descPct}%`, background: descDone ? "#16a34a" : "#ef4444" }} /></div>
+                                </div>
+                              </td>
                             </tr>
                           );
                         })}
@@ -314,7 +331,7 @@ export function ReportsPanel({
                         {matrixStudents.map((st, idx) => {
                           const vals = matrixSubjects.map(subj => data.grades.find(g => g.studentId === st.id && g.subjectId === subj.id && g.semester === semester)?.score ?? null);
                           const nums = vals.filter((v): v is number => v !== null);
-                          const avg = nums.length ? (nums.reduce((a,b)=>a+b,0)/nums.length).toFixed(1) : "?";
+                          const avg = nums.length ? (nums.reduce((a,b)=>a+b,0)/nums.length).toFixed(1) : "—";
                           return (
                             <tr key={st.id}>
                               <td>{idx + 1}</td>
@@ -485,21 +502,13 @@ export function ReportsPanel({
 
         {tab === "students" && (
           <>
-            <div className="filters" style={{ paddingTop: 12 }}>
+            <div className="filters" style={{ paddingTop: 0 }}>
               <div className="search-field">
                 <Search size={16} />
-                <input aria-label="Cari siswa" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama warga belajar atau NISN…" />
+                <input aria-label="Cari siswa" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama siswa / NISN…" />
               </div>
               <div className="filter-right">
-                {!isWaliFocus && <select aria-label="Filter paket" value={programFilter} onChange={e => { setProgramFilter(e.target.value); setClassroom(""); }}>
-                  <option value="">Semua paket</option>
-                  {programs.map(p => <option key={p} value={p}>Paket {p}</option>)}
-                </select>}
-                <select aria-label="Filter rombel" value={classroomId} onChange={e => setClassroom(e.target.value)}>
-                  <option value="">{isWaliFocus ? "Semua rombel perwalian" : "Semua rombel"}</option>
-                  {activeClasses.filter(c => !programFilter || c.program === programFilter).map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-                </select>
-                {(search || programFilter || classroomId) && <button type="button" className="button tiny secondary" onClick={() => { setSearch(""); setProgramFilter(""); setClassroom(""); }}>Reset filter</button>}
+                {(search || programFilter || classroomId) && <button type="button" className="button tiny secondary" onClick={() => { setSearch(""); setProgramFilter(""); setClassroom(""); }}>Reset</button>}
               </div>
             </div>
 

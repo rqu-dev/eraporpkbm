@@ -20,6 +20,8 @@ Permintaan baca menggunakan `npsn`. Respons umumnya `{results,id,start,limit,row
 
 ## Pelengkap rapor
 
+**Ekstrakurikuler.** Setelah tahap **Terapkan**, menu wali kelas menggunakan nama rombel ekstrakurikuler dan nama kegiatan dari hasil ekskul yang dapat dikaitkan dengan semester. Jika hasil dari `getNilai?table=ekskul` juga cocok dengan ID anggota rombel, wali dapat memakai hasil peserta tersebut sebagai draf lalu menyimpannya. Mengambil data tidak langsung mengubah penilaian wali atau rapor terbit. Apabila layanan hasil ekskul gagal, hasil terakhir yang sudah diterapkan dipertahankan. Ketersediaan kolom nilai dan deskripsi bergantung pada respons instalasi tujuan.
+
 **Identitas pelengkap.** Setelah tarik dan terapkan, `getSekolah` mengisi NSS, jalan, desa/kelurahan, kecamatan, kabupaten/kota, provinsi, situs dan kontak. Kepala diambil dari identitas sekolah/GTK; NUPTK tidak dicetak sebagai NIP. `getPesertaDidik` menyediakan identitas, agama, urutan anak, alamat, telepon, sekolah asal, tanggal diterima, nama dan pekerjaan ayah/ibu/wali bila dikirim sumber. Kolom keluarga atau penerimaan yang tidak disediakan tetap kosong, bukan disalin dari kelas sekarang. Mutasi sekolah tetap berupa formulir kosong. Pada layanan lokal yang diperiksa, pasfoto, logo dan tanda tangan tidak tersedia. Untuk peserta Dapodik, koreksi di sumber dan tarik ulang sebelum menerbitkan. Rapor terbit tetap menggunakan snapshot revisinya.
 
 ## Kirim nilai ke Dapodik

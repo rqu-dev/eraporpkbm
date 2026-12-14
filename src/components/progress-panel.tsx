@@ -1,6 +1,6 @@
 "use client";
 import { useMemo, useState } from "react";
-import { ArrowDownToLine, FileSpreadsheet, FileText, GraduationCap, KeyRound, Printer, Search, TrendingUp, Users } from "lucide-react";
+import { ArrowDownToLine, FileSpreadsheet, FileText, GraduationCap, KeyRound, LoaderCircle, Printer, Search, Sparkles, TrendingUp, Users } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
 import { canTeach, scoreDisplay } from "@/lib/domain";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
@@ -165,6 +165,35 @@ export function ProgressPanel({
   }, [legerRows, studentSearch]);
 
   const legerPager = useTablePagination(filteredLegerRows, 25);
+  const [reminderBusy, setReminderBusy] = useState(false);
+  const [reminderText, setReminderText] = useState("");
+
+  async function makeTutorReminder() {
+    if (!selectedClass) return;
+    const missing: string[] = [];
+    for (const subject of classSubjects) {
+      const empty = classStudents.filter(st => !data.grades.find(g => g.studentId === st.id && g.subjectId === subject.id && g.semester === semester && g.score !== null)).length;
+      if (empty > 0) {
+        const tutor = data.users.find(u => u.id === subject.teacherId)?.name || "Tutor belum ditetapkan";
+        missing.push(`${subjectTitle(subject)} (${tutor}): ${empty} siswa belum ada nilai`);
+      }
+    }
+    if (missing.length === 0) {
+      setReminderText(`Semua nilai untuk ${selectedClass.name} sudah terisi lengkap. Tidak ada pengingat yang perlu dikirim.`);
+      return;
+    }
+    setReminderBusy(true);
+    try {
+      const res = await fetch("/api/ai", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "tutor-reminder", targetName: "Tutor " + selectedClass.name, items: missing.slice(0, 20) }) });
+      const body = await res.json() as { error?: string; message?: string };
+      if (!res.ok) throw new Error(body.error || "Gagal membuat pengingat.");
+      setReminderText(body.message || "");
+    } catch (e) {
+      setReminderText(e instanceof Error ? e.message : "Gagal membuat pengingat.");
+    } finally {
+      setReminderBusy(false);
+    }
+  }
 
   return (
     <div className="stack">
@@ -176,6 +205,9 @@ export function ProgressPanel({
           </div>
           {data.user.role !== "tutor" && (
             <div className="button-group">
+              <button type="button" className="button secondary" disabled={reminderBusy || !effectiveClassId} onClick={() => void makeTutorReminder()}>
+                {reminderBusy ? <LoaderCircle size={15} className="spin" /> : <Sparkles size={15} />}Pengingat AI
+              </button>
               <a className="button secondary" href={`/api/export?type=leger&classroom=${encodeURIComponent(effectiveClassId)}`}>
                 <FileSpreadsheet size={15} />Leger Excel
               </a>
@@ -188,6 +220,19 @@ export function ProgressPanel({
             </div>
           )}
         </div>
+
+        {reminderText && (
+          <div className="field-note" style={{ margin: "0 0 14px", display: "grid", gap: 10, background: "var(--surface-alt)", border: "1px solid var(--border)", borderRadius: 14, padding: 14 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", flexWrap: "wrap" }}>
+              <strong style={{ display: "inline-flex", alignItems: "center", gap: 8 }}><Sparkles size={15} />Pengingat Pintar untuk Tutor</strong>
+              <div className="button-group">
+                <button type="button" className="button tiny secondary" onClick={() => { void navigator.clipboard?.writeText(reminderText); }}>Salin</button>
+                <button type="button" className="button tiny secondary" onClick={() => setReminderText("")}>Tutup</button>
+              </div>
+            </div>
+            <pre style={{ margin: 0, whiteSpace: "pre-wrap", font: "inherit", fontSize: 12.5, lineHeight: 1.75, color: "var(--text)" }}>{reminderText}</pre>
+          </div>
+        )}
 
         <div className="grade-selectors">
           <label>

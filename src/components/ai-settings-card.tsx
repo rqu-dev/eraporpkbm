@@ -9,7 +9,8 @@ const ROLE_LABELS: Record<Role, string> = {
   operator: "Operator",
   tutor: "Tutor",
   wali: "Wali Kelas",
-  kepala: "Kepala PKBM"
+  kepala: "Kepala PKBM",
+  siswa: "Warga Belajar"
 };
 
 export function AiSettingsCard({
@@ -89,53 +90,72 @@ export function AiSettingsCard({
         </span>
       </div>
 
-      <form className="form-panel stack" onSubmit={save}>
-        <div className="form-grid">
-          <label>
-            Provider AI
-            <select value={provider} onChange={e => setProvider(e.target.value as AiProvider)}>
-              <option value="local">Mesin Cerdas Lokal (Bawaan · Tanpa API Key)</option>
-              <option value="gemini">Google Gemini API</option>
-              <option value="openai">OpenAI / OpenAI-Compatible API</option>
-            </select>
-          </label>
-          <label>
-            Model AI
-            <input
-              value={model}
-              onChange={e => setModel(e.target.value)}
-              placeholder={provider === "openai" ? "gpt-4o-mini" : "gemini-2.5-flash"}
-              disabled={provider === "local"}
-            />
-          </label>
-          <label>
-            Base URL Endpoint (opsional)
-            <input
-              type="url"
-              value={baseUrl}
-              onChange={e => setBaseUrl(e.target.value)}
-              placeholder={provider === "openai" ? "https://api.openai.com/v1" : "https://generativelanguage.googleapis.com"}
-              disabled={provider === "local"}
-            />
-          </label>
-          <label>
-            API Key (disimpan hanya di server)
-            <input
-              type="password"
-              autoComplete="new-password"
-              value={apiKey}
-              onChange={e => { setApiKey(e.target.value); setClearApiKey(false); }}
-              placeholder={hasApiKey ? "Tersimpan · kosongkan untuk mempertahankan" : "Masukkan API key provider"}
-              disabled={provider === "local"}
-            />
-          </label>
+      <form className="form-panel stack" onSubmit={save} style={{ gap: 16 }}>
+        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+          <button type="button" onClick={() => setProvider("local")} style={{ textAlign: "left", padding: "14px 16px", borderRadius: 14, border: `1px solid ${provider === "local" ? "var(--primary, #2563eb)" : "var(--border)"}`, background: provider === "local" ? "rgba(37,99,235,.06)" : "var(--surface)", cursor: "pointer" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <strong style={{ fontSize: 13, color: "var(--text)" }}>Lokal (Offline)</strong>
+              <span className={`badge ${provider === "local" ? "green" : "neutral"}`}>{provider === "local" ? "Aktif" : "Pilih"}</span>
+            </div>
+            <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--muted)", lineHeight: 1.6 }}>Mesin cerdas bawaan, tanpa API key, berjalan di server.</p>
+          </button>
+          <button type="button" onClick={() => { if (provider === "local") setProvider("gemini"); }} style={{ textAlign: "left", padding: "14px 16px", borderRadius: 14, border: `1px solid ${provider !== "local" ? "var(--primary, #2563eb)" : "var(--border)"}`, background: provider !== "local" ? "rgba(37,99,235,.06)" : "var(--surface)", cursor: "pointer" }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+              <strong style={{ fontSize: 13, color: "var(--text)" }}>API Eksternal (Custom)</strong>
+              <span className={`badge ${provider !== "local" ? "green" : "neutral"}`}>{provider !== "local" ? "Aktif" : "Pilih"}</span>
+            </div>
+            <p style={{ margin: "6px 0 0", fontSize: 12, color: "var(--muted)", lineHeight: 1.6 }}>Gunakan endpoint API sendiri (sesuaikan format, model, URL, dan key).</p>
+          </button>
         </div>
 
-        {provider !== "local" && hasApiKey && (
-          <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "12.5px", flexDirection: "row" }}>
-            <input type="checkbox" checked={clearApiKey} onChange={e => setClearApiKey(e.target.checked)} />
-            Hapus API key tersimpan di server (kembali ke mode lokal bila kosong)
-          </label>
+        {provider === "local" ? (
+          <div className="field-note" style={{ margin: 0 }}>
+            <Sparkles size={16} />
+            <span>Mode lokal aktif. Tidak perlu model, endpoint, atau API key. Fitur AI tetap mengikuti izin per peran di bawah.</span>
+          </div>
+        ) : (
+          <div className="form-grid">
+            <label>
+              Format API
+              <select value={provider} onChange={e => setProvider(e.target.value as AiProvider)}>
+                <option value="gemini">Gemini-compatible</option>
+                <option value="openai">OpenAI-compatible</option>
+              </select>
+            </label>
+            <label>
+              Model AI
+              <input
+                value={model}
+                onChange={e => setModel(e.target.value)}
+                placeholder={provider === "openai" ? "gpt-4o-mini" : "gemini-2.5-flash"}
+              />
+            </label>
+            <label>
+              Base URL Endpoint (opsional)
+              <input
+                type="url"
+                value={baseUrl}
+                onChange={e => setBaseUrl(e.target.value)}
+                placeholder={provider === "openai" ? "https://api.openai.com/v1" : "https://generativelanguage.googleapis.com"}
+              />
+            </label>
+            <label>
+              API Key (disimpan hanya di server)
+              <input
+                type="password"
+                autoComplete="new-password"
+                value={apiKey}
+                onChange={e => { setApiKey(e.target.value); setClearApiKey(false); }}
+                placeholder={hasApiKey ? "Tersimpan · kosongkan untuk mempertahankan" : "Masukkan API key provider"}
+              />
+            </label>
+            {hasApiKey && (
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: "12.5px", flexDirection: "row", gridColumn: "1 / -1" }}>
+                <input type="checkbox" checked={clearApiKey} onChange={e => setClearApiKey(e.target.checked)} />
+                Hapus API key tersimpan di server
+              </label>
+            )}
+          </div>
         )}
 
         <div className="table-scroll" style={{ marginTop: 4 }}>

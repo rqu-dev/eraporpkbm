@@ -1,7 +1,9 @@
 # Format Cetak
 
 ## Implementasi
-Renderer tunggal `src/lib/printing.ts` menghasilkan HTML untuk pratinjau browser dan PDF Chromium. Data diambil dari snapshot rapor, bukan master yang dapat berubah. Template ID: `kesetaraan-draft-1.0`.
+Renderer tunggal `src/lib/printing.ts` menghasilkan HTML untuk pratinjau browser dan PDF Chromium. Format `km-paket-2026.1` mengikuti workbook KM Paket A fase A/B/C, Paket B fase D, dan Paket C fase E/F. Paket lengkap KM terdiri dari sampul, identitas sekolah, identitas peserta, dan lembar isi mata pelajaran. Mapel, identitas, ekskul, dan penandatangan berasal dari snapshot; nilai dan tanggal contoh dalam workbook tidak digunakan. Formulir pindah tetap tersedia lewat Pelengkap Rapor.
+
+Rapor lama secara bawaan dicetak dengan versi arsipnya. Untuk mencetak arsip dengan tampilan KM tanpa menerbitkan revisi, pilih **Cetak Rapor → Pengaturan cetak → Format cetak → KM Paket A/B/C**.
 
 ## Dokumen
 - Rapor semester: identitas, mapel umum/pemberdayaan/keterampilan, nilai, deskripsi, kokurikuler, ekskul, prestasi, kehadiran, catatan, keputusan jika relevan, tanda tangan.

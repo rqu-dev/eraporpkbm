@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 import { createServer } from "node:http";
 import { readSheet } from "read-excel-file/node";
 import writeExcelFile from "write-excel-file/node";
+import { read, utils } from "@e965/xlsx";
 import type { Boot, Grade } from "../../src/lib/types";
 test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema", async ({ page, request }) => {
   await page.goto("/");
@@ -35,6 +36,9 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
     }
     res.end(JSON.stringify({ results: Array.isArray(rows) ? rows.length : 1, rows }));
   });
+  (fixture.getRombonganBelajar as Record<string, unknown>[]).push({
+    rombongan_belajar_id: "eks-teater", jenis_rombel: 51, nama: "Teater", semester_id: `${semester.slice(0, 4)}1`
+  });
   await new Promise<void>(resolve => bridge.listen(0, "127.0.0.1", resolve));
   const address = bridge.address() as { port: number };
   try {
@@ -49,16 +53,28 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
     expect(data.students).toHaveLength(12);
     expect(data.students.some(s => s.fatherName === "Ayah Pengujian")).toBeTruthy();
   } finally { await new Promise<void>((resolve, reject) => bridge.close(e => e ? reject(e) : resolve())); }
+  const teacherId = data.users.find(u => u.role === "tutor")!.id;
+  async function switchTeacher(enter: boolean) {
+    const response = await page.request.post("/api/auth", { headers: { Origin: "http://localhost:3101" }, data: enter ? { action: "impersonate", userId: teacherId } : { action: "stop-impersonate" } });
+    expect(response.ok(), await response.text()).toBeTruthy();
+  }
   for (const program of programs) for (const [i,name] of ["Bahasa Indonesia","Matematika","Pemberdayaan","Keterampilan"].entries()) {
-    data = await post({ action: "save", kind: "subjects", record: { program, name, code: `M${i}`, group: i < 2 ? "Umum" : name, skk: 4, teacherId: "", semester } });
+    data = await post({ action: "save", kind: "subjects", record: { program, name, code: `M${i}`, group: i < 2 ? "Umum" : name, skk: 4, teacherId, semester } });
   }
   data = await post({ action: "institution", record: { ...data.institution, city: "Bandung", head: "Dr. Ratna Wulandari", headNip: "", reportDate: "2026-12-18" } });
   for (const classroom of [...data.classrooms]) data = await post({ action: "save", kind: "classrooms", record: { ...classroom, waliId: data.user.id } });
   const student = data.students[0];
   const classroom = data.classrooms.find(c => c.id === student.classroomId)!;
   const subjects = data.subjects.filter(s => s.program === classroom.program);
-  for (const subject of subjects) data = await post({ action: "save", kind: "grades", record: { studentId: student.id, subjectId: subject.id, semester, score: 85, description: "Mampu memahami konsep dan menerapkannya dalam kehidupan sehari-hari. Terus tingkatkan kemampuan merefleksi proses belajar." } });
   data = await post({ action: "save", kind: "homeroom", record: { studentId: student.id, semester, sick: 1, permitted: 0, absent: 0, note: "Pertahankan semangat belajar dan kemandirian.", extracurricular: "Pramuka — aktif berkolaborasi.", cocurricular: "Proyek kebun bersama: menunjukkan kolaborasi dan kepedulian kesehatan.", achievement: "Partisipasi pameran keterampilan.", decision: "" } });
+  await page.goto("/?view=extracurricular");
+  await page.getByLabel("Pilih kegiatan ekstrakurikuler").selectOption("Teater");
+  await page.getByRole("row").filter({ hasText: student.name }).getByRole("button", { name: "+ Tambah kegiatan" }).click();
+  await page.getByRole("button", { name: "Simpan (1)", exact: true }).click();
+  await expect.poll(async () => ((await (await page.request.get("/api/app")).json()) as Boot).homeroom.find(h => h.studentId === student.id)?.extracurricular).toContain("Teater (Baik)");
+  await switchTeacher(true);
+  expect((await page.request.get("/api/export?type=akun")).status()).toBe(403);
+  for (const subject of subjects) data = await post({ action: "save", kind: "grades", record: { studentId: student.id, subjectId: subject.id, semester, score: 85, description: "Mampu memahami konsep dan menerapkannya dalam kehidupan sehari-hari. Terus tingkatkan kemampuan merefleksi proses belajar." } });
   const templateResponse = await page.request.get(`/api/export?type=template&classroom=${classroom.id}&subject=${subjects[0].id}`);
   expect(templateResponse.ok()).toBeTruthy();
   const workbook = await readSheet(Buffer.from(await templateResponse.body()));
@@ -71,6 +87,7 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   data = await post({ action: "batch-grades", records: imported.records });
   expect(data.grades.find(g => g.studentId === student.id && g.subjectId === subjects[0].id)!.score).toBe(88);
   // Impor GTK: template, pratinjau, penerapan, dan ulang-impor idempoten.
+  await switchTeacher(false);
   const gtkTemplate = await page.request.get("/api/export?type=gtk");
   expect(gtkTemplate.ok(), await gtkTemplate.text()).toBeTruthy();
   const gtkBook = await readSheet(Buffer.from(await gtkTemplate.body()));
@@ -101,6 +118,10 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   data = await post({ action: "generate-report", studentId: student.id });
   const report = data.reports[0];
   expect(report.status).toBe("PUBLISHED");
+  await page.goto(`/cetak?id=${report.id}&type=complete`);
+  await expect(page.locator(".sheet.supplement")).toHaveCount(3);
+  await expect(page.locator(".report-sheet").getByRole("row").filter({ hasText: "Teater" })).toContainText("Baik");
+  await expect(page.getByRole("columnheader", { name: "Tanggapan Orang Tua/Wali Murid" })).toBeVisible();
   await page.goto(`/cetak?id=${report.id}&type=cover`);
   const sheets = page.locator(".sheet.supplement");
   await expect(sheets).toHaveCount(5);
@@ -147,11 +168,24 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await page.screenshot({ path: "test-results/dashboard-dark.png", fullPage: true });
   await page.getByRole("button", { name: "Data Warga Belajar", exact: true }).click();
   await expect(page.getByText("Alya Putri A")).toBeVisible();
+  const nisBook = await readSheet(await (await page.request.get("/api/export?type=nis-template")).body());
+  const nisRow = nisBook.find(row => row[0] === student.nisn)!;
+  nisRow[4] = "0000123";
+  await page.locator('input[type=file][accept*=".csv"]').setInputFiles({
+    name: "nis.xlsx", mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    buffer: await writeExcelFile([nisBook[0], nisRow]).toBuffer()
+  });
+  await expect(page.getByRole("dialog").getByText("Siap diperbarui", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Terapkan Update NIS" }).click();
+  await expect(page.getByRole("row").filter({ hasText: student.name }).getByText("0000123")).toBeVisible();
+  await page.goto("/?view=grades");
+  await expect(page.getByLabel("Nilai Bima Pratama A")).toHaveCount(0);
+  await switchTeacher(true);
   await page.goto("/?view=grades");
   const gradePanel = page.locator("section.card", { has: page.getByRole("heading", { name: /^Input Nilai/ }) });
   await gradePanel.locator("label", { hasText: "Rombongan belajar" }).locator("select").selectOption({ label: `${classroom.name} · Paket ${classroom.program}` });
   await gradePanel.locator("label", { hasText: "Mata pelajaran" }).locator("select").selectOption({ label: `${subjects[0].name} · Paket ${subjects[0].program}` });
-  await expect(page.getByText("88", { exact: true })).toBeVisible();
+  await expect(gradePanel.getByRole("row").filter({ hasText: student.name }).getByText("88", { exact: true })).toBeVisible();
   // Mode input cepat massal + isi draf deskripsi + simpan batch untuk siswa kedua yang belum terkunci.
   await gradePanel.getByRole("button", { name: /1\. Input Nilai/ }).click();
   await gradePanel.getByLabel("Nilai Bima Pratama A").fill("91");
@@ -161,6 +195,8 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await gradePanel.getByRole("button", { name: /Nilai Tersimpan/ }).click();
   await expect(gradePanel.getByText("91", { exact: true }).first()).toBeVisible();
   // Modal penugasan per rombel-mapel.
+  await switchTeacher(false);
+  await page.goto("/");
   await page.getByRole("button", { name: "Data Mata Pelajaran", exact: true }).click();
   await expect(page.getByRole("button", { name: "Penugasan", exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "Penugasan", exact: true }).nth(1).click();
@@ -173,6 +209,12 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await assignDialog.getByRole("button", { name: "Tutup", exact: true }).last().click();
   // Menu Pengguna & Akses menampilkan impor GTK dan status kata sandi.
   await page.getByRole("button", { name: "Data Pengguna", exact: true }).click();
+  const accountLink = page.getByRole("link", { name: "Ekspor Akun (.xls)" });
+  const accountExport = await page.request.get((await accountLink.getAttribute("href"))!);
+  expect(accountExport.headers()["content-type"]).toBe("application/vnd.ms-excel");
+  const accountRows = utils.sheet_to_json<string[]>(read(await accountExport.body()).Sheets.Akun, { header: 1, defval: "" });
+  expect(accountRows[0]).toEqual(["Nama", "Username", "Kata sandi awal"]);
+  expect(accountRows).toContainEqual(["Administrator PKBM", "admin@example.test", ""]);
   await expect(page.getByRole("button", { name: "Impor GTK" })).toBeVisible();
   await expect(page.getByText("Belum digenerate").first()).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
@@ -184,9 +226,9 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await page.screenshot({ path: "test-results/mobile.png", fullPage: true });
   await page.setViewportSize({ width: 1440, height: 1000 });
   await page.goto("/");
-  await page.getByRole("button", { name: "Web Service Dapodik", exact: true }).click();
+  await page.getByRole("button", { name: "Ambil Data Dapodik", exact: true }).click();
   await page.getByRole("button", { name: "Ubah Koneksi", exact: true }).click();
-  for (const label of ["Token Web Service", "URL Web Service Dapodik", "NPSN Sekolah", "Nama Koneksi"]) await expect(page.getByLabel(label).first()).toBeVisible();
+  for (const label of ["Token Web Service", "URL Ambil Data Dapodik", "NPSN Sekolah", "Nama Koneksi"]) await expect(page.getByLabel(label).first()).toBeVisible();
   expect(errors).toEqual([]);
   await page.getByRole("button",{name:"Data Referensi",exact:true}).click();
   await page.getByLabel("Cari referensi mata pelajaran").fill("Bahasa Prancis");

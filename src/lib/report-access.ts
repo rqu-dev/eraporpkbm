@@ -1,6 +1,6 @@
 import { all, get, institution, supplementSchoolSnapshot } from "./db";
 import { visibleClasses } from "./service";
-import { formatPersonName } from "./domain";
+import { formatPersonName, KM_REPORT_TEMPLATE } from "./domain";
 import type { Account, Classroom, Grade, Homeroom, Report, Student, Subject } from "./types";
 
 export function liveWaliNamesMap(): Record<string, string> {
@@ -42,7 +42,7 @@ export function buildDraftReport(student: Student, classroom: Classroom): Report
       homeroom: hr,
       waliName: formatPersonName(wali),
       waliNip: wali?.nip || "",
-      templateVersion: "kesetaraan-2025.1",
+      templateVersion: KM_REPORT_TEMPLATE,
       grades: subjects.map(s => {
         const g = grades.find(item => item.subjectId === s.id);
         return {
@@ -62,8 +62,9 @@ export function buildDraftReport(student: Student, classroom: Classroom): Report
 }
 
 function reportClassesFor(user: Account) {
+  if (user.role === "siswa") return [] as Classroom[];
   const classes = visibleClasses(user);
-  if (user.role !== "tutor") return classes;
+  if (user.role !== "tutor" && user.role !== "wali") return classes;
   const waliOnly = classes.filter(c => c.waliId === user.id);
   if (!waliOnly.length) throw new Error("Tutor tidak memiliki akses dokumen rapor lengkap.");
   return waliOnly;
@@ -84,6 +85,19 @@ export function previewReports(user: Account, studentId?: string | null, classro
   });
 }
 export function accessibleReports(user: Account, id?: string | null, classroomId?: string | null) {
+  if (user.role === "siswa") {
+    if (!user.studentId) throw new Error("Akun warga belajar tidak valid.");
+    const own = all<Report>("reports").filter(r => r.studentId === user.studentId && r.status === "PUBLISHED");
+    if (id) {
+      const report = own.find(r => r.id === id);
+      if (!report) throw new Error("Rapor tidak ditemukan atau tidak dapat diakses.");
+      return [report];
+    }
+    const reports = own.filter(r => r.semester === institution().semester && (!classroomId || r.snapshot.classroom.id === classroomId));
+    const latest = new Map<string, Report>();
+    for (const report of reports) if (!latest.has(report.studentId) || latest.get(report.studentId)!.revision < report.revision) latest.set(report.studentId, report);
+    return [...latest.values()].sort((a, b) => a.semester.localeCompare(b.semester) || a.revision - b.revision);
+  }
   const classes = new Set(reportClassesFor(user).map(c => c.id));
   const students = new Set(all<Student>("students").filter(s => classes.has(s.classroomId)).map(s => s.id));
   const accessible = all<Report>("reports").filter(r => students.has(r.studentId));
@@ -98,6 +112,17 @@ export function accessibleReports(user: Account, id?: string | null, classroomId
   return [...latest.values()].sort((a, b) => a.snapshot.classroom.name.localeCompare(b.snapshot.classroom.name) || a.snapshot.student.name.localeCompare(b.snapshot.student.name));
 }
 export function studentTranscriptReports(user: Account, studentId: string) {
+  if (user.role === "siswa") {
+    if (!user.studentId || user.studentId !== studentId) throw new Error("Warga belajar tidak ditemukan atau tidak termasuk akses Anda.");
+    const published = all<Report>("reports").filter(r => r.studentId === studentId && r.status === "PUBLISHED");
+    const latestBySemester = new Map<string, Report>();
+    for (const r of published) {
+      if (!latestBySemester.has(r.semester) || latestBySemester.get(r.semester)!.revision < r.revision) {
+        latestBySemester.set(r.semester, r);
+      }
+    }
+    return [...latestBySemester.values()].sort((a, b) => a.semester.localeCompare(b.semester));
+  }
   const classes = new Set(reportClassesFor(user).map(c => c.id));
   const student = all<Student>("students").find(s => s.id === studentId && classes.has(s.classroomId));
   if (!student) throw new Error("Warga belajar tidak ditemukan atau tidak termasuk akses Anda.");

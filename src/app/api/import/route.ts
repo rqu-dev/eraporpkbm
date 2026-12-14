@@ -66,8 +66,9 @@ async function importGtk(rows: unknown[][], data: Boot) {
 export async function POST(req: NextRequest) {
   try {
     if (!isSameOrigin(req)) return NextResponse.json({ error: "Origin tidak diizinkan." }, { status: 403 });
-    const user = await requireUser(["admin", "tutor"]);
+    const user = await requireUser(["admin", "tutor", "wali"]);
     const form = await req.formData();
+    assertRole(user, form.get("kind") === "gtk" ? ["admin"] : ["tutor", "wali"]);
     const file = form.get("file");
     if (!(file instanceof File) || !file.name.endsWith(".xlsx") || file.size > 2_000_000) throw new Error("Gunakan berkas .xlsx maksimal 2 MB.");
     const rows = await readSheet(Buffer.from(await file.arrayBuffer()));

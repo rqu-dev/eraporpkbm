@@ -31,14 +31,17 @@ export function PkbmSelectScreen({ institution }: {
       <div className="login-top-actions"><ThemeToggle /><button type="button" className="button tiny secondary" disabled={busy} onClick={() => void logout()}><LogOut size={14} />Keluar</button></div>
     </header>
     <div className="login-center">
-      <section className="login-panel" style={{ width: "100%", maxWidth: 440 }}>
+      <section className="login-panel" style={{ width: "100%", maxWidth: 440, borderRadius: 24 }}>
         <div className="login-heading"><h1 style={{ fontSize: 24 }}>Pilih PKBM</h1><p>Pilih lembaga untuk membuka ruang kerja.</p></div>
-        <div className="login-pkbm-card">
+        <div className="login-pkbm-card" style={{ borderRadius: 16, padding: "14px 14px" }}>
           <span className="login-pkbm-logo">{institution.logo ? <img src={institution.logo} alt="" /> : <GraduationCap size={24} />}</span>
           <div className="login-pkbm-meta"><strong>{institution.name}</strong>{institution.npsn && <span>NPSN {institution.npsn}</span>}</div>
         </div>
         {error && <p role="alert" className="alert error">{error}</p>}
-        <a href="/?view=dashboard" className="button primary login-submit">Pilih <ArrowRight size={16} /></a>
+        <a href="/?view=dashboard" className="button primary login-submit" style={{ borderRadius: 14 }}>Pilih <ArrowRight size={16} /></a>
+        <button type="button" disabled={busy} onClick={() => void logout()} style={{ marginTop: 10, background: "none", border: 0, color: "var(--muted)", fontSize: 12, cursor: "pointer", padding: "6px 4px", display: "inline-flex", alignItems: "center", gap: 6, alignSelf: "center" }}>
+          <LogOut size={13} />Kembali ke halaman login
+        </button>
       </section>
     </div>
     <footer className="login-footer"><span className="login-footer-brand"><strong>e-Rapor PKBM</strong><span>Pendidikan Kesetaraan</span></span><span className="login-version">v{APP_VERSION}</span></footer>

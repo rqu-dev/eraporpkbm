@@ -16,24 +16,32 @@ export function db() {
       CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS credentials (user_id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, password TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, user_id TEXT NOT NULL, expires INTEGER NOT NULL, impersonator_id TEXT);
-      CREATE TABLE IF NOT EXISTS audit (id TEXT PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS audit (id TEXT PRIMARY KEY, at TEXT NOT NULL, actor TEXT NOT NULL, action TEXT NOT NULL, detail TEXT NOT NULL, device TEXT NOT NULL DEFAULT '');
       CREATE TABLE IF NOT EXISTS attempts (key TEXT PRIMARY KEY, count INTEGER NOT NULL, until INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS sessions_expiry ON sessions(expires);
       CREATE TABLE IF NOT EXISTS portal_keys(student_id TEXT PRIMARY KEY,hash TEXT NOT NULL UNIQUE,expires INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY,kind TEXT NOT NULL,user_id TEXT NOT NULL,status TEXT NOT NULL,progress INTEGER NOT NULL,total INTEGER NOT NULL,params TEXT NOT NULL,result_path TEXT NOT NULL,error TEXT NOT NULL,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
-      PRAGMA user_version=3;
+      PRAGMA user_version=4;
     `);
     globalDb.eraporDb = connection;
     globalDb.eraporSchemaVersion = 0;
   }
-  if ((globalDb.eraporSchemaVersion ?? 0) < 3) {
+  const currentVersion = ((globalDb.eraporDb.prepare("PRAGMA user_version").get() as { user_version?: number } | undefined)?.user_version) ?? 0;
+  if (currentVersion < 3) {
     const cols = globalDb.eraporDb.prepare("PRAGMA table_info(sessions)").all() as { name: string }[];
     if (!cols.some(c => c.name === "impersonator_id")) {
       globalDb.eraporDb.exec("ALTER TABLE sessions ADD COLUMN impersonator_id TEXT");
     }
     globalDb.eraporDb.exec("PRAGMA user_version=3");
-    globalDb.eraporSchemaVersion = 3;
   }
+  if (currentVersion < 4) {
+    const cols = globalDb.eraporDb.prepare("PRAGMA table_info(audit)").all() as { name: string }[];
+    if (!cols.some(c => c.name === "device")) {
+      globalDb.eraporDb.exec("ALTER TABLE audit ADD COLUMN device TEXT NOT NULL DEFAULT ''");
+    }
+    globalDb.eraporDb.exec("PRAGMA user_version=4");
+  }
+  globalDb.eraporSchemaVersion = 4;
   return globalDb.eraporDb;
 }
 export function closeDb() {
@@ -69,8 +77,8 @@ export function transaction<T>(fn: () => T): T {
   db().exec("BEGIN IMMEDIATE");
   try { const result = fn(); db().exec("COMMIT"); return result; } catch (e) { db().exec("ROLLBACK"); throw e; }
 }
-export function audit(actor: string, action: string, detail: string) {
-  db().prepare("INSERT INTO audit VALUES(?,?,?,?,?)").run(randomUUID(), new Date().toISOString(), actor, action, detail);
+export function audit(actor: string, action: string, detail: string, device = "") {
+  db().prepare("INSERT INTO audit(id,at,actor,action,detail,device) VALUES(?,?,?,?,?,?)").run(randomUUID(), new Date().toISOString(), actor, action, detail, (device || "").slice(0, 240));
 }
 export const defaultInstitution: Institution = {
   name: "PKBM Anda", npsn: "", address: "", city: "", head: "", headNip: "", phone: "", email: "",

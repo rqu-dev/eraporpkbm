@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, ArrowRight, BookMarked, Check, ClipboardCheck, FileSpreadsheet, Lock, Pencil, RotateCcw, Search, Send, Sparkles, Trash2 } from "lucide-react";
 import type { Boot, Classroom, Grade, Student, Subject } from "@/lib/types";
-import { composeCompetencyDescription, formatPersonName, scoreDisplay } from "@/lib/domain";
+import { canTeach, composeCompetencyDescription, formatPersonName, scoreDisplay } from "@/lib/domain";
 import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
@@ -59,7 +59,6 @@ export function GradesPanel({
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
   const isPeriodLocked = (() => {
-    if (data.user.role === "admin") return false;
     const lock = data.gradingLock;
     if (!lock) return false;
     if (lock.locked) return true;
@@ -70,7 +69,7 @@ export function GradesPanel({
     }
     return false;
   })();
-  const canEdit = !isPeriodLocked && ["admin", "tutor"].includes(data.user.role);
+  const canEdit = !isPeriodLocked && ["tutor", "wali"].includes(data.user.role);
   const [tab, setTab] = useState<GradeTab>(canEdit ? "input" : "saved");
   const [tpCompact, setTpCompact] = useState(true);
   const [remedialMode, setRemedialMode] = useState(false);
@@ -88,18 +87,14 @@ export function GradesPanel({
   );
   const studentsPager = useTablePagination(sortedStudents, 25);
 
-  const availableSubjects = activeSubjects.filter(s => {
-    if (selectedClass && s.program !== selectedClass.program) return false;
-    if (data.user.role !== "tutor") return true;
-    if (s.teacherId === data.user.id) return true;
-    return !selectedClass || data.assignments.some(a => a.userId === data.user.id && a.subjectId === s.id && a.classroomId === selectedClass.id);
-  });
+  const availableSubjects = activeSubjects.filter(s => canTeach(data.user, s, selectedClass ?? null, data.assignments));
 
   const selectedSubject = availableSubjects.find(s => s.id === subjectId);
   const linkedObjectives = subjectId ? data.objectives.filter(o => o.subjectId === subjectId) : [];
 
   const isLocked = (studentId: string) => {
-    if (data.user.role === "tutor" && subjectId) {
+    if (data.reportLockedStudentIds?.includes(studentId)) return true;
+    if (subjectId) {
       const g = data.grades.find(item => item.studentId === studentId && item.subjectId === subjectId && item.semester === semester);
       if (g?.workflowStatus === "TERKIRIM" || g?.workflowStatus === "TERVERIFIKASI") return true;
     }
@@ -269,7 +264,7 @@ export function GradesPanel({
       subjectId,
       semester,
       score: nextScore,
-      ...(nextRem !== null ? { originalScore: nextOrig ?? oldScore, remedialScore: nextRem, remedialPolicy: cur.remedialPolicy } : {}),
+      ...(nextRem !== null || oldRem !== null ? { originalScore: nextOrig ?? oldScore, remedialScore: nextRem, remedialPolicy: cur.remedialPolicy } : {}),
       description: nextDesc,
       achievedObjectiveIds: cur.achieved,
       improvementObjectiveIds: cur.improvement

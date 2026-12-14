@@ -56,3 +56,23 @@ export function isSameOrigin(request: Request) {
     return Boolean(originHost) && (originHost === directHost || (Boolean(forwardedHost) && originHost === forwardedHost));
   } catch { return false; }
 }
+
+export function deviceFromRequest(request: Request) {
+  const ua = (request.headers.get("user-agent") || "").slice(0, 240);
+  if (!ua) return "Perangkat tidak diketahui";
+  const browser =
+    /Edg\/([\d.]+)/.exec(ua) ? "Edge" :
+    /OPR\/([\d.]+)/.exec(ua) ? "Opera" :
+    /Chrome\/([\d.]+)/.exec(ua) && !/Edg\//.test(ua) ? "Chrome" :
+    /Firefox\/([\d.]+)/.exec(ua) ? "Firefox" :
+    /Safari\/([\d.]+)/.exec(ua) && !/Chrome\//.test(ua) ? "Safari" : "Browser";
+  const os =
+    /Windows NT/i.test(ua) ? "Windows" :
+    /Android/i.test(ua) ? "Android" :
+    /iPhone|iPad|iPod/i.test(ua) ? "iOS" :
+    /Mac OS X/i.test(ua) ? "macOS" :
+    /Linux/i.test(ua) ? "Linux" : "OS lain";
+  const device = /Mobi|Android|iPhone/i.test(ua) ? "Mobile" : "Desktop";
+  const ip = clientIp(request);
+  return `${browser} · ${os} · ${device} · IP ${ip}`;
+}

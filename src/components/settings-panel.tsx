@@ -30,8 +30,10 @@ export function SettingsPanel({
   const [lockDate, setLockDate] = useState(data.gradingLock?.lockDate || "");
   const [lockNote, setLockNote] = useState(data.gradingLock?.note || "");
   const [lockedClassIds, setLockedClassIds] = useState<string[]>(data.gradingLock?.lockedClassIds || []);
-  const [ekskulList, setEkskulList] = useState<string[]>(data.extracurricularCatalog || []);
-  const [newEkskul, setNewEkskul] = useState("");
+  const ekskulList = data.extracurricularCatalog || [];
+  const ekskulAssignments = data.extracurricularAssignments || [];
+  const [coachUserId, setCoachUserId] = useState("");
+  const [coachActivity, setCoachActivity] = useState("");
 
   async function handleRestoreFile(file?: File) {
     if (!file) return;
@@ -68,49 +70,21 @@ export function SettingsPanel({
 
   return (
     <div className="stack">
-      <div className="card" style={{ padding: "8px 14px" }}>
-        <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent" }} role="tablist" aria-label="Pengaturan sistem">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "profile"}
-            className={`subtab-btn ${tab === "profile" ? "active" : ""}`}
-            onClick={() => setTab("profile")}
-          >
-            <Building2 size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-            Profil PKBM &amp; Logo
+      <div className="card" style={{ padding: "6px 10px" }}>
+        <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }} role="tablist" aria-label="Pengaturan sistem">
+          <button type="button" role="tab" aria-selected={tab === "profile"} className={`subtab-btn ${tab === "profile" ? "active" : ""}`} onClick={() => setTab("profile")}>
+            <Building2 size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />Profil Lembaga
           </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "grading"}
-            className={`subtab-btn ${tab === "grading" ? "active" : ""}`}
-            onClick={() => setTab("grading")}
-          >
-            <Lock size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-            Periode Nilai &amp; Ekskul
+          <button type="button" role="tab" aria-selected={tab === "grading"} className={`subtab-btn ${tab === "grading" ? "active" : ""}`} onClick={() => setTab("grading")}>
+            <Lock size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />Nilai &amp; Ekskul
           </button>
           {isAdminOnly && data.aiConfig && (
-            <button
-              type="button"
-              role="tab"
-              aria-selected={tab === "ai"}
-              className={`subtab-btn ${tab === "ai" ? "active" : ""}`}
-              onClick={() => setTab("ai")}
-            >
-              <Sparkles size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-              AI &amp; Akses Role
+            <button type="button" role="tab" aria-selected={tab === "ai"} className={`subtab-btn ${tab === "ai" ? "active" : ""}`} onClick={() => setTab("ai")}>
+              <Sparkles size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />AI
             </button>
           )}
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === "backup"}
-            className={`subtab-btn ${tab === "backup" ? "active" : ""}`}
-            onClick={() => setTab("backup")}
-          >
-            <Database size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />
-            Backup &amp; Restore
+          <button type="button" role="tab" aria-selected={tab === "backup"} className={`subtab-btn ${tab === "backup" ? "active" : ""}`} onClick={() => setTab("backup")}>
+            <Database size={14} style={{ verticalAlign: "-2px", marginRight: 6 }} />Backup &amp; Restore
           </button>
         </div>
       </div>
@@ -147,7 +121,7 @@ export function SettingsPanel({
                   { key: "district", label: "Kecamatan" },
                   { key: "province", label: "Provinsi" },
                   { key: "website", label: "Website lembaga" },
-                  { key: "address", label: "Alamat Lembaga" },
+                  { key: "address", label: "Alamat Lembaga", multiline: true },
                   { key: "city", label: "Kota / Kabupaten" },
                   { key: "head", label: "Nama Kepala Sekolah / Kepala PKBM" },
                   { key: "headNip", label: "NIP Kepala Sekolah (opsional)" },
@@ -159,13 +133,23 @@ export function SettingsPanel({
                 ].map(f => (
                   <label key={f.key}>
                     {f.label}
-                    <input
-                      name={f.key}
-                      type={f.type || "text"}
-                      placeholder={"placeholder" in f ? f.placeholder : undefined}
-                      defaultValue={String(data.institution[f.key as keyof typeof data.institution] ?? "")}
-                      required={["name", "semester", "curriculum"].includes(f.key)}
-                    />
+                    {"multiline" in f && (f as any).multiline ? (
+                      <textarea
+                        name={f.key}
+                        rows={3}
+                        placeholder={"placeholder" in f ? (f as any).placeholder : undefined}
+                        defaultValue={String(data.institution[f.key as keyof typeof data.institution] ?? "")}
+                        required={["name", "semester", "curriculum"].includes(f.key)}
+                      />
+                    ) : (
+                      <input
+                        name={f.key}
+                        type={(f as any).type || "text"}
+                        placeholder={"placeholder" in f ? (f as any).placeholder : undefined}
+                        defaultValue={String(data.institution[f.key as keyof typeof data.institution] ?? "")}
+                        required={["name", "semester", "curriculum"].includes(f.key)}
+                      />
+                    )}
                   </label>
                 ))}
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 8, flexDirection: "row", alignSelf: "end", paddingBottom: 10 }}>
@@ -353,58 +337,74 @@ export function SettingsPanel({
           <section className="card">
             <div className="card-heading">
               <div>
-                <h2>Master Referensi Ekstrakurikuler</h2>
-                <p>Daftar kegiatan ekstrakurikuler yang tampil sebagai pilihan cepat pada menu Wali Kelas → Ekskul &amp; Prestasi.</p>
+                <h2>Ekstrakurikuler dari Dapodik</h2>
+                <p>Kegiatan semester aktif untuk menu wali kelas. Perbarui melalui Ambil Data Dapodik.</p>
               </div>
               <span className="badge blue">{ekskulList.length} kegiatan</span>
             </div>
             <div className="form-panel stack" style={{ gap: 12 }}>
-              <div className="button-group">
-                <input
-                  style={{ flex: "1 1 260px" }}
-                  value={newEkskul}
-                  onChange={e => setNewEkskul(e.target.value)}
-                  placeholder="Tambah nama ekstrakurikuler baru (cth: Futsal, Tata Busana, Desain Grafis)…"
-                />
-                <button
-                  type="button"
-                  className="button secondary"
-                  disabled={!newEkskul.trim()}
-                  onClick={() => {
-                    const val = newEkskul.trim();
-                    if (!val || ekskulList.includes(val)) return;
-                    setEkskulList(prev => [...prev, val]);
-                    setNewEkskul("");
-                  }}
-                >
-                  <Plus size={14} />Tambah
-                </button>
-                <button
-                  type="button"
-                  className="button primary"
-                  disabled={busy}
-                  onClick={() => void onAct({ action: "save-extracurricular-catalog", items: ekskulList }, "Referensi ekstrakurikuler disimpan.")}
-                >
-                  <Check size={14} />Simpan Daftar
-                </button>
-              </div>
+              {!ekskulList.length && <p className="muted">Belum ada kegiatan Dapodik untuk semester ini.</p>}
               <div className="button-group" style={{ flexWrap: "wrap" }}>
                 {ekskulList.map(item => (
                   <span key={item} className="badge neutral" style={{ padding: "6px 10px", gap: 8 }}>
                     <Award size={12} />{item}
-                    <button
-                      type="button"
-                      style={{ border: 0, background: "none", padding: 0, color: "var(--muted)", display: "inline-flex" }}
-                      title={`Hapus ${item}`}
-                      onClick={() => setEkskulList(prev => prev.filter(x => x !== item))}
-                    >
-                      <Trash2 size={12} />
-                    </button>
                   </span>
                 ))}
               </div>
             </div>
           </section>
+
+          {isAdminOnly && <section className="card" style={{ marginTop: 18 }}>
+            <div className="card-heading">
+              <div>
+                <h2>Penugasan Pembina Ekstrakurikuler</h2>
+                <p>Tentukan tutor/pembina yang boleh menginput nilai/kegiatan ekstrakurikuler. Wali kelas tetap dapat menginput ekstrakurikuler rombelnya.</p>
+              </div>
+              <span className="badge blue">{ekskulAssignments.filter(a => a.semester === data.institution.semester).length} penugasan</span>
+            </div>
+            <div className="form-panel stack" style={{ gap: 12 }}>
+              <div className="grid two">
+                <label>
+                  <span className="label">Pembina</span>
+                  <select value={coachUserId} onChange={e => setCoachUserId(e.target.value)}>
+                    <option value="">Pilih akun...</option>
+                    {data.users.filter(u => u.active && ["tutor", "wali", "kepala"].includes(u.role)).map(u => (
+                      <option key={u.id} value={u.id}>{u.name} ({({admin:"Admin",operator:"Operator",tutor:"Tutor",wali:"Wali Kelas",kepala:"Kepala PKBM",siswa:"Siswa"} as Record<string,string>)[u.role] || u.role})</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  <span className="label">Kegiatan ekstrakurikuler</span>
+                  <select value={coachActivity} onChange={e => setCoachActivity(e.target.value)} disabled={!ekskulList.length}>
+                    <option value="">{ekskulList.length ? "Pilih kegiatan..." : "Ambil data ekstrakurikuler dari Dapodik dulu"}</option>
+                    {ekskulList.map(item => <option key={item} value={item}>{item}</option>)}
+                  </select>
+                </label>
+              </div>
+              <div className="button-group">
+                <button type="button" className="button primary" disabled={busy || !coachUserId || !coachActivity} onClick={() => void onAct({ action: "save", kind: "extracurricularAssignments", record: { userId: coachUserId, activity: coachActivity, semester: data.institution.semester } }, "Penugasan pembina ekstrakurikuler disimpan.").then(ok => { if (ok) { setCoachUserId(""); setCoachActivity(""); } })}><Plus size={15} />Tambah pembina</button>
+              </div>
+              <div className="table-scroll">
+                <table className="responsive-table">
+                  <thead><tr><th>Pembina</th><th>Kegiatan</th><th>Semester</th><th /></tr></thead>
+                  <tbody>
+                    {ekskulAssignments.filter(a => a.semester === data.institution.semester).map(a => {
+                      const u = data.users.find(x => x.id === a.userId);
+                      return (
+                        <tr key={a.id}>
+                          <td data-label="Pembina"><strong>{u?.name || "Akun tidak ditemukan"}</strong></td>
+                          <td data-label="Kegiatan">{a.activity}</td>
+                          <td data-label="Semester">{a.semester}</td>
+                          <td data-label="Aksi"><button type="button" className="icon-button danger-icon" title="Hapus penugasan" disabled={busy} onClick={() => void onAct({ action: "delete", kind: "extracurricularAssignments", id: a.id }, "Penugasan pembina dihapus.")}><Trash2 size={15} /></button></td>
+                        </tr>
+                      );
+                    })}
+                    {!ekskulAssignments.filter(a => a.semester === data.institution.semester).length && <tr><td colSpan={4} className="muted">Belum ada penugasan pembina ekstrakurikuler.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          </section>}
         </div>
       )}
 

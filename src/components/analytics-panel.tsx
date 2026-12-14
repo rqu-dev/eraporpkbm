@@ -51,7 +51,7 @@ export function AnalyticsPanel({
   const [report, setReport] = useState<LearningAnalysisReport | null>(null);
   const eligiblePair = useCallback((c: Classroom | undefined, s: Subject) =>
     !!c && c.semester === semester && s.semester === semester && c.program === s.program &&
-    (data.user.role !== "tutor" || canTeach(data.user, s, c, data.assignments)),
+    (!["tutor", "wali"].includes(data.user.role) || canTeach(data.user, s, c, data.assignments)),
   [data.user, data.assignments, semester]);
 
   const sortedClasses = useMemo(
@@ -475,13 +475,13 @@ export function AnalyticsPanel({
                     </td>
                     <td data-label="TP" style={{ textAlign: "center" }}>{row.tpCount}</td>
                     <td data-label="Aksi">
-                      <button
+                      {["tutor", "wali"].includes(data.user.role) && <button
                         type="button"
                         className="text-button"
-                        onClick={() => onOpenGrades(classroomId || scopedClasses.find(c => c.program === row.subject.program)?.id || "", row.subject.id)}
+                        onClick={() => onOpenGrades(classroomId || scopedClasses.find(c => canTeach(data.user, row.subject, c, data.assignments))?.id || "", row.subject.id)}
                       >
                         Nilai <ArrowRight size={13} />
-                      </button>
+                      </button>}
                     </td>
                   </tr>
                 ))}

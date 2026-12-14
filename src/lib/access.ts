@@ -2,6 +2,7 @@ import type { Account, Role } from "./types";
 
 export const staffRoles = ["admin", "operator", "tutor", "wali", "kepala"] as const;
 export const initialPassword = "pkbm123456";
+export const studentInitialPassword = "pkbm123456";
 
 export function accountRoles(user: Pick<Account, "role" | "extraRoles">): Role[] {
   return [...new Set([user.role, ...(user.extraRoles || [])])];

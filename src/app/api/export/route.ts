@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import writeExcelFile from "write-excel-file/node";
 import { requireUser } from "@/lib/auth";
+import { utils, write } from "@e965/xlsx";
+import { initialPassword } from "@/lib/access";
+import { audit } from "@/lib/db";
 import { boot } from "@/lib/service";
 import { canTeach } from "@/lib/domain";
 import { accessibleReports } from "@/lib/report-access";
@@ -11,12 +14,30 @@ export async function GET(req: NextRequest) {
     const user = await requireUser();
     const data = boot(user);
     const type = req.nextUrl.searchParams.get("type") || "leger";
+    if (type === "akun") {
+      if (user.role !== "admin") return NextResponse.json({ error: "Ekspor akun khusus administrator." }, { status: 403 });
+      const accounts = data.users.filter(u => u.active && u.hasPassword).sort((a, b) => a.name.localeCompare(b.name, "id"));
+      const sheet = utils.aoa_to_sheet([
+        ["Nama", "Username", "Kata sandi awal"],
+        ...accounts.map(u => [u.name, u.username || u.nip || u.email, u.mustChangePassword ? initialPassword : ""])
+      ]);
+      sheet["!cols"] = [{ wch: 34 }, { wch: 34 }, { wch: 22 }];
+      const workbook = utils.book_new();
+      utils.book_append_sheet(workbook, sheet, "Akun");
+      const bytes: Buffer = write(workbook, { type: "buffer", bookType: "xls" });
+      audit(user.name, "Ekspor akun XLS", `${accounts.length} akun aktif`);
+      return new NextResponse(new Uint8Array(bytes), { headers: {
+        "Content-Type": "application/vnd.ms-excel",
+        "Content-Disposition": 'attachment; filename="akun-pengguna.xls"',
+        "Cache-Control": "private, no-store"
+      } });
+    }
     const classroom = req.nextUrl.searchParams.get("classroom");
     const subjectId = req.nextUrl.searchParams.get("subject");
     const students = data.students.filter(s => data.classrooms.some(c => c.id === s.classroomId && c.semester === data.institution.semester) && (!classroom || s.classroomId === classroom));
     let headers: string[]; const rows: (string | number | null)[][] = [];
     if (type === "template") {
-      if (!["admin", "tutor"].includes(user.role)) throw new Error("Akses template nilai hanya untuk tutor/admin.");
+      if (!["wali", "tutor"].includes(user.role)) throw new Error("Template nilai hanya untuk tutor atau wali pengampu.");
       headers = ["ID_WARGA_BELAJAR", "NAMA", "ID_MAPEL", "MATA_PELAJARAN", "SEMESTER", "NILAI", "DESKRIPSI", "VERSI"];
       for (const student of students) {
         const c = data.classrooms.find(c => c.id === student.classroomId)!;
@@ -27,9 +48,10 @@ export async function GET(req: NextRequest) {
       }
     } else if (type === "attendance") {
       const waliClassIds = new Set(data.classrooms.filter(c => c.waliId === user.id).map(c => c.id));
-      if (user.role === "tutor" && !waliClassIds.size) throw new Error("Akses rekap hanya untuk wali kelas dan pengelola.");
+      const homeroomOnly = user.role === "tutor" || user.role === "wali";
+      if (homeroomOnly && !waliClassIds.size) throw new Error("Akses rekap hanya untuk wali kelas dan pengelola.");
       headers = ["NISN", "NAMA", "ROMBEL", "SEMESTER", "SAKIT", "IZIN", "TANPA_KETERANGAN", "EKSTRAKURIKULER", "PRESTASI", "CATATAN", "KEPUTUSAN"];
-      for (const s of students.filter(st => user.role !== "tutor" || waliClassIds.has(st.classroomId))) {
+      for (const s of students.filter(st => !homeroomOnly || waliClassIds.has(st.classroomId))) {
         const h = data.homeroom.find(h => h.studentId === s.id && h.semester === data.institution.semester);
         rows.push([s.nisn, s.name, data.classrooms.find(c => c.id === s.classroomId)!.name, data.institution.semester, h?.sick ?? null, h?.permitted ?? null, h?.absent ?? null, h?.extracurricular || "", h?.achievement || "", h?.note || "", h?.decision || ""]);
       }
@@ -70,6 +92,10 @@ export async function GET(req: NextRequest) {
     } else if (type === "leger-detail") {
       headers = ["NISN", "NAMA", "ROMBEL", "PAKET", "SEMESTER", "MAPEL", "KELOMPOK", "SKK", "NILAI_FINAL", "DESKRIPSI", "REVISI"];
       for (const r of accessibleReports(user, null, classroom)) for (const g of r.snapshot.grades) rows.push([r.snapshot.student.nisn, r.snapshot.student.name, r.snapshot.classroom.name, r.snapshot.classroom.program, r.semester, (g.subject.reportName || "").trim() || g.subject.name, g.subject.group, g.subject.skk, g.score, g.description, r.revision]);
+    } else if (type === "nis-template") {
+      if (!["admin", "operator"].includes(user.role)) throw new Error("Template NIS hanya untuk administrator dan operator.");
+      headers = ["NISN", "NAMA", "ROMBEL", "NIS_SAAT_INI", "NIS_BARU"];
+      for (const s of students) rows.push([s.nisn || "", s.name, data.classrooms.find(c => c.id === s.classroomId)?.name || "", s.nis || "", ""]);
     } else if (type === "gtk") {
       if (user.role !== "admin") throw new Error("Akses template GTK hanya untuk administrator.");
       headers = ["NAMA", "EMAIL", "PERAN", "NIP", "PAKET", "KODE_MAPEL", "ROMBEL", "VERSI"];

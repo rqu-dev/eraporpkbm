@@ -10,10 +10,11 @@ export function weightedScore(items: { type: string; weight: number; score: numb
 export function canAccessClass(user: Account, classroom: Classroom) {
   return ["admin", "operator", "kepala"].includes(user.role) || classroom.tutorId === user.id || classroom.waliId === user.id;
 }
-// Hak mengajar: admin selalu; tutor lewat tutor pengampu mapel (teacherId) atau penugasan eksplisit per rombel-mapel.
+// Hak mengajar: admin selalu; tutor/wali/kepala yang juga bertugas mengajar lewat tutor pengampu mapel (teacherId) atau penugasan eksplisit per rombel-mapel.
 export function canTeach(user: Account, subject: Subject, classroom: Classroom | null, assignments: Assignment[]) {
   if (user.role === "admin") return true;
-  if (user.role !== "tutor") return false;
+  if (!["tutor", "wali", "kepala"].includes(user.role)) return false;
+  if (classroom && (subject.program !== classroom.program || subject.semester !== classroom.semester)) return false;
   if (subject.teacherId === user.id && (!classroom || (subject.program === classroom.program && subject.semester === classroom.semester))) return true;
   return assignments.some(a => a.userId === user.id && a.subjectId === subject.id && (!classroom || a.classroomId === classroom.id));
 }
@@ -121,24 +122,29 @@ export function normalizeAcademicDegree(
     .map(p => p.trim())
     .filter(p => p && !/^[-–—.]+$/.test(p));
   const table = position === "prefix" ? PREFIX_DEGREE_MAP : SUFFIX_DEGREE_MAP;
-  const normalized = parts.map(part => {
+  const normalized = parts.flatMap(part => {
+    // Gelar depan (Dra/Drs/Dr/Doktoranda) yang salah masuk ke suffix: buang agar tidak dobel.
+    if (position === "suffix") {
+      const isPrefixDegree = PREFIX_DEGREE_MAP.some(([pattern]) => pattern.test(part));
+      if (isPrefixDegree) return [];
+    }
     const parenAbbr = /\(([A-Za-z]{1,4}\.[A-Za-z.]+)\)/.exec(part);
-    if (parenAbbr) return parenAbbr[1].endsWith(".") ? parenAbbr[1] : `${parenAbbr[1]}.`;
+    if (parenAbbr) return [parenAbbr[1].endsWith(".") ? parenAbbr[1] : `${parenAbbr[1]}.`];
     const leadAbbr = /^([A-Za-z]{1,4}\.[A-Za-z.]+)\s*\(/.exec(part);
-    if (leadAbbr) return leadAbbr[1].endsWith(".") ? leadAbbr[1] : `${leadAbbr[1]}.`;
+    if (leadAbbr) return [leadAbbr[1].endsWith(".") ? leadAbbr[1] : `${leadAbbr[1]}.`];
     // Untuk gelar depan seperti "Drs. H." atau "Doktoranda Hj." yang dipisah spasi
     if (position === "prefix" && /\s+/.test(part)) {
-      return part.split(/\s+/).map(token => {
+      return [part.split(/\s+/).map(token => {
         for (const [pattern, abbr] of table) {
           if (pattern.test(token)) return abbr;
         }
         return token;
-      }).join(" ");
+      }).join(" ")];
     }
     for (const [pattern, abbr] of table) {
-      if (pattern.test(part)) return abbr;
+      if (pattern.test(part)) return [abbr];
     }
-    return part;
+    return [part];
   });
   const unique = [...new Set(normalized)];
   if (position === "suffix" && options?.latestOnly && unique.length > 1) {
@@ -212,3 +218,4 @@ export function recommendPromotion(values: { semester: string; average: number |
   }
   return { label, tone, reason, trend, last, final };
 }
+export const KM_REPORT_TEMPLATE = "km-paket-2026.1";

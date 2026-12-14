@@ -4,11 +4,11 @@ import { hashPassword } from "./auth";
 import { accountRoles, buildCleanUsername, initialPassword, staffRoles, dimensions, habitCodes, habitRatings } from "./access";
 import { z } from "zod";
 import type { CurriculumVersion, DapodikLesson, GradeCalculation, StageDiffItem, StageDiffSummary } from "./types";
-import { canAccessClass, canTeach, formatPersonName, validateReport, weightedScore } from "./domain";
+import { canAccessClass, canTeach, formatPersonName, KM_REPORT_TEMPLATE, validateReport, weightedScore } from "./domain";
 import { listJobs } from "./jobs";
 import { getAiConfig, getRoleAiPolicy } from "./ai";
 import { gtkRecordSchema, institutionSchema, rasterDataUri, schemas } from "./validation";
-import type { Account, Assessment, AssessmentScore, Assignment, Audit, Base, Boot, CentralSyncConfirmation, Classroom, Connection, Grade, GradingLock, Homeroom, KktpConfig, Objective, Report, Role, Student, Subject } from "./types";
+import type { Account, Assessment, AssessmentScore, Assignment, Audit, Base, Boot, CentralSyncConfirmation, Classroom, Connection, ExtracurricularAssignment, Grade, GradingLock, Homeroom, KktpConfig, Objective, Report, Role, Student, Subject } from "./types";
 
 export const DEFAULT_EXTRACURRICULAR_CATALOG = [
   "Pramuka",
@@ -48,36 +48,50 @@ function checkLoginAliases(account: Pick<Account, "email" | "nip" | "username">,
 export function visibleClasses(user: Account) {
   const subjects = all<Subject>("subjects");
   const assignments = all<Assignment>("assignments");
-  return all<Classroom>("classrooms").filter(c => canAccessClass(user, c) || (user.role === "tutor" && (
+  const coachSemesters = new Set(all<ExtracurricularAssignment>("extracurricularAssignments").filter(a => a.userId === user.id).map(a => a.semester));
+  return all<Classroom>("classrooms").filter(c => canAccessClass(user, c) || coachSemesters.has(c.semester) || (["tutor", "wali"].includes(user.role) && (
     assignments.some(a => a.userId === user.id && a.classroomId === c.id) ||
     subjects.some(s => s.teacherId === user.id && s.program === c.program && s.semester === c.semester)
   )));
 }
 export function boot(user: Account): Boot {
+  if (user.role === "siswa") throw new Error("Gunakan portal warga belajar.");
   const classrooms = visibleClasses(user);
+  const teachingRole = user.role === "tutor" || user.role === "wali";
   const classMap = new Map(classrooms.map(c => [c.id, c]));
   const students = all<Student>("students").filter(s => classMap.has(s.classroomId));
   const studentMap = new Map(students.map(s => [s.id, s]));
   const assignments = all<Assignment>("assignments");
   const waliClassIds = new Set(classrooms.filter(c => c.waliId === user.id).map(c => c.id));
+  const homeroomClassIds = new Set(classrooms.filter(c => c.waliId === user.id || c.tutorId === user.id).map(c => c.id));
   const waliPrograms = new Set(classrooms.filter(c => c.waliId === user.id).map(c => `${c.semester}:${c.program}`));
   const subjects = all<Subject>("subjects").filter(
-    s => user.role !== "tutor" || s.teacherId === user.id || assignments.some(a => a.userId === user.id && a.subjectId === s.id) || waliPrograms.has(`${s.semester}:${s.program}`)
+    s => !teachingRole || s.teacherId === user.id || assignments.some(a => a.userId === user.id && a.subjectId === s.id) || waliPrograms.has(`${s.semester}:${s.program}`)
   );
   const subjectMap = new Map(subjects.map(s => [s.id, s]));
   const assessments = all<Assessment>("assessments").filter(a => {
     const c = classMap.get(a.classroomId);
     const s = subjectMap.get(a.subjectId);
-    return !!c && !!s && (user.role !== "tutor" || canTeach(user, s, c, assignments));
+    return !!c && !!s && (!teachingRole || canTeach(user, s, c, assignments));
   });
   const assessmentIds = new Set(assessments.map(a => a.id));
   const profile = institution();
+  const reports = all<Report>("reports");
+  const reportLockedStudentIds = new Set<string>();
+  for (const r of reports) {
+    if (r.semester !== profile.semester || !studentMap.has(r.studentId)) continue;
+    if (r.status !== "PUBLISHED" || !setting(`revision:${r.studentId}:${r.semester}`, false)) {
+      reportLockedStudentIds.add(r.studentId);
+    }
+  }
   const waliStudentIds = new Set(students.filter(s => waliClassIds.has(s.classroomId)).map(s => s.id));
-  const canSeeHomeroom = user.role !== "tutor" || waliClassIds.size > 0;
+  const homeroomStudentIds = new Set(students.filter(s => homeroomClassIds.has(s.classroomId)).map(s => s.id));
+  const isEkskulCoach = all<ExtracurricularAssignment>("extracurricularAssignments").some(a => a.userId === user.id && a.semester === profile.semester);
+  const canSeeHomeroom = !teachingRole || homeroomClassIds.size > 0 || isEkskulCoach;
   const revisions: Record<string, string> = {};
   if (canSeeHomeroom) {
     for (const s of students) {
-      if (user.role === "tutor" && !waliStudentIds.has(s.id)) continue;
+      if (teachingRole && !homeroomStudentIds.has(s.id)) continue;
       if (setting(`revision:${s.id}:${profile.semester}`, false)) {
         revisions[s.id] = setting(`revision-reason:${s.id}:${profile.semester}`, "Revisi dibuka.");
       }
@@ -109,17 +123,26 @@ export function boot(user: Account): Boot {
       const st = studentMap.get(g.studentId);
       const c = st ? classMap.get(st.classroomId) : undefined;
       const s = subjectMap.get(g.subjectId);
-      return !!st && !!c && (user.role !== "tutor" || waliStudentIds.has(g.studentId) || (!!s && canTeach(user, s, c, assignments)));
+      return !!st && !!c && (!teachingRole || waliStudentIds.has(g.studentId) || (!!s && canTeach(user, s, c, assignments)));
     }),
-    homeroom: !canSeeHomeroom ? [] : all<Homeroom>("homeroom").filter(h => user.role === "tutor" ? waliStudentIds.has(h.studentId) : studentMap.has(h.studentId)),
-    reports: !canSeeHomeroom ? [] : all<Report>("reports").filter(r => user.role === "tutor" ? waliStudentIds.has(r.studentId) : studentMap.has(r.studentId)),
-    users: (() => { const credentialIds = new Set((db().prepare("SELECT user_id FROM credentials").all() as { user_id: string }[]).map(r => r.user_id)); return all<Account>("users").map(u => ({ ...u, email: adminRoles.includes(user.role) ? u.email : "", hasPassword: credentialIds.has(u.id) })); })(),
-    assignments: user.role === "tutor"
+    homeroom: !canSeeHomeroom ? [] : all<Homeroom>("homeroom").filter(h => teachingRole ? (homeroomStudentIds.has(h.studentId) || (isEkskulCoach && studentMap.has(h.studentId))) : studentMap.has(h.studentId)),
+    reports: !canSeeHomeroom ? [] : reports.filter(r => teachingRole ? homeroomStudentIds.has(r.studentId) : studentMap.has(r.studentId)),
+    reportLockedStudentIds: [...reportLockedStudentIds],
+    users: (() => {
+      const credentialIds = new Set((db().prepare("SELECT user_id FROM credentials").all() as { user_id: string }[]).map(r => r.user_id));
+      const lastSeenRows = db().prepare("SELECT actor, MAX(at) as at FROM audit GROUP BY actor").all() as { actor: string; at: string }[];
+      const lastSeen = new Map(lastSeenRows.map(r => [r.actor, r.at]));
+      return all<Account>("users").map(u => ({ ...u, email: adminRoles.includes(user.role) ? u.email : "", hasPassword: credentialIds.has(u.id), lastSeenAt: lastSeen.get(u.name) || "" }));
+    })(),
+    assignments: teachingRole
       ? assignments.filter(a => a.userId === user.id || waliClassIds.has(a.classroomId))
-      : user.role === "wali"
-        ? assignments.filter(a => waliClassIds.has(a.classroomId))
-        : assignments,
-    audit: adminRoles.includes(user.role) || user.role === "kepala" ? db().prepare("SELECT * FROM audit ORDER BY at DESC LIMIT 100").all().map(row => ({ ...row })) as unknown as Audit[] : [],
+      : assignments,
+    extracurricularAssignments: adminRoles.includes(user.role)
+      ? all<ExtracurricularAssignment>("extracurricularAssignments")
+      : all<ExtracurricularAssignment>("extracurricularAssignments").filter(a => a.userId === user.id),
+    audit: adminRoles.includes(user.role)
+      ? db().prepare("SELECT * FROM audit ORDER BY at DESC LIMIT 100").all().map(row => ({ ...row })) as unknown as Audit[]
+      : db().prepare("SELECT * FROM audit WHERE actor=? ORDER BY at DESC LIMIT 100").all(user.name).map(row => ({ ...row })) as unknown as Audit[],
     connection: adminRoles.includes(user.role) ? setting<Connection>("connection", { url: "", status: "Belum terhubung", checkedAt: "", lastSync: "" }) : { url: "", status: "Akses operator", checkedAt: "", lastSync: "" },
     staged: adminRoles.includes(user.role) ? stageSummary() : null,
     ...(canSeeHomeroom ? { revisions } : {}),
@@ -132,7 +155,10 @@ export function boot(user: Account): Boot {
     ...(user.role === "admin" ? { aiConfig: getAiConfig() } : {}),
     ...(canSeeHomeroom ? { supplementVisibility: setting<Record<string, boolean>>("supplementVisibility", {}) } : {}),
     gradingLock: currentGradingLock(),
-    extracurricularCatalog: setting<string[]>("extracurricularCatalog", DEFAULT_EXTRACURRICULAR_CATALOG),
+    extracurricularCatalog: setting<string[]>(`dapodikEkskulCatalog:${profile.semester}`, []),
+    extracurricularResults: setting<NonNullable<Boot["extracurricularResults"]>>(`dapodikEkskulResults:${profile.semester}`, [])
+      .map(({ studentId, name, score, description }) => ({ studentId: `dapodik:${studentId}`, name, score, description }))
+      .filter(r => teachingRole ? waliStudentIds.has(r.studentId) : studentMap.has(r.studentId)),
     kktpConfigs: Object.fromEntries(
       Object.entries(setting<Record<string, KktpConfig>>("kktpConfigs", {})).filter(([sid]) => subjectMap.has(sid))
     )
@@ -301,11 +327,13 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
     if (!subject || !canTeach(user, subject, null, all<Assignment>("assignments"))) throw new Error("Tidak memiliki penugasan mata pelajaran.");
   }
   if (key === "assessments" || key === "assessmentScores") {
+    if (key === "assessmentScores") assertRole(user, ["tutor", "wali", "kepala"]);
     const assessment = key === "assessments" ? parsed as Assessment : get<Assessment>("assessments", (parsed as AssessmentScore).assessmentId);
     if (!assessment) throw new Error("Asesmen tidak ditemukan.");
     const subject = get<Subject>("subjects", assessment.subjectId);
     const classroom = get<Classroom>("classrooms", assessment.classroomId);
     if (!subject || !classroom || subject.program !== classroom.program || subject.semester !== classroom.semester) throw new Error("Rombel dan mapel asesmen tidak sesuai.");
+    if (key === "assessmentScores" && isGradingLockedForClass(classroom.id)) throw new Error("Periode input nilai sedang ditutup oleh Administrator.");
     if (!canTeach(user, subject, classroom, all<Assignment>("assignments"))) throw new Error("Tidak memiliki penugasan asesmen.");
     if (key === "assessments") {
       if (assessment.objectiveId && get<Objective>("objectives", assessment.objectiveId)?.subjectId !== assessment.subjectId) throw new Error("Tujuan pembelajaran tidak sesuai mapel.");
@@ -333,13 +361,14 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
       throw new Error(lock.note?.trim() || "Periode input nilai sedang ditutup oleh Administrator.");
     }
     if (key === "grades") {
+      assertRole(user, ["tutor", "wali", "kepala"]);
       const grade = value as Grade;
       const subject = get<Subject>("subjects", grade.subjectId);
       if (!subject || subject.program !== classroom.program || subject.semester !== grade.semester) throw new Error("Mapel tidak sesuai paket/semester.");
       if (!canTeach(user, subject, classroom, all<Assignment>("assignments"))) throw new Error("Tidak memiliki penugasan penilaian.");
       const prevGrade = previous as unknown as Grade | undefined;
       const prevStatus = prevGrade?.workflowStatus;
-      if (user.role === "tutor" && (prevStatus === "TERKIRIM" || prevStatus === "TERVERIFIKASI")) {
+      if (prevStatus === "TERKIRIM" || prevStatus === "TERVERIFIKASI") {
         throw new Error("Nilai sudah dikirim ke wali kelas dan terkunci. Minta wali kelas mengembalikan nilai bila perlu revisi.");
       }
       record.workflowStatus = prevStatus === "PERLU_REVISI" ? "DRAF" : (prevStatus || "DRAF");
@@ -369,7 +398,10 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
       }
       if (options?.calculation) record.calculation = options.calculation;
       else if (previous?.calculation && previous.score === grade.score) record.calculation = previous.calculation;
-    } else if (!(user.role === "admin" || ((user.role === "wali" || user.role === "tutor") && classroom.waliId === user.id))) throw new Error("Tidak memiliki penugasan wali kelas.");
+    } else {
+      const isCoach = all<ExtracurricularAssignment>("extracurricularAssignments").some(a => a.userId === user.id && a.semester === value.semester);
+      if (!(user.role === "admin" || ((user.role === "wali" || user.role === "tutor" || user.role === "kepala") && (classroom.waliId === user.id || classroom.tutorId === user.id || isCoach)))) throw new Error("Tidak memiliki penugasan wali kelas/tutor pendamping/pembina ekstrakurikuler.");
+    }
     if (previous && (previous.studentId !== value.studentId || previous.semester !== value.semester || (key === "grades" && previous.subjectId !== (value as Grade).subjectId))) throw new Error("Identitas nilai tidak dapat diubah.");
     assertEditable(value.studentId, value.semester);
     const match = all<Grade & Homeroom>(key).find(g => g.studentId === value.studentId && g.semester === value.semester && (key !== "grades" || g.subjectId === (value as Grade).subjectId));
@@ -397,12 +429,22 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
     const a = parsed as Omit<Assignment, keyof Base>;
     const account = get<Account>("users", a.userId);
     if (!account) throw new Error("Akun tutor tidak ditemukan.");
-    if (!accountRoles(account).some(r => r === "tutor" || r === "admin")) throw new Error("Penugasan hanya untuk akun tutor.");
+    if (!accountRoles(account).some(r => r === "tutor" || r === "wali")) throw new Error("Penugasan hanya untuk akun tutor atau wali pengampu.");
     const subject = get<Subject>("subjects", a.subjectId);
     const classroom = get<Classroom>("classrooms", a.classroomId);
     if (!subject || !classroom) throw new Error("Mapel atau rombel tidak ditemukan.");
     if (subject.program !== classroom.program || subject.semester !== classroom.semester) throw new Error("Paket dan semester rombel harus sesuai dengan mapel.");
     if (all<Assignment>("assignments").some(x => x.id !== id && x.subjectId === a.subjectId && x.classroomId === a.classroomId)) throw new Error("Penugasan untuk rombel dan mapel ini sudah ada. Sunting penugasan yang ada.");
+  }
+  if (key === "extracurricularAssignments") {
+    assertRole(user, adminRoles);
+    const a = parsed as Omit<ExtracurricularAssignment, keyof Base>;
+    const account = get<Account>("users", a.userId);
+    if (!account) throw new Error("Akun pembina tidak ditemukan.");
+    if (!accountRoles(account).some(r => r === "tutor" || r === "wali" || r === "kepala")) throw new Error("Penugasan pembina hanya untuk akun tutor/wali/kepala.");
+    if (all<ExtracurricularAssignment>("extracurricularAssignments").some(x => x.id !== id && x.userId === a.userId && x.activity === a.activity && x.semester === a.semester)) {
+      throw new Error("Pembina sudah ditugaskan pada kegiatan ini.");
+    }
   }
   const result = put(key, record, id ? raw.version as number : 0);
   audit(user.name, id ? "Perbarui data" : "Tambah data", `${key} · ${result.id}`);
@@ -443,7 +485,7 @@ export function submitReport(user: Account, studentId: string) {
     grades: orderedSubjects.map(s => ({ ...grades.find(g => g.studentId === studentId && g.subjectId === s.id && g.semester === profile.semester)!, subject: s })),
     waliName: formatPersonName(waliAccount),
     waliNip: waliAccount.nip || "",
-    templateVersion: "kesetaraan-2025.1"
+    templateVersion: KM_REPORT_TEMPLATE
   };
   const report = put("reports", { studentId, semester: profile.semester, revision: Math.max(0, ...earlier.map(r => r.revision)) + 1, status: "SUBMITTED" as const, reason, snapshot, checksum: createHash("sha256").update(JSON.stringify(snapshot)).digest("hex"), publishedAt: "" });
   setSetting(`revision:${studentId}:${profile.semester}`, false);
@@ -482,7 +524,7 @@ export function generateReport(user: Account, studentId: string) {
     grades: orderedSubjects.map(s => ({ ...grades.find(g => g.studentId === studentId && g.subjectId === s.id && g.semester === profile.semester)!, subject: s })),
     waliName: formatPersonName(waliAccount),
     waliNip: waliAccount.nip || "",
-    templateVersion: "kesetaraan-2025.1"
+    templateVersion: KM_REPORT_TEMPLATE
   };
   const nextRevision = Math.max(0, ...earlier.filter(r => r.status === "PUBLISHED").map(r => r.revision)) + 1;
   const report = put("reports", {
@@ -555,7 +597,7 @@ function importGtk(user: Account, raw: unknown) {
 // Penyelarasan GTK dari Web Service Dapodik (PTK). Pencocokan memakai NIP lalu email,
 // bukan versi, karena sumber tidak mengirim versi akun kita. Akun administrator
 // tidak pernah disentuh, dan akun baru dibuat tanpa kata sandi.
-export function syncDapodikGtk(user: Account, records: { id: string; name: string; titlePrefix?: string; titleSuffix?: string; email: string; role: Role; nip: string }[]) {
+export function syncDapodikGtk(user: Account, records: { id: string; name: string; titlePrefix?: string; titleSuffix?: string; email: string; role: Role; extraRoles?: Role[]; nip: string }[]) {
   assertRole(user, ["admin"]);
   let created = 0, updated = 0, skipped = 0;
   for (const record of records) {
@@ -567,8 +609,11 @@ export function syncDapodikGtk(user: Account, records: { id: string; name: strin
     checkLoginAliases({ username:existing?.username, email:existing?.email || record.email, nip:record.nip },existing?.id);
     const titlePrefix = (record.titlePrefix || "").trim();
     const titleSuffix = (record.titleSuffix || "").trim();
+    const incomingRoles = [...new Set([record.role, ...(record.extraRoles || [])])].filter(r => r !== "siswa");
+    const role = record.role;
+    const extraRoles = incomingRoles.filter(r => r !== role);
     if (!existing) {
-      const createdAccount = put("users", { name: record.name, ...(titlePrefix ? { titlePrefix } : {}), ...(titleSuffix ? { titleSuffix } : {}), email: record.email, role: record.role, nip: record.nip, active: true });
+      const createdAccount = put("users", { name: record.name, ...(titlePrefix ? { titlePrefix } : {}), ...(titleSuffix ? { titleSuffix } : {}), email: record.email, role, extraRoles, nip: record.nip, active: true });
       setSetting(linkKey,createdAccount.id);
       created++;
       continue;
@@ -578,14 +623,20 @@ export function syncDapodikGtk(user: Account, records: { id: string; name: strin
     const nip = record.nip || existing.nip;
     const nextPrefix = titlePrefix || existing.titlePrefix || "";
     const nextSuffix = titleSuffix || existing.titleSuffix || "";
-    if (existing.name !== record.name || existing.role !== record.role || nip !== existing.nip || (existing.titlePrefix || "") !== nextPrefix || (existing.titleSuffix || "") !== nextSuffix) {
-      put("users", { ...existing, name: record.name, titlePrefix: nextPrefix, titleSuffix: nextSuffix, role: record.role, nip }, existing.version);
+    // Pertahankan peran ganda yang sudah ada (mis. kepala yang juga tutor) saat sinkron Dapodik.
+    const mergedExtra = [...new Set([...(existing.extraRoles || []), ...extraRoles, ...(existing.role !== role ? [existing.role] : [])])]
+      .filter((r): r is Role => r !== role && r !== "admin" && staffRoles.includes(r as typeof staffRoles[number]));
+    const nextRoles = mergedExtra;
+    const rolesChanged = JSON.stringify(nextRoles) !== JSON.stringify(existing.extraRoles || []);
+    if (existing.name !== record.name || existing.role !== role || rolesChanged || nip !== existing.nip || (existing.titlePrefix || "") !== nextPrefix || (existing.titleSuffix || "") !== nextSuffix) {
+      put("users", { ...existing, name: record.name, titlePrefix: nextPrefix, titleSuffix: nextSuffix, role, extraRoles: nextRoles, nip }, existing.version);
       updated++;
     }
   }
   return { created, updated, skipped };
 }
 export function mutate(user: Account, action: string, data: Record<string, unknown>): unknown {
+  if (user.role === "siswa") throw new Error("Akun siswa tidak memiliki izin mengubah data sekolah.");
   return transaction(() => {
     if (action === "generate-account" || action === "reset-password") {
       assertRole(user, ["admin"]);
@@ -662,7 +713,7 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
         if (a.username) assignedUsernames.set(a.id, a.username.toLowerCase());
       }
       let count = 0;
-      const generated: { id: string; name: string; username: string; role: Role }[] = [];
+      const generated: { id: string; name: string; username: string; role: Role; usesInitialPassword: boolean }[] = [];
       for (const target of allUsers) {
         if (!target.active) continue;
         if (targetRole) {
@@ -695,7 +746,7 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
           db().prepare("DELETE FROM sessions WHERE user_id=?").run(target.id);
           db().prepare("DELETE FROM attempts WHERE key=?").run(`auth:${target.id}`);
         }
-        generated.push({ id: target.id, name: target.name, username, role: targetRole || target.role });
+        generated.push({ id: target.id, name: target.name, username, role: targetRole || target.role, usesInitialPassword: shouldSetInitialPwd || target.mustChangePassword === true });
         count++;
       }
       if (!count) throw new Error(includeReset ? "Tidak ada akun aktif lain pada role tersebut yang dapat digenerate/reset." : "Semua akun aktif pada role ini sudah memiliki username bersih dan kata sandi.");
@@ -738,11 +789,13 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       return next;
     }
     if (action === "submit-subject-grades") {
+      assertRole(user, ["tutor", "wali"]);
       const classroomId = z.string().min(1).parse(data.classroomId);
       const subjectId = z.string().min(1).parse(data.subjectId);
       const classroom = get<Classroom>("classrooms", classroomId);
       const subject = get<Subject>("subjects", subjectId);
       if (!classroom || !subject) throw new Error("Rombel atau mata pelajaran tidak ditemukan.");
+      if (isGradingLockedForClass(classroom.id)) throw new Error("Periode input nilai sedang ditutup oleh Administrator.");
       if (subject.program !== classroom.program || subject.semester !== classroom.semester) throw new Error("Mapel tidak sesuai paket/semester rombel.");
       if (!canTeach(user, subject, classroom, all<Assignment>("assignments"))) throw new Error("Tidak memiliki penugasan penilaian pada rombel dan mapel ini.");
       const members = all<Student>("students").filter(s => s.classroomId === classroom.id);
@@ -846,6 +899,14 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       if (!Array.isArray(data.records) || !data.records.length || data.records.length > 200) throw new Error("Masukkan 1–200 data wali kelas sekaligus.");
       return data.records.map(r => saveRecord(user, "homeroom", r as Record<string, unknown>));
     }
+    if (action === "set-global-grading-lock") {
+      assertRole(user, ["admin"]);
+      const locked = z.boolean().parse(data.locked);
+      const next = { ...currentGradingLock(), locked };
+      setSetting("gradingLock", next);
+      audit(user.name, locked ? "Tutup input nilai" : "Buka input nilai", "Kunci global");
+      return next;
+    }
     if (action === "save-grading-lock") {
       assertRole(user, ["admin"]);
       const next = z.object({
@@ -883,6 +944,36 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
         updated++;
       }
       audit(user.name, "Unggah pas foto siswa massal", `${updated} pas foto disimpan`);
+      return { updated };
+    }
+    if (action === "update-nis") {
+      assertRole(user, adminRoles);
+      const items = z.array(z.object({
+        studentId: z.string().min(1).max(150),
+        version: z.number().int().positive(),
+        nis: z.string().trim().min(1).max(30)
+      })).min(1).max(2000).parse(data.records);
+      const targets = new Set(items.map(item => item.studentId));
+      if (targets.size !== items.length) throw new Error("Ada siswa yang muncul lebih dari sekali.");
+      const semester = institution().semester;
+      const classes = new Set(all<Classroom>("classrooms").filter(c => c.semester === semester).map(c => c.id));
+      const active = all<Student>("students").filter(s => classes.has(s.classroomId));
+      const students = new Map(active.map(s => [s.id, s]));
+      const used = new Set(active.filter(s => !targets.has(s.id)).map(s => s.nis?.trim()));
+      let updated = 0;
+      const changed: string[] = [];
+      for (const item of items) {
+        const st = students.get(item.studentId);
+        if (!st || st.version !== item.version) throw new Error("Data siswa berubah atau bukan semester aktif. Muat ulang pratinjau.");
+        const nextNis = item.nis.trim();
+        if (used.has(nextNis)) throw new Error(`NIS ${nextNis} sudah digunakan pada semester aktif.`);
+        used.add(nextNis);
+        if ((st.nis || "") === nextNis) continue;
+        put("students", { ...st, nis: nextNis }, st.version);
+        updated++;
+        if (changed.length < 8) changed.push(`${st.name}: ${st.nis || "-"} -> ${nextNis || "-"}`);
+      }
+      audit(user.name, "Perbarui NIS siswa", `${updated} data diperbarui${changed.length ? ` · ${changed.join("; ")}` : ""}`);
       return { updated };
     }
     if (action === "save-extracurricular-catalog") {
@@ -981,6 +1072,7 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       return { count: targets.length };
     }
     if (action === "calculate") {
+      assertRole(user, ["tutor", "wali"]);
       const classroom = get<Classroom>("classrooms", String(data.classroomId));
       const subject = get<Subject>("subjects", String(data.subjectId));
       if (!classroom || !subject || subject.program !== classroom.program || subject.semester !== classroom.semester) throw new Error("Pilih rombel dan mapel yang sesuai.");
@@ -1015,6 +1107,13 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
         audit(user.name, "Hapus penugasan", recordId);
         return;
       }
+      if (kind === "extracurricularAssignments") {
+        assertRole(user, ["admin"]);
+        if (!get("extracurricularAssignments", recordId)) throw new Error("Penugasan pembina tidak ditemukan.");
+        db().prepare("DELETE FROM records WHERE kind=? AND id=?").run(kind, recordId);
+        audit(user.name, "Hapus penugasan pembina ekskul", recordId);
+        return;
+      }
       if (kind === "objectives") {
         const obj = get<Objective>("objectives", recordId);
         if (!obj) throw new Error("Tujuan pembelajaran tidak ditemukan.");
@@ -1027,12 +1126,14 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
         return;
       }
       if (kind === "grades") {
+        assertRole(user, ["tutor", "wali", "kepala"]);
         const grade = get<Grade>("grades", recordId);
         if (!grade) throw new Error("Nilai tidak ditemukan.");
         const { classroom } = studentClass(grade.studentId);
         const subject = get<Subject>("subjects", grade.subjectId);
         if (!subject || !canTeach(user, subject, classroom, all<Assignment>("assignments"))) throw new Error("Tidak memiliki izin menghapus nilai ini.");
         assertEditable(grade.studentId, grade.semester);
+        if (isGradingLockedForClass(classroom.id) || grade.workflowStatus === "TERKIRIM" || grade.workflowStatus === "TERVERIFIKASI") throw new Error("Nilai dikunci dan tidak dapat dihapus.");
         db().prepare("DELETE FROM records WHERE kind='grades' AND id=?").run(recordId);
         audit(user.name, "Hapus nilai draft", `${subject.name} · ${grade.studentId}`);
         return;
@@ -1171,4 +1272,90 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
     if (action === "report") return transitionReport(user, String(data.id), String(data.transition), String(data.reason || "").slice(0, 1000));
     throw new Error("Tindakan tidak dikenal.");
   });
+}
+
+
+export function studentAccounts(user: Account) {
+  assertRole(user, ["admin", "operator"]);
+  const students = all<Student>("students");
+  const accounts = all<Account>("users").filter(a => a.role === "siswa");
+  const byStudent = new Map(accounts.map(a => [a.studentId || "", a]));
+  return students.map(s => {
+    const acc = byStudent.get(s.id);
+    return {
+      studentId: s.id,
+      studentName: s.name,
+      nisn: s.nisn || "",
+      classroomId: s.classroomId,
+      accountId: acc?.id || "",
+      username: acc?.username || acc?.nip || acc?.email || "",
+      active: acc?.active ?? false,
+      hasAccount: !!acc,
+      mustChangePassword: acc?.mustChangePassword ?? false,
+      lastUpdated: acc?.updatedAt || ""
+    };
+  });
+}
+
+export function upsertStudentAccount(user: Account, input: { studentId: string; username?: string; resetPassword?: boolean; active?: boolean }) {
+  assertRole(user, ["admin", "operator"]);
+  const student = get<Student>("students", input.studentId);
+  if (!student) throw new Error("Warga belajar tidak ditemukan.");
+  const existing = all<Account>("users").find(a => a.role === "siswa" && a.studentId === student.id);
+  const rawUsername = (input.username || student.nisn || buildCleanUsername(student.name, { fallback: "siswa" })).trim().toLowerCase();
+  const username = rawUsername || ("siswa" + (student.nisn || student.id.slice(0,6)));
+  return transaction(() => {
+    const base = {
+      name: student.name,
+      email: existing?.email || (username + "@siswa.lokal.invalid"),
+      role: "siswa" as const,
+      active: input.active ?? existing?.active ?? true,
+      nip: student.nisn || undefined,
+      username,
+      studentId: student.id,
+      mustChangePassword: input.resetPassword ? true : (existing?.mustChangePassword ?? true),
+    };
+    if (existing) {
+      checkLoginAliases({ email: base.email, nip: base.nip, username: base.username }, existing.id);
+      const saved = put("users", { ...base, id: existing.id }, existing.version);
+      if (input.resetPassword) {
+        db().prepare("INSERT INTO credentials(user_id,email,password) VALUES(?,?,?) ON CONFLICT(user_id) DO UPDATE SET email=excluded.email,password=excluded.password")
+          .run(saved.id, base.email, hashPassword(initialPassword));
+        db().prepare("DELETE FROM sessions WHERE user_id=?").run(saved.id);
+      } else {
+        db().prepare("UPDATE credentials SET email=? WHERE user_id=?").run(base.email, saved.id);
+      }
+      audit(user.name, input.resetPassword ? "Reset akun warga belajar" : "Perbarui akun warga belajar", student.name + " (" + username + ")");
+      return saved;
+    }
+    checkLoginAliases({ email: base.email, nip: base.nip, username: base.username });
+    const saved = put("users", base);
+    db().prepare("INSERT INTO credentials(user_id,email,password) VALUES(?,?,?)").run(saved.id, base.email, hashPassword(initialPassword));
+    audit(user.name, "Buat akun warga belajar", student.name + " (" + username + ")");
+    return saved;
+  });
+}
+
+export function studentPortalBoot(user: Account) {
+  if (user.role !== "siswa" || !user.studentId) throw new Error("Akun warga belajar tidak valid.");
+  const student = get<Student>("students", user.studentId);
+  if (!student) throw new Error("Data warga belajar tidak ditemukan.");
+  const classroom = student.classroomId ? get<Classroom>("classrooms", student.classroomId) : undefined;
+  const reports = all<Report>("reports")
+    .filter(r => r.studentId === student.id && r.status === "PUBLISHED")
+    .sort((a,b)=> a.semester.localeCompare(b.semester) || a.revision - b.revision);
+  const latestBySemester = new Map<string, Report>();
+  for (const r of reports) latestBySemester.set(r.semester, r);
+  const finalReports = [...latestBySemester.values()];
+  const currentSemester = institution().semester;
+  return {
+    user: { id: user.id, name: user.name, role: user.role, username: user.username || user.nip || "" },
+    institution: institution(),
+    student,
+    classroom,
+    reports: finalReports,
+    homeroom: finalReports.map(r => r.snapshot.homeroom),
+    grades: finalReports.flatMap(r => r.snapshot.grades),
+    currentSemester,
+  };
 }

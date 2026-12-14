@@ -1,5 +1,5 @@
-export type Role = "admin" | "operator" | "tutor" | "wali" | "kepala";
-export type Kind = "classrooms" | "students" | "subjects" | "objectives" | "assessments" | "assessmentScores" | "grades" | "homeroom" | "reports" | "users" | "assignments";
+export type Role = "admin" | "operator" | "tutor" | "wali" | "kepala" | "siswa";
+export type Kind = "classrooms" | "students" | "subjects" | "objectives" | "assessments" | "assessmentScores" | "grades" | "homeroom" | "reports" | "users" | "assignments" | "extracurricularAssignments";
 export interface Base { id: string; version: number; updatedAt: string; source?: string }
 export interface Classroom extends Base { name: string; program: "A" | "B" | "C"; phase: string; level: string; semester: string; tutorId: string; waliId: string }
 export interface Student extends Base {
@@ -85,12 +85,14 @@ export interface Grade extends Base {
 export type HabitCode = "K1" | "K2" | "K3" | "K4" | "K5" | "K6" | "K7";
 export type HabitRating = "SB" | "B" | "MB" | "PB" | "BT";
 export interface Homeroom extends Base { studentId: string; semester: string; sick: number; permitted: number; absent: number; note: string; extracurricular: string; cocurricular: string; achievement: string; decision: string; rubric?: Record<string, string>; habits?: Partial<Record<HabitCode, HabitRating>> }
-export interface Account extends Base { name: string; titlePrefix?: string; titleSuffix?: string; email: string; role: Role; extraRoles?: Role[]; active: boolean; nip?: string; username?: string; mustChangePassword?: boolean }
+export interface Account extends Base { name: string; titlePrefix?: string; titleSuffix?: string; email: string; role: Role; extraRoles?: Role[]; active: boolean; nip?: string; username?: string; mustChangePassword?: boolean; studentId?: string }
 export interface CurriculumVersion { id: string; title: string; edition: string; source: string; program: string; content: string; at: string }
 export interface Assignment extends Base { userId: string; subjectId: string; classroomId: string }
-export interface BootUser extends Account { hasPassword: boolean }
+export interface ExtracurricularAssignment extends Base { userId: string; activity: string; semester: string }
+export interface BootUser extends Account { hasPassword: boolean; lastSeenAt?: string }
 export interface Institution {
   name: string;
+  postalCode?: string;
   npsn: string;
   nss?: string;
   address: string;
@@ -115,7 +117,7 @@ export interface Institution {
 }
 export interface ReportSnapshot { institution: Institution; supplementSchool?: Partial<Institution>; student: Student; classroom: Classroom; grades: (Grade & { subject: Subject })[]; homeroom: Homeroom; waliName: string; waliNip?: string; templateVersion: string }
 export interface Report extends Base { studentId: string; semester: string; revision: number; status: "SUBMITTED" | "REVIEWED" | "PUBLISHED"; reason: string; snapshot: ReportSnapshot; checksum: string; publishedAt: string }
-export interface Audit { id: string; at: string; actor: string; action: string; detail: string }
+export interface Audit { id: string; at: string; actor: string; action: string; detail: string; device?: string }
 // mode "test": tes koneksi; "semester": ambil data semester aktif; "all": ambil semua data.
 // Token Web Service TIDAK pernah disimpan di sini; hanya penanda hasToken.
 export interface Connection { name?: string; url: string; npsn?: string; mode?: "test" | "semester" | "all"; status: string; checkedAt: string; lastSync: string; hasToken?: boolean; lastCounts?: Record<string, number> }
@@ -163,10 +165,11 @@ export interface CentralSyncConfirmation {
 export interface Boot {
   user: Account; institution: Institution; classrooms: Classroom[]; students: Student[]; subjects: Subject[];
   curriculumVersions: CurriculumVersion[]; objectives: Objective[]; assessments: Assessment[]; assessmentScores: AssessmentScore[];
-  grades: Grade[]; homeroom: Homeroom[]; reports: Report[]; users: BootUser[]; assignments: Assignment[]; audit: Audit[];
+  grades: Grade[]; homeroom: Homeroom[]; reports: Report[]; users: BootUser[]; assignments: Assignment[]; extracurricularAssignments: ExtracurricularAssignment[]; audit: Audit[];
   connection: Connection;
   staged: { id: string; at: string; counts: Record<string, number>; warnings?: string[]; diff?: StageDiffSummary } | null;
   revisions?: Record<string, string>;
+  reportLockedStudentIds?: string[];
   portalKeys?: Record<string, number>;
   dapodikLessons?: DapodikLesson[];
   jobs?: BatchJob[];
@@ -179,5 +182,6 @@ export interface Boot {
   supplementVisibility?: Record<string, boolean>;
   gradingLock?: GradingLock;
   extracurricularCatalog?: string[];
+  extracurricularResults?: { studentId: string; name: string; score: string; description: string }[];
   kktpConfigs?: Record<string, KktpConfig>;
 }

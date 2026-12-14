@@ -8,7 +8,7 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { createServer } from "node:http";
 import { spawnSync } from "node:child_process";
 import { all, db, get, put, setSetting, setting, defaultInstitution } from "../src/lib/db";
-import { mutate, boot } from "../src/lib/service";
+import { mutate, boot, studentPortalBoot } from "../src/lib/service";
 import { buildCleanUsername } from "../src/lib/access";
 import { composeCompetencyDescription, scoreDisplay, validateReport, verifyReport, weightedScore } from "../src/lib/domain";
 import { batchPortalKeys, portalKey, portalReports, portalStudent } from "../src/lib/portal";
@@ -64,6 +64,16 @@ test("optimistic concurrency menolak perubahan usang", () => {
   const updated = mutate(tutor, "save", { kind: "grades", record: { ...grade, score: 80 } }) as Grade;
   assert.throws(() => mutate(tutor, "save", { kind: "grades", record: { ...grade, score: 70 } }), /berubah/);
   grade = updated;
+});
+
+test("update NIS atomik menolak nomor ganda dan versi usang", () => {
+  const other = put("students", { ...student, id: randomUUID(), nisn: "1234512345", nis: "002" });
+  const first = { studentId: student.id, version: student.version, nis: "001" };
+  const second = { studentId: other.id, version: other.version, nis: "001" };
+  assert.throws(() => mutate(admin, "update-nis", { records: [first, second] }), /sudah digunakan/);
+  assert.equal(get<Student>("students", student.id)?.version, student.version);
+  assert.throws(() => mutate(admin, "update-nis", { records: [{ ...first, version: first.version + 1 }] }), /berubah/);
+  db().prepare("DELETE FROM records WHERE kind='students' AND id=?").run(other.id);
 });
 test("impor satu transaksi membatalkan seluruh batch ketika baris terakhir gagal", () => {
   const original = get<Grade>("grades", grade.id)!;
@@ -147,6 +157,9 @@ test("revisi baru mempertahankan arsip dan nilai lama", () => {
   assert.throws(() => mutate(admin, "report", { id: report.id, transition: "revise", reason: "" }), /Alasan/);
   mutate(admin, "report", { id: report.id, transition: "revise", reason: "Perbaikan hasil asesmen" });
   grade = mutate(tutor, "save", { kind: "grades", record: { ...grade, score: 87 } }) as Grade;
+  const learner: Account = { ...student, role: "siswa", studentId: student.id, email: "", active: true };
+  assert.equal(studentPortalBoot(learner).grades[0].score, 80);
+  assert.throws(() => boot(learner), /portal/);
   const revised = mutate(admin, "submit", { studentId: student.id }) as Report;
   assert.equal(revised.revision, 2);
   assert.equal(revised.snapshot.grades[0].score, 87);
@@ -301,6 +314,8 @@ test("sinkronisasi Web Service Dapodik memakai token Bearer, menyaring semester 
     // Pembelajaran dan ekskul hasil penarikan tersimpan; cakupan terakhir tercatat.
     assert.equal(setting<unknown[]>("dapodikLessons", []).length, 3);
     assert.equal(setting<unknown[]>("dapodikEkskul", []).length, 2);
+    assert.deepEqual(boot(admin).extracurricularCatalog, ["Pramuka"]);
+    assert.deepEqual(boot(admin).extracurricularResults, [{ studentId: "dapodik:pd-1", name: "Pramuka", score: "90", description: "Aktif" }]);
     assert.deepEqual(boot(admin).connection.lastCounts, { classrooms: 2, students: 3, gtk: 3, lessons: 3, eks: 2 });
     const synced = boot(admin);
     assert.equal(synced.students.filter(s => s.source === "dapodik").length, 3);
@@ -458,7 +473,8 @@ test("versi referensi kurikulum, rubrik kokurikuler, revisi, portal, dan verifik
   // Lengkapi nilai untuk mapel Paket C hasil sinkronisasi Dapodik sebelum pengajuan revisi 3.
   for (const s of all<Subject>("subjects").filter(x => x.program === classroom.program && x.semester === profile.semester)) {
     if (!all<Grade>("grades").some(g => g.studentId === student.id && g.subjectId === s.id && g.semester === profile.semester)) {
-      mutate(admin, "save", { kind: "grades", record: { studentId: student.id, subjectId: s.id, semester: profile.semester, score: 82, description: "Aktif berpartisipasi." } });
+      put("assignments", { classroomId: classroom.id, subjectId: s.id, userId: tutor.id });
+      mutate(tutor, "save", { kind: "grades", record: { studentId: student.id, subjectId: s.id, semester: profile.semester, score: 82, description: "Aktif berpartisipasi." } });
     }
   }
   const resubmitted = mutate(admin, "submit", { studentId: student.id }) as Report;
@@ -563,7 +579,9 @@ test("alur e-Rapor SMA/SMP/SD: batch TP, checklist TP nilai, hapus draft, batch 
     description: m.id === subj.id ? composeCompetencyDescription(m.name, ["memahami sistem persamaan linear"], ["menerapkan konsep trigonometri dasar"], 86) : "Menguasai kompetensi dengan baik.",
     ...(m.id === subj.id ? { achievedObjectiveIds: [tps[0].id], improvementObjectiveIds: [tps[1].id] } : {})
   })));
-  const savedGrades = mutate(admin, "batch-grades", { records: gradeRecords }) as Grade[];
+  assert.throws(() => mutate(admin, "batch-grades", { records: gradeRecords }), /izin/);
+  for (const m of pkgCSubjects) put("assignments", { classroomId: cls.id, subjectId: m.id, userId: tutor.id });
+  const savedGrades = mutate(tutor, "batch-grades", { records: gradeRecords }) as Grade[];
   assert.equal(savedGrades.length, pkgCSubjects.length * 2);
 
   // TP yang dipakai di nilai tidak boleh dihapus; TP yang belum dipakai boleh dihapus
@@ -661,6 +679,34 @@ test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per k
       }))
     }
   };
+  const kmHtml = reportHtml(sample);
+  assert.match(kmHtml, /Lembar Isi Mata Pelajaran/);
+  assert.match(kmHtml, /Kegiatan Ekstrakurikuler/);
+  assert.match(kmHtml, /Tanggapan Orang Tua\/Wali Murid/);
+  const narrative = 'Melalui kegiatan kokurikuler "Keterampilan" (Menjahit Dasar), peserta didik menunjukkan kemandirian.';
+  const skillGrade = sample.snapshot.grades[0];
+  const skillsReport: Report = { ...sample, snapshot: { ...sample.snapshot,
+    grades: [{ ...skillGrade, subject: { ...skillGrade.subject, group: "Keterampilan", reportName: "Keterampilan" }, description: "Mampu membuat pola." }],
+    homeroom: { ...sample.snapshot.homeroom, cocurricular: narrative, rubric: { Kemandirian: "Mandiri", Kesehatan: "Mandiri" } }
+  } };
+  const skillHtml = reportHtml(skillsReport);
+  const skillRow = skillHtml.match(/<tr>(?:(?!<\/tr>)[\s\S])*?<td>Keterampilan<\/td>[\s\S]*?<\/tr>/)?.[0] || "";
+  assert.match(skillRow, /Mampu membuat pola/);
+  assert.match(skillRow, /Menjahit Dasar/);
+  assert.match(skillRow, /Kesehatan secara mandiri/);
+  assert.equal(skillHtml.split("Menjahit Dasar").length, 2);
+  assert.doesNotMatch(skillHtml, /Kemandirian: Mandiri|Capaian Kokurikuler dan Dimensi Profil Lulusan/);
+  for (const [program, phase, level, roman] of [
+    ["A", "A", "1", "I"], ["A", "B", "3", "III"], ["A", "C", "5", "V"],
+    ["B", "D", "7", "VII"], ["C", "E", "10", "X"], ["C", "F", "11", "XI"]
+  ] as const) {
+    const snapshot = { ...sample.snapshot, classroom: { ...sample.snapshot.classroom, program, phase, level } };
+    const html = reportHtml({ ...sample, snapshot });
+    assert.ok(html.includes(`<span>Kelas/Fase</span><b>:</b> <span class="identity-value">${roman} / ${phase}</span></div>`));
+  }
+  // Snapshot versi lama tetap memakai tata letak arsip.
+  sample.snapshot.templateVersion = "kesetaraan-2025.1";
+  assert.match(reportHtml(sample, parsePrintOptions({ format: "km" })), /Lembar Isi Mata Pelajaran/);
   const rHtml = reportHtml(sample, { waliNames: { [sample.snapshot.classroom.waliId]: "Hj. Wali Uji, S.Pd." } });
   assert.match(rHtml, /signatures-official/);
   assert.match(rHtml, /Ketua PKBM/);
@@ -713,7 +759,8 @@ test("generate-report & batch-generate-reports menerbitkan rapor langsung dan me
   if (!pkgBSubjects.length) {
     pkgBSubjects.push(mutate(admin, "save", { kind: "subjects", record: { name: "IPA Cepat", code: "IPA-CPT", program: "B", group: "Umum", skk: 4, teacherId: tutor.id, semester: sem } }) as Subject);
   }
-  mutate(admin, "batch-grades", {
+  for (const m of pkgBSubjects) put("assignments", { classroomId: cls.id, subjectId: m.id, userId: waliGen.id });
+  mutate(waliGen, "batch-grades", {
     records: pkgBSubjects.map(m => ({ studentId: st.id, subjectId: m.id, semester: sem, score: 90, description: "Menguasai kompetensi dengan sangat baik." }))
   });
   mutate(waliGen, "save", { kind: "homeroom", record: { studentId: st.id, semester: sem, sick: 0, permitted: 0, absent: 0, note: "Sangat aktif dan disiplin.", extracurricular: "Pramuka", cocurricular: "Kolaborasi", achievement: "", decision: "Naik ke tingkat berikutnya" } });
@@ -775,7 +822,8 @@ test("tutor merangkap wali kelas mendapat akses penuh rombel perwaliannya dan te
   const clsWali = mutate(admin, "save", { kind: "classrooms", record: { name: "Rombel Perwalian Tutor", program: "B", phase: "D", level: "7", semester: sem, tutorId: tutorWali.id, waliId: tutorWali.id } }) as Classroom;
   const stWali = mutate(admin, "save", { kind: "students", record: { name: "Warga Perwalian", nisn: "0077665544", nis: "TW1", gender: "P", birthPlace: "Bandung", birthDate: "2011-03-03", classroomId: clsWali.id, guardian: "Ortu TW" } }) as Student;
   const pkgBSubjects = all<Subject>("subjects").filter(s => s.program === "B" && s.semester === sem);
-  mutate(admin, "batch-grades", {
+  for (const m of pkgBSubjects) put("assignments", { classroomId: clsWali.id, subjectId: m.id, userId: tutor.id });
+  mutate(tutor, "batch-grades", {
     records: pkgBSubjects.map(m => ({ studentId: stWali.id, subjectId: m.id, semester: sem, score: 87, description: "Baik sekali dalam mengikuti pembelajaran." }))
   });
   // Tutor merangkap wali dapat mengisi kehadiran, ekskul, catatan wali, dan langsung generate rapor rombel perwaliannya
