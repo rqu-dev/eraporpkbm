@@ -325,7 +325,7 @@ label{font-size:12px;color:var(--text)}
 /* =========================================================
    Modern Fluid Mobile-First Login Screen (e-Rapor)
    ========================================================= */
-.login-editorial.login-shell{--primary:#2859df;--primary-soft:#2859df12;--bg:#f4f7fc;--surface:#fff;--surface-alt:#f7f9fc;--border:#e1e7f0;--text:#17253e;--muted:#62718a;background:radial-gradient(ellipse at 15% 35%,#e6edff,transparent 55%),var(--bg);padding:28px 5vw}
+.login-editorial.login-shell{--primary:#1f7a55;--primary-soft:#1f7a5512;--bg:#f3f8f6;--surface:#fff;--surface-alt:#f6faf8;--border:#dbe7e1;--text:#17362b;--muted:#5f7269;background:radial-gradient(ellipse at 12% 30%,#dcfce7,transparent 50%),radial-gradient(ellipse at 85% 20%,#dbeafe,transparent 45%),radial-gradient(ellipse at 60% 90%,#fef3c7,transparent 35%),var(--bg);padding:28px 5vw}
 .login-editorial .login-topbar{max-width:1180px;border-bottom:1px solid var(--border);padding-bottom:22px}
 .login-editorial .login-card{max-width:1040px;background:transparent;border:0;box-shadow:none;border-radius:0;overflow:visible;gap:80px;align-items:center}
 .login-editorial .login-showcase{background:none;color:var(--text);padding:28px 0;justify-content:center}
@@ -358,14 +358,15 @@ label{font-size:12px;color:var(--text)}
 }
 .login-editorial .login-programs strong{font-size:14px;font-weight:650;color:var(--text)}
 .login-editorial .login-programs small{font-size:11px;color:var(--muted);margin-top:4px;font-weight:400}
-.login-editorial .login-panel{padding:34px;border:1px solid var(--border);border-radius:24px;background:var(--surface);box-shadow:0 16px 56px -24px #1d386a33;gap:24px;min-width:0}
+.login-editorial .login-panel-kicker{color:#1f7a55;font-weight:700;letter-spacing:.04em}
+.login-editorial .login-panel{padding:34px;border:1px solid var(--border);border-top:4px solid #1f7a55;border-radius:24px;background:var(--surface);box-shadow:0 16px 56px -24px #1d5a3a33;gap:24px;min-width:0}
 .login-editorial .login-pkbm-card{padding:0 0 20px;border:0;border-bottom:1px solid var(--border);background:none;border-radius:0}
 .login-editorial .login-pkbm-logo{background:var(--surface-alt);border:0;border-radius:8px}
 .login-editorial .login-pkbm-meta strong{white-space:normal;font-size:13px}
 .login-editorial .login-heading h2{font-weight:600;font-size:25px}
 .login-editorial .login-input-wrap input,.login-editorial .login-input-wrap select{background:var(--surface-alt);border-radius:12px;min-height:50px;font-size:16px!important}
-.login-editorial .login-submit{background:var(--primary);border-color:var(--primary);color:#fff;box-shadow:0 6px 16px #2859df20;border-radius:12px;min-height:50px;justify-content:center;gap:16px}
-.login-editorial .login-submit:hover:not(:disabled){background:#2048ba;border-color:#2048ba}
+.login-editorial .login-submit{background:linear-gradient(135deg,#1f7a55,#2563eb);border-color:#1f7a55;color:#fff;box-shadow:0 8px 20px #1f7a5530;border-radius:12px;min-height:50px;justify-content:center;gap:16px}
+.login-editorial .login-submit:hover:not(:disabled){filter:brightness(.96)}
 .login-editorial .login-eye-btn{width:44px;height:44px;right:3px}
 .login-editorial .login-top-actions>a{display:inline-flex;align-items:center;min-height:44px}
 .login-editorial .login-support a{min-height:44px}
@@ -375,8 +376,11 @@ label{font-size:12px;color:var(--text)}
 .login-editorial .login-version{display:inline-flex;align-items:center;border:1px solid var(--border);border-radius:6px;padding:3px 8px;font-variant-numeric:tabular-nums;white-space:nowrap;background:var(--surface)}
 @media(max-width:480px){.login-editorial .login-footer-brand>span{display:none}}
 [data-theme=dark] .login-editorial{--bg:#101827;--surface:#182338;--surface-alt:#111c2f;--border:#2e3d57;--text:#edf3ff;--muted:#a6b5cf;--primary:#7da5ff;--primary-soft:#7da5ff15;background:var(--bg)}
-[data-theme=dark] .login-editorial .login-submit{background:#3668ed;border-color:#3668ed;color:#fff}
-[data-theme=dark] .login-editorial .login-submit:hover:not(:disabled){background:#2859df}
+[data-theme=dark] .login-editorial.login-shell{--primary:#4ade80;--primary-soft:#4ade8018;--bg:#10211a;--surface:#162a22;--surface-alt:#183126;--border:#29453a;--text:#e8f3ee;--muted:#9ab5a8;background:radial-gradient(ellipse at 12% 30%,#1a3a2d,transparent 50%),radial-gradient(ellipse at 85% 20%,#172554,transparent 45%),var(--bg)}
+[data-theme=dark] .login-editorial .login-panel{border-top-color:#4ade80;box-shadow:0 16px 56px -24px #00000055}
+[data-theme=dark] .login-editorial .login-panel-kicker{color:#86efac}
+[data-theme=dark] .login-editorial .login-submit{background:linear-gradient(135deg,#2f9a6f,#3b82f6);border-color:#2f9a6f;color:#fff}
+[data-theme=dark] .login-editorial .login-submit:hover:not(:disabled){filter:brightness(1.05)}
 @media(min-width:900px){.login-editorial .login-card{grid-template-columns:1.15fr 1fr}}
 @media(max-width:899px){
   .login-editorial.login-shell{padding:16px}
