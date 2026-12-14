@@ -329,13 +329,18 @@ function schoolProfile(school: WsRow, ptks: WsRow[]) {
     : namedHead;
   const email = column(school, "email");
   const street = column(school, "alamat_jalan");
+  const village = column(school, "desa_kelurahan");
+  const district = column(school, "kecamatan");
   const city = column(school, "kabupaten_kota", "kota");
-  const fullAddress = street && city && !street.toLowerCase().includes(city.toLowerCase()) ? `${street}, ${city}` : (street || city);
+  const parts = [street];
+  if (village && !street.toLowerCase().includes(village.toLowerCase())) parts.push(village.startsWith("Desa") || village.startsWith("Kel.") ? village : `Desa ${village}`);
+  if (district && !street.toLowerCase().includes(district.toLowerCase())) parts.push(district.toLowerCase().startsWith("kec") ? district : `Kecamatan ${district}`);
+  const fullAddress = parts.filter(Boolean).join(" ");
   return payloadSchema.shape.institution.parse({
     name: column(school, "nama"), npsn: column(school, "npsn"), nss: column(school, "nss"),
     postalCode: column(school, "kode_pos"),
-    address: fullAddress || street, village: column(school, "desa_kelurahan"),
-    district: column(school, "kecamatan"), city,
+    address: fullAddress || street, village,
+    district, city,
     province: column(school, "provinsi"), website: column(school, "website"),
     phone: column(school, "nomor_telepon"), email: z.email().safeParse(email).success ? email : "",
     head: headName, headNip: column(head || {}, "nip") || column(school, "nip_kepala_sekolah")
