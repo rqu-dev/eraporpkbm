@@ -183,7 +183,7 @@ export async function POST(req: NextRequest) {
     db().prepare("DELETE FROM attempts WHERE key IN (?, ?)").run(key, `auth-ip:${ip}`);
     await createSession(user.id);
     (await cookies()).delete("erapor_role");
-    const afterLogin = user.role === "siswa" ? "/siswa" : (body.action === "setup" ? "/" : "/?view=select-pkbm");
+    const afterLogin = user.role === "siswa" ? "/siswa" : "/";
     return isForm ? NextResponse.redirect(new URL(afterLogin, publicOrigin(req)), 303) : NextResponse.json({ ok: true, redirect: afterLogin }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     const msg = errorMessage(e);

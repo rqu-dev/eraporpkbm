@@ -359,6 +359,14 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   const completion = expectedCount ? Math.min(100, Math.round(activeGrades.length / expectedCount * 100)) : 0;
   useEffect(() => { if (!toast || toast.error) return; const id = setTimeout(() => setToast(null), 5000); return () => clearTimeout(id); }, [toast]);
   useEffect(() => {
+    try {
+      if (sessionStorage.getItem("erapor-welcome") === "1") {
+        sessionStorage.removeItem("erapor-welcome");
+        setToast({ message: "Berhasil masuk. Selamat datang di dashboard." });
+      }
+    } catch {}
+  }, []);
+  useEffect(() => {
     if (!jobs.some(j => j.status === "queued" || j.status === "running")) return;
     const id = setInterval(async () => {
       try {

@@ -188,7 +188,8 @@ export function AuthScreen({ setup, semesters = [], semester = "" }: { setup: bo
         setChangeRequired(true);
         return;
       }
-      window.location.href = result.redirect || (setup ? "/" : "/?view=select-pkbm");
+      try { sessionStorage.setItem("erapor-welcome", "1"); } catch {}
+      window.location.href = result.redirect || "/";
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tidak dapat masuk.");
     } finally {
