@@ -334,7 +334,6 @@ function schoolProfile(school: WsRow, ptks: WsRow[]) {
   const city = column(school, "kabupaten_kota", "kota");
   const parts = [street];
   if (village && !street.toLowerCase().includes(village.toLowerCase())) parts.push(village.startsWith("Desa") || village.startsWith("Kel.") ? village : `Desa ${village}`);
-  if (district && !street.toLowerCase().includes(district.toLowerCase())) parts.push(district.toLowerCase().startsWith("kec") ? district : `Kecamatan ${district}`);
   const fullAddress = parts.filter(Boolean).join(" ");
   return payloadSchema.shape.institution.parse({
     name: column(school, "nama"), npsn: column(school, "npsn"), nss: column(school, "nss"),
