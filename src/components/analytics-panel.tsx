@@ -26,7 +26,9 @@ export function AnalyticsPanel({
   setClassroom,
   setSubject,
   className,
-  onOpenGrades
+  onOpenGrades,
+  onOpenHomeroom,
+  onOpenObjectives
 }: {
   data: Boot;
   semester: string;
@@ -42,6 +44,8 @@ export function AnalyticsPanel({
   setSubject: (v: string) => void;
   className: (id: string) => string;
   onOpenGrades: (cid: string, sid: string) => void;
+  onOpenHomeroom: (cid: string) => void;
+  onOpenObjectives: (subjectId?: string) => void;
 }) {
   const canAiAnalyze = Boolean(data.aiPolicy?.enabled && data.aiPolicy?.analyzeLearning);
   const [tab, setTab] = useState<AnalyticsTab>("subjects");
@@ -354,6 +358,32 @@ export function AnalyticsPanel({
                 <ul>{report.recommendations.map((item, i) => <li key={i}>{item}</li>)}</ul>
               </div>
             </div>
+            {!!report.actions?.length && (
+              <div className="stack" style={{ gap: 8 }}>
+                <h4 style={{ margin: 0, fontSize: 13 }}>Langkah langsung menyelesaikan penilaian</h4>
+                <div className="stack" style={{ gap: 8 }}>
+                  {report.actions.map((action, i) => (
+                    <div key={`${action.kind}-${action.classroomId || ""}-${action.subjectId || ""}-${i}`} className="list-row" style={{ alignItems: "center", gap: 10 }}>
+                      <div style={{ flex: 1, minWidth: 0 }}>
+                        <strong style={{ display: "block", fontSize: 13 }}>{action.label}</strong>
+                        <small className="muted">{action.reason}</small>
+                      </div>
+                      <button
+                        type="button"
+                        className="button tiny secondary"
+                        onClick={() => {
+                          if (action.kind === "grade") onOpenGrades(action.classroomId || "", action.subjectId || "");
+                          else if (action.kind === "homeroom") onOpenHomeroom(action.classroomId || "");
+                          else if (action.kind === "objective") onOpenObjectives(action.subjectId);
+                        }}
+                      >
+                        Selesaikan <ArrowRight size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         </section>
       )}

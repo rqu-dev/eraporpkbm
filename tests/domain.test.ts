@@ -482,6 +482,9 @@ test("versi referensi kurikulum, rubrik kokurikuler, revisi, portal, dan verifik
   // Rubrik 8 dimensi dicetak dan di-escape pada rapor HTML.
   const currentHome = all<Homeroom>("homeroom").find(h => h.studentId === student.id)!;
   mutate(admin, "save", { kind: "homeroom", record: { ...currentHome, rubric: { "Keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa": "Mandiri", "Penalaran kritis": "Konsisten" } } });
+  // Aktifkan fitur kokurikuler agar data kokurikuler/rubrik dicetak (data lama tidak dicetak saat fitur nonaktif).
+  const instNow = setting<typeof profile>("institution", profile);
+  mutate(admin, "institution", { record: { ...instNow, enableCocurricularPrograms: true } });
   // Lengkapi nilai untuk mapel Paket C hasil sinkronisasi Dapodik sebelum pengajuan revisi 3.
   for (const s of all<Subject>("subjects").filter(x => x.program === classroom.program && x.semester === profile.semester)) {
     if (!all<Grade>("grades").some(g => g.studentId === student.id && g.subjectId === s.id && g.semester === profile.semester)) {
@@ -730,6 +733,7 @@ test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per k
   const narrative = 'Melalui kegiatan kokurikuler "Keterampilan" (Menjahit Dasar), peserta didik menunjukkan kemandirian.';
   const skillGrade = sample.snapshot.grades[0];
   const skillsReport: Report = { ...sample, snapshot: { ...sample.snapshot,
+    institution: { ...sample.snapshot.institution, enableCocurricularPrograms: true },
     grades: [{ ...skillGrade, subject: { ...skillGrade.subject, group: "Keterampilan", reportName: "Keterampilan" }, description: "Mampu membuat pola." }],
     homeroom: { ...sample.snapshot.homeroom, cocurricular: narrative, rubric: { Kemandirian: "Mandiri", Kesehatan: "Mandiri" } }
   } };

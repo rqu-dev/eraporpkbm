@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownToLine, ArrowRight, BookMarked, Check, ClipboardCheck, FileSpreadsheet, Lock, Pencil, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ArrowRight, BookMarked, Check, ClipboardCheck, FileSpreadsheet, Lock, Pencil, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
 import { canTeach, composeCompetencyDescription, formatPersonName, mappedSubjects, scoreDisplay } from "@/lib/domain";
 import { confirmAction } from "./alpine-dialog";
@@ -66,6 +66,11 @@ export function GradesPanel({
     return false;
   })();
   const canEdit = !isPeriodLocked && ["tutor", "wali", "kepala"].includes(data.user.role);
+  const lockDate = data.gradingLock?.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(data.gradingLock.lockDate) ? data.gradingLock.lockDate : "";
+  const daysLeft = lockDate ? Math.ceil((new Date(lockDate + "T23:59:59+07:00").getTime() - Date.now()) / 86400000) : null;
+  const deadlineLabel = lockDate
+    ? new Date(lockDate + "T00:00:00+07:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })
+    : "";
   const [tab, setTab] = useState<GradeTab>(canEdit ? "input" : "saved");
   const [tpCompact, setTpCompact] = useState(true);
   const [remedialMode, setRemedialMode] = useState(false);
@@ -93,8 +98,10 @@ export function GradesPanel({
     if (data.reportLockedStudentIds?.includes(studentId)) return true;
     const reports = activeReports.filter(r => r.studentId === studentId);
     if (!reports.length) return false;
-    if (reports.some(r => r.status !== "PUBLISHED")) return true;
-    return !data.revisions?.[studentId];
+    // Selama rapor belum terbit, tutor tetap bisa memperbaiki nilai/deskripsi.
+    // Kunci hanya berlaku saat rapor sudah terbit dan revisi belum dibuka.
+    const hasPublished = reports.some(r => r.status === "PUBLISHED");
+    return hasPublished && !data.revisions?.[studentId];
   };
 
   useEffect(() => {
@@ -346,6 +353,27 @@ export function GradesPanel({
         <div className="field-note" style={{ margin: "0 18px 12px", color: "#92400e", borderColor: "#f59e0b66", background: "#fffbeb" }}>
           <Lock size={15} />
           <span><strong>Periode input nilai ditutup:</strong> {data.gradingLock?.note || "Administrator sedang mengunci pengisian nilai. Hubungi Admin PKBM jika perlu perpanjangan."}</span>
+        </div>
+      )}
+
+      {!isPeriodLocked && canEdit && lockDate && daysLeft !== null && (
+        <div
+          className="field-note"
+          style={{
+            margin: "0 18px 12px",
+            color: daysLeft <= 2 ? "#991b1b" : "#92400e",
+            borderColor: daysLeft <= 2 ? "#fca5a5" : "#f59e0b66",
+            background: daysLeft <= 2 ? "#fef2f2" : "#fffbeb"
+          }}
+        >
+          <AlertTriangle size={15} />
+          <span>
+            <strong>Batas waktu pengisian nilai: {deadlineLabel}</strong>{" "}
+            ({daysLeft < 0 ? "lewat batas" : daysLeft === 0 ? "hari ini" : `${daysLeft} hari lagi`}).
+            {classroomId && subjectId && selectedSubject
+              ? ` ${Math.max(0, filteredStudents.length - classCompleteCount)} nilai/deskripsi pada mapel ini belum lengkap.`
+              : " Segera lengkapi nilai dan deskripsi yang masih kosong sebelum terkunci."}
+          </span>
         </div>
       )}
 

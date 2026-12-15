@@ -1962,3 +1962,30 @@ label{font-size:12px;color:var(--text)}
   .login-footer-brand{display:none !important;}
   .login-footer .login-version{display:inline-block !important;margin:0 auto !important;font-size:12px !important;color:var(--muted) !important;}
 }
+/* === Table polish: minimalist, color-separated, sortable === */
+.table-scroll{border-radius:10px}
+table{font-variant-numeric:tabular-nums}
+th{padding:11px 16px;font-size:10px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--muted);background:color-mix(in srgb,var(--primary-soft) 55%, var(--surface-alt));border-top:1px solid var(--border);border-bottom:1px solid var(--border);white-space:nowrap}
+td{padding:12px 16px;font-size:11px;line-height:1.55;border-bottom:1px solid color-mix(in srgb,var(--border) 70%, transparent)}
+tbody tr:nth-child(even){background:color-mix(in srgb,var(--surface-alt) 55%, transparent)}
+tbody tr:hover{background:color-mix(in srgb,var(--primary-soft) 45%, var(--surface))}
+tbody tr:last-child td{border-bottom:0}
+.ta-table th:first-child,.ta-table td:first-child{padding-left:18px}
+.ta-no-cell{color:var(--muted);font-weight:600;width:48px}
+.tp-phase-row td{background:color-mix(in srgb,var(--blue-bg) 70%, var(--surface)) !important;border-top:1px solid var(--border);border-bottom:1px solid var(--border)}
+tr.group-row td, tr.group td{background:color-mix(in srgb,var(--primary-soft) 70%, var(--surface));font-weight:700;font-size:11px;color:var(--text)}
+.table-sort{display:inline-flex;align-items:center;gap:6px;cursor:pointer;user-select:none}
+.table-sort:hover{color:var(--primary)}
+.table-sort .sort-ind{font-size:10px;opacity:.55}
+.table-sort.active{color:var(--primary)}
+.table-sort.active .sort-ind{opacity:1}
+.status-row-ok td:first-child{box-shadow:inset 3px 0 0 var(--green)}
+.status-row-warn td:first-child{box-shadow:inset 3px 0 0 var(--amber)}
+.status-row-bad td:first-child{box-shadow:inset 3px 0 0 #dc2626}
+.status-row-muted td:first-child{box-shadow:inset 3px 0 0 var(--border)}
+@media (max-width: 800px){
+  table.responsive-table tbody tr{border:1px solid var(--border);border-radius:12px;box-shadow:none;margin:0 10px 10px}
+  table.responsive-table tbody td{padding:7px 0}
+}
+.table-sort{background:none;border:0;padding:0;font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit}
+.table-sort:focus-visible{outline:2px solid var(--primary);outline-offset:2px;border-radius:4px}

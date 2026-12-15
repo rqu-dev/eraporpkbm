@@ -97,7 +97,8 @@ export function boot(user: Account): Boot {
   const reportLockedStudentIds = new Set<string>();
   for (const r of reports) {
     if (r.semester !== profile.semester || !studentMap.has(r.studentId)) continue;
-    if (r.status !== "PUBLISHED" || !setting(`revision:${r.studentId}:${r.semester}`, false)) {
+    // Kunci edit hanya setelah rapor TERBIT dan revisi belum dibuka.
+    if (r.status === "PUBLISHED" && !setting(`revision:${r.studentId}:${r.semester}`, false)) {
       reportLockedStudentIds.add(r.studentId);
     }
   }
@@ -294,7 +295,11 @@ function studentClass(id: string) {
 export function assertEditable(studentId: string, semester: string) {
   const reports = all<Report>("reports").filter(r => r.studentId === studentId && r.semester === semester);
   if (!reports.length) return;
-  if (reports.some(r => r.status !== "PUBLISHED") || !setting(`revision:${studentId}:${semester}`, false)) throw new Error("Nilai dikunci oleh rapor. Kembalikan pengajuan atau buka revisi terlebih dahulu.");
+  const hasPublished = reports.some(r => r.status === "PUBLISHED");
+  // Rapor yang sudah terbit terkunci sampai revisi dibuka; status non-terbit tetap bisa diedit.
+  if (hasPublished && !setting(`revision:${studentId}:${semester}`, false)) {
+    throw new Error("Nilai dikunci karena rapor sudah terbit. Buka revisi rapor terlebih dahulu untuk memperbaiki nilai/deskripsi.");
+  }
 }
 export function saveRecord(user: Account, kind: string, raw: Record<string, unknown>, options?: { calculation?: GradeCalculation }) {
   if (!(kind in schemas)) throw new Error("Jenis data tidak didukung.");

@@ -440,12 +440,14 @@ function kmReportHtml(r: Report, opts: PrintOptions | undefined, pageIndex: numb
     return index < 0 ? 999 : index + 1;
   }
   let number = 0;
-  const narrative = homeroom.cocurricular.trim();
+  // Kokurikuler hanya ditampilkan bila fitur aktif; data lama yang tersisa tidak dicetak.
+  const cocurricularActive = institution.enableCocurricularPrograms === true;
+  const narrative = cocurricularActive ? homeroom.cocurricular.trim() : "";
   const theme = /kegiatan kokurikuler\s+["“](Keterampilan|Pemberdayaan)["”]/i.exec(narrative)?.[1];
   const target = theme ? (/^keterampilan$/i.test(theme) ? "Keterampilan" : "Pemberdayaan") : undefined;
   // Rubrik wali berlaku untuk satu kegiatan, bukan untuk setiap mapel.
   const dimensionsByLevel = new Map<string, string[]>();
-  for (const [dimension, level] of Object.entries(homeroom.rubric || {})) {
+  for (const [dimension, level] of Object.entries(cocurricularActive ? (homeroom.rubric || {}) : {})) {
     if (!level || narrative.toLocaleLowerCase("id").includes(dimension.toLocaleLowerCase("id"))) continue;
     dimensionsByLevel.set(level, [...(dimensionsByLevel.get(level) || []), dimension]);
   }
@@ -467,10 +469,9 @@ function kmReportHtml(r: Report, opts: PrintOptions | undefined, pageIndex: numb
     let body = items.map(g =>
       `<tr><td class="center">${++number}</td><td>${e(subjectLabel(g.subject))}</td><td class="center">${e(scoreDisplay(g.score))}</td><td class="description">${gradeDescriptionHtml(g.description)}</td></tr>`
     ).join("");
-    // Catatan kokurikuler wali dicetak sebagai baris tersendiri, tidak pernah
-    // digabungkan ke sel capaian milik mata pelajaran tertentu.
-    if (isCocurricular && (narrative || dimensions)) {
-      body += `<tr><td class="center">${++number}</td><td>${e(target ? `Kokurikuler ${target}` : "Kokurikuler lintas muatan")}</td><td class="center">—</td><td class="description">${attainmentHtml(narrative, dimensions)}</td></tr>`;
+    // Catatan kokurikuler wali dicetak sebagai baris tersendiri, hanya bila fitur kokurikuler aktif.
+    if (isCocurricular && cocurricularActive && (narrative || dimensions)) {
+      body += `<tr><td class="center">${++number}</td><td>${e(target ? `Kokurikuler ${target}` : "Kokurikuler")}</td><td class="center">—</td><td class="description">${attainmentHtml(narrative, dimensions)}</td></tr>`;
     }
     return body ? `<tr class="group"><td colspan="4">${title}</td></tr>${body}` : "";
   }).join("");
@@ -536,13 +537,29 @@ export function reportHtml(r: Report, opts?: PrintOptions, pageIndex = 0) {
   const pageNumber = opts?.pageStart ? opts.pageStart + pageIndex : undefined;
 
   const tahun = r.semester.replace(/\s+(Ganjil|Genap)$/i, "").trim();
+  // Kokurikuler hanya ditampilkan bila fitur aktif. Data lama (terisi sebelum fitur
+  // dinonaktifkan) tidak dicetak agar tidak muncul label/keterangan yang tidak dipakai.
+  const cocurricularActive = s.institution.enableCocurricularPrograms === true;
+  const cocurricularText = cocurricularActive ? (s.homeroom.cocurricular || "").trim() : "";
+  const rubricEntries = cocurricularActive ? Object.entries(s.homeroom.rubric || {}).filter(([, v]) => String(v || "").trim()) : [];
+  const showCocurricular = cocurricularActive && (cocurricularText.length > 0 || rubricEntries.length > 0);
+  const cocurricularBlock = showCocurricular
+    ? `<h2>B. Kokurikuler</h2><table><tbody><tr><td class="description">${e(cocurricularText)}</td></tr></tbody></table>
+  ${rubricEntries.length ? `<table><thead><tr><th>Dimensi profil lulusan</th><th>Hasil pengamatan</th></tr></thead><tbody>${rubricEntries.map(([name, value]) => `<tr><td>${e(name)}</td><td>${e(value)}</td></tr>`).join("")}</tbody></table>` : ""}`
+    : "";
+  const section = (n: number, title: string) => `<h2>${String.fromCharCode(65 + n)}. ${title}</h2>`;
+  let sec = 1; // A sudah dipakai
+  const cocurricularSection = cocurricularBlock ? cocurricularBlock.replace("<h2>B. Kokurikuler</h2>", section(sec++, "Kokurikuler")) : "";
+  const extraSection = `${section(sec++, "Ekstrakurikuler dan prestasi")}<table><tbody><tr><td style="width:28%">Ekstrakurikuler</td><td class="description">${e(s.homeroom.extracurricular || "-")}</td></tr><tr><td>Prestasi</td><td class="description">${e(s.homeroom.achievement || "-")}</td></tr></tbody></table>`;
+  const attendanceSection = `${section(sec++, "Ketidakhadiran")}<table><thead><tr><th>Sakit</th><th>Izin</th><th>Tanpa keterangan</th></tr></thead><tbody><tr><td class="center">${s.homeroom.sick} hari</td><td class="center">${s.homeroom.permitted} hari</td><td class="center">${s.homeroom.absent} hari</td></tr></tbody></table>`;
+  const noteSection = `${section(sec++, "Catatan wali kelas")}<table><tbody><tr><td class="description">${e(s.homeroom.note)}</td></tr></tbody></table>`;
+  const decisionSection = s.homeroom.decision ? `${section(sec++, /genap/i.test(r.semester) ? "Keputusan Kenaikan/Kelulusan" : "Keputusan") }<table><tbody><tr><td>${e(s.homeroom.decision)}</td></tr></tbody></table>` : "";
   return `<section class="sheet report-sheet">${watermark(r, opts)}${r.status !== "PUBLISHED" ? '<div class="draft">DRAF - BELUM DITERBITKAN</div>' : ""}<h1 class="report-title">LAPORAN HASIL BELAJAR<br><span style="font-size:11px;font-weight:600;letter-spacing:.2px">TAHUN PELAJARAN ${e(tahun || r.semester)}</span></h1>${identities(r)}<h2>A. Capaian hasil belajar</h2><table><thead><tr><th style="width:5%" class="center">No.</th><th style="width:27%">Mata pelajaran</th>${showSkk ? '<th style="width:7%" class="center">SKK</th>' : ""}<th style="width:9%" class="center">Nilai</th><th>Capaian kompetensi</th></tr></thead><tbody>${rows}</tbody></table>
-  <h2>B. Kokurikuler</h2><table><tbody><tr><td class="description">${e(s.homeroom.cocurricular || "Belum ada kegiatan yang dilaporkan.")}</td></tr></tbody></table>
-  ${Object.keys(s.homeroom.rubric || {}).length ? `<table><thead><tr><th>Dimensi profil lulusan</th><th>Hasil pengamatan</th></tr></thead><tbody>${Object.entries(s.homeroom.rubric || {}).map(([name, value]) => `<tr><td>${e(name)}</td><td>${e(value)}</td></tr>`).join("")}</tbody></table>` : ""}
-  <h2>C. Ekstrakurikuler dan prestasi</h2><table><tbody><tr><td style="width:28%">Ekstrakurikuler</td><td class="description">${e(s.homeroom.extracurricular || "—")}</td></tr><tr><td>Prestasi</td><td class="description">${e(s.homeroom.achievement || "—")}</td></tr></tbody></table>
-  <h2>D. Ketidakhadiran</h2><table><thead><tr><th>Sakit</th><th>Izin</th><th>Tanpa keterangan</th></tr></thead><tbody><tr><td class="center">${s.homeroom.sick} hari</td><td class="center">${s.homeroom.permitted} hari</td><td class="center">${s.homeroom.absent} hari</td></tr></tbody></table>
-  <h2>E. Catatan wali kelas</h2><table><tbody><tr><td class="description">${e(s.homeroom.note)}</td></tr></tbody></table>
-  ${s.homeroom.decision ? `<h2>${/genap/i.test(r.semester) ? "F. Keputusan Kenaikan/Kelulusan" : "Keputusan"}</h2><table><tbody><tr><td>${e(s.homeroom.decision)}</td></tr></tbody></table>` : ""}${signatures(r, opts)}<div class="doc-footer">${docId(r, pageNumber)}${verificationQr(r)}</div></section>`;
+  ${cocurricularSection}
+  ${extraSection}
+  ${attendanceSection}
+  ${noteSection}
+  ${decisionSection}${signatures(r, opts)}<div class="doc-footer">${docId(r, pageNumber)}${verificationQr(r)}</div></section>`;
 }
 
 export function receiptHtml(reports: Report[], opts?: PrintOptions) {

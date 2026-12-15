@@ -1218,6 +1218,8 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
               setSubject={setSubject}
               className={className}
               onOpenGrades={(cid, sid) => { navigate("grades"); setClassroom(cid); setSubject(sid); }}
+              onOpenHomeroom={(cid) => { navigate("homeroom"); setClassroom(cid); }}
+              onOpenObjectives={(sid) => { navigate("objectives"); if (sid) setSubject(sid); }}
             />
           ) : (
             <ProgressPanel

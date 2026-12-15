@@ -190,7 +190,7 @@ export function TutorDashboard({
             </button>
           )}
           <button type="button" className="button secondary" onClick={onOpenAnalytics}>
-            <BarChart3 size={15} />Analisis &amp; Perkembangan
+            <BarChart3 size={15} />Analisis Data
           </button>
         </div>
       </section>
@@ -289,6 +289,9 @@ export function TutorDashboard({
               </button>
               <button type="button" className="button tiny primary" onClick={() => onOpenReports(effectiveWaliClass.id)}>
                 <CheckCircle2 size={14} />Status &amp; Generate Rapor
+              </button>
+              <button type="button" className="button tiny secondary" onClick={onOpenAnalytics}>
+                <BarChart3 size={14} />Analisis Data
               </button>
               <button type="button" className="button tiny secondary" onClick={() => onOpenPrint(effectiveWaliClass.id, "report")}>
                 <Printer size={14} />Cetak Rapor

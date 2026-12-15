@@ -132,6 +132,15 @@ export type AiProvider = "local" | "gemini" | "openai";
 export interface AiRolePolicy { enabled: boolean; generateTp: boolean; analyzeLearning: boolean; draftDescription: boolean; dailyLimit: number }
 export interface AiConfig { provider: AiProvider; model: string; baseUrl: string; hasApiKey: boolean; rolePolicies: Record<Role, AiRolePolicy> }
 export interface GeneratedTpDraft { code: string; description: string; criterion: string; experience: "Memahami" | "Mengaplikasi" | "Merefleksi"; learningOutcome: string; reference: string }
+export interface LearningAction {
+  label: string;
+  reason: string;
+  kind: "grade" | "homeroom" | "objective" | "report";
+  classroomId?: string;
+  subjectId?: string;
+  studentId?: string;
+}
+
 export interface LearningAnalysisReport {
   generatedAt: string;
   provider: AiProvider;
@@ -140,6 +149,7 @@ export interface LearningAnalysisReport {
   strengths: string[];
   priorities: string[];
   recommendations: string[];
+  actions?: LearningAction[];
   metrics: {
     studentCount: number;
     subjectCount: number;

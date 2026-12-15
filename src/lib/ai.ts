@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { all, audit, get, institution, setSetting, setting } from "./db";
-import { canAccessClass, canTeach } from "./domain";
+import { all, audit, get, institution, put, setSetting, setting } from "./db";
+import { canAccessClass, canTeach, composeCompetencyDescription } from "./domain";
 import { assertRole } from "./service";
 import type {
   Account,
@@ -432,6 +432,33 @@ export async function analyzeLearningWithAi(user: Account, raw: unknown): Promis
     return g.semester === semester && studentIds.has(g.studentId) && subjectIds.has(g.subjectId) &&
       !!classroom && !!subject && (user.role !== "tutor" || canTeach(user, subject, classroom, assignments));
   });
+
+  // Otomatis lengkapi deskripsi capaian yang kosong bila nilai sudah ada.
+  let autoDescCount = 0;
+  for (const g of grades) {
+    if (g.score === null || (g.description || "").trim()) continue;
+    const student = students.find(s => s.id === g.studentId);
+    const subject = visibleSubjects.find(s => s.id === g.subjectId);
+    const classroom = student ? classMap.get(student.classroomId) : undefined;
+    if (!student || !subject || !classroom) continue;
+    if (user.role === "tutor" && !canTeach(user, subject, classroom, assignments)) continue;
+    const hasPublishedLocked = all<{ studentId: string; semester: string; status: string }>("reports").some(
+      r => r.studentId === student.id && r.semester === semester && r.status === "PUBLISHED" && !setting(`revision:${student.id}:${semester}`, false)
+    );
+    if (hasPublishedLocked) continue;
+    const subjObjectives = all<Objective>("objectives").filter(o => o.subjectId === subject.id);
+    const achieved = (g.achievedObjectiveIds || []).map(id => subjObjectives.find(o => o.id === id)?.description || "").filter(Boolean);
+    const improvement = (g.improvementObjectiveIds || []).map(id => subjObjectives.find(o => o.id === id)?.description || "").filter(Boolean);
+    const desc = composeCompetencyDescription(subject.reportName || subject.name, achieved, improvement, g.score);
+    if (!desc) continue;
+    try {
+      put("grades", { ...g, description: desc, workflowStatus: "TERKIRIM", submittedAt: g.submittedAt || new Date().toISOString() }, g.version);
+      g.description = desc;
+      autoDescCount++;
+    } catch {
+      // Lewati konflik versi/kunci.
+    }
+  }
   const scoredGrades = grades.filter(g => g.score !== null);
   const scores = scoredGrades.map(g => g.score as number);
   const averageScore = scores.length ? Math.round((scores.reduce((a, b) => a + b, 0) / scores.length) * 100) / 100 : null;
@@ -533,7 +560,9 @@ export async function analyzeLearningWithAi(user: Account, raw: unknown): Promis
     recommendations.push("Lakukan pembelajaran terdiferensiasi dan asesmen formatif lanjutan khusus pada TP yang bertanda perlu peningkatan (R) sebelum pengolahan sumatif berikutnya.");
   }
   if (emptyGrades > 0) {
-    recommendations.push("Koordinasikan tutor pengampu untuk melengkapi nilai kosong dan meninjau deskripsi capaian kompetensi melalui menu Penilaian sebelum pengajuan rapor.");
+    const lock = setting<{ lockDate?: string; locked?: boolean }>("gradingLock", { locked: false });
+    const deadline = lock.lockDate ? ` Batas waktu pengisian: ${lock.lockDate}.` : "";
+    recommendations.push(`Lengkapi ${emptyGrades} nilai/deskripsi yang masih kosong melalui menu Penilaian agar rapor bisa diterbitkan.${deadline}`);
   }
   if (atRiskStudents.length > 0 && user.role !== "tutor") {
     recommendations.push("Wali kelas disarankan melakukan komunikasi personal dengan warga belajar/wali terkait kehadiran serta rencana belajar mandiri.");
@@ -541,12 +570,15 @@ export async function analyzeLearningWithAi(user: Account, raw: unknown): Promis
   if (objectives.length < visibleSubjects.length) {
     recommendations.push("Gunakan fitur Generate TP dengan AI di menu Tujuan Pembelajaran agar setiap mata pelajaran memiliki TP berjenjang (Memahami, Mengaplikasi, Merefleksi).");
   }
+  if (autoDescCount > 0) {
+    strengths.push(`${autoDescCount} deskripsi capaian otomatis dibuat dari nilai/TP yang sudah ada (masih bisa ditinjau dan diedit tutor).`);
+  }
   if (!recommendations.length) {
     recommendations.push("Pertahankan konsistensi umpan balik formatif dan lanjutkan proses verifikasi serta penerbitan rapor pada menu Rapor & Leger.");
   }
 
   let summary = averageScore !== null
-    ? `Pada cakupan ${scopeLabel}, ${students.length} warga belajar menunjukkan rata-rata capaian ${averageScore.toFixed(2)} dengan tingkat ketuntasan ≥70 sebesar ${Math.round(((masteryHigh + masteryMid) / Math.max(1, scores.length)) * 100)}%. ${atRiskStudents.length ? `${atRiskStudents.length} warga belajar memerlukan perhatian dan pendampingan tambahan.` : "Seluruh warga belajar yang dinilai berada pada jalur penguasaan baik."}`
+    ? `Pada cakupan ${scopeLabel}, ${students.length} warga belajar menunjukkan rata-rata capaian ${averageScore.toFixed(2)} dengan tingkat ketuntasan >=70 sebesar ${Math.round(((masteryHigh + masteryMid) / Math.max(1, scores.length)) * 100)}%. ${emptyGrades > 0 ? `Masih ada ${emptyGrades} nilai/deskripsi yang perlu dilengkapi.` : "Pengisian nilai sudah lengkap."} ${atRiskStudents.length ? `${atRiskStudents.length} warga belajar memerlukan pendampingan tambahan.` : "Tidak ada warga belajar berisiko tinggi pada data saat ini."}${autoDescCount > 0 ? ` Sistem juga membuat ${autoDescCount} deskripsi otomatis untuk nilai yang sudah ada.` : ""}`
     : `Pada cakupan ${scopeLabel}, tercatat ${students.length} warga belajar dan ${visibleSubjects.length} mata pelajaran, namun belum ada nilai akhir yang terisi untuk dianalisis.`;
 
   let usedProvider: AiProvider = "local";
@@ -576,6 +608,43 @@ export async function analyzeLearningWithAi(user: Account, raw: unknown): Promis
     }
   }
 
+  const actions: { label: string; reason: string; kind: "grade" | "homeroom" | "objective" | "report"; classroomId?: string; subjectId?: string; studentId?: string }[] = [];
+  for (const cls of visibleClasses) {
+    for (const subj of visibleSubjects.filter(s => s.program === cls.program && (user.role !== "tutor" || canTeach(user, s, cls, assignments)))) {
+      const members = students.filter(s => s.classroomId === cls.id);
+      const missing = members.filter(st => {
+        const g = grades.find(x => x.studentId === st.id && x.subjectId === subj.id);
+        return !g || g.score === null || !(g.description || "").trim();
+      });
+      if (missing.length) actions.push({
+        label: `Lengkapi nilai ${subj.reportName || subj.name}`,
+        reason: `${missing.length} siswa belum lengkap nilai/deskripsi di ${cls.name}.`,
+        kind: "grade", classroomId: cls.id, subjectId: subj.id
+      });
+    }
+    if (user.role !== "tutor") {
+      const missingNote = students.filter(s => s.classroomId === cls.id).filter(st => {
+        const h = homerooms.find(x => x.studentId === st.id);
+        return !h?.note?.trim();
+      });
+      if (missingNote.length) actions.push({
+        label: `Lengkapi catatan wali ${cls.name}`,
+        reason: `${missingNote.length} siswa belum punya catatan wali kelas.`,
+        kind: "homeroom", classroomId: cls.id
+      });
+    }
+  }
+  for (const subj of visibleSubjects) {
+    if (!objectives.some(o => o.subjectId === subj.id)) actions.push({
+      label: `Buat TP ${subj.reportName || subj.name}`,
+      reason: "Belum ada Tujuan Pembelajaran; TP membantu deskripsi otomatis dan analisis capaian.",
+      kind: "objective", subjectId: subj.id
+    });
+  }
+  const priorityOrder = { grade: 0, homeroom: 1, report: 2, objective: 3 } as const;
+  actions.sort((a, b) => priorityOrder[a.kind] - priorityOrder[b.kind] || parseInt(b.reason) - parseInt(a.reason));
+  const topActions = actions.slice(0, 12);
+
   recordAiUsage(usageKey, used);
   audit(user.name, "AI: Analisis pembelajaran", `${scopeLabel} (${usedProvider})`);
 
@@ -587,6 +656,7 @@ export async function analyzeLearningWithAi(user: Account, raw: unknown): Promis
     strengths,
     priorities,
     recommendations,
+    actions: topActions,
     metrics: {
       studentCount: students.length,
       subjectCount: visibleSubjects.length,
