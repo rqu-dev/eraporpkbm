@@ -68,8 +68,8 @@ export function PdfPaperPreview({ query }: { query: string }) {
   }, [query, attempt]);
 
   return <div className="paper-preview pdf-preview no-print">
-    {error ? <div role="alert">{error} <button type="button" onClick={() => setAttempt(n => n + 1)}>Coba lagi</button></div>
-      : !document ? <p role="status">Menyiapkan lembar cetak…</p>
+    {error ? <div className="pdf-preview-state pdf-preview-state-error" role="alert"><p>{error}</p><button type="button" className="button secondary tiny" onClick={() => setAttempt(n => n + 1)}>Coba lagi</button></div>
+      : !document ? <div className="pdf-preview-state" role="status" aria-live="polite"><span className="pdf-preview-spinner" aria-hidden="true" /><p>Menyiapkan lembar cetak...</p></div>
       : Array.from({ length: document.pdf.numPages }, (_, i) => <Paper key={i} {...document} number={i + 1} />)}
   </div>;
 }

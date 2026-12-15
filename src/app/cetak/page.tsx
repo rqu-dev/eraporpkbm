@@ -20,7 +20,7 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
           ? previewReports(user, params.student, params.classroom)
           : accessibleReports(user, null, params.classroom);
     if (!reports.length) return <main className="guide-page"><h1>Belum ada rapor terbit</h1><p>Generate rapor terlebih dahulu pada menu Cetak Nilai Rapor untuk mencetak dokumen resmi.</p><a href="/?view=printReports" className="button primary">Kembali ke cetak nilai</a></main>;
-    const opts = { ...parsePrintOptions(params), waliNames: liveWaliNamesMap() };
+    const opts = { ...parsePrintOptions(params), waliNames: liveWaliNamesMap(), landscape: params.type === "leger" };
     const query = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === "string")).toString();
     return <><style>{`${printStyles}\n${paperCss(opts)}`}</style><PrintToolbar query={query} count={reports.length} isTranscript={isTranscript} /><PdfPaperPreview query={query} /><div className="print-source" dangerouslySetInnerHTML={{ __html: printableHtml(reports, params.type, opts) }} /></>;
   } catch {

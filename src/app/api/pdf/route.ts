@@ -14,7 +14,8 @@ export async function GET(req: NextRequest) {
     const user = await requireUser();
     if (rendering) return NextResponse.json({ error: "Server sedang mencetak dokumen lain. Coba kembali sesaat lagi." }, { status: 429 });
     const type = req.nextUrl.searchParams.get("type") || "report";
-    const opts = { ...parsePrintOptions(req.nextUrl.searchParams), waliNames: liveWaliNamesMap() };
+    const isLeger = type === "leger";
+    const opts = { ...parsePrintOptions(req.nextUrl.searchParams), waliNames: liveWaliNamesMap(), landscape: isLeger };
     const paper = opts.paper || "f4";
     const studentId = req.nextUrl.searchParams.get("student");
     const isPreview = req.nextUrl.searchParams.get("preview") === "1" || type === "cover" || type === "receipt";
@@ -34,7 +35,9 @@ export async function GET(req: NextRequest) {
       await page.route("**/*", route => route.abort());
       await page.setContent(htmlDocument(printableHtml(reports, type, opts), opts), { waitUntil: "load", timeout: 30000 });
       const pdf = await page.pdf({
-        ...(paper === "f4" ? { width: "215mm", height: "330mm" } : paper === "letter" ? { format: "Letter" } : { format: "A4" }),
+        ...(paper === "f4"
+          ? (isLeger ? { width: "330mm", height: "215mm" } : { width: "215mm", height: "330mm" })
+          : paper === "letter" ? { format: "Letter", landscape: isLeger } : { format: "A4", landscape: isLeger }),
         margin: { top: `${opts.marginTop ?? 20}mm`, right: `${opts.marginRight ?? 20}mm`, bottom: `${opts.marginBottom ?? 7}mm`, left: `${opts.marginLeft ?? 20}mm` },
         printBackground: true, preferCSSPageSize: true
       });

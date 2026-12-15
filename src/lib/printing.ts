@@ -1,4 +1,4 @@
-﻿import { escapeHtml as e, KM_REPORT_TEMPLATE, scoreDisplay } from "./domain";
+import { escapeHtml as e, KM_REPORT_TEMPLATE, scoreDisplay } from "./domain";
 import type { Report, Subject } from "./types";
 import { APP_VERSION } from "./version";
 import { activityRows } from "./extracurricular";
@@ -22,6 +22,7 @@ export interface PrintOptions {
   nipMode?: "hide" | "show";
   watermarkLogo?: boolean;
   waliNames?: Record<string, string>;
+  landscape?: boolean;
 }
 
 function clampNum(raw: string | number | null | undefined, fallback: number, min: number, max: number) {
@@ -101,7 +102,7 @@ function subjectShortLabel(s: Subject) {
   if (name.length <= 12) return name;
   const words = name.split(/\s+/).filter(Boolean);
   const initials = words.map(w => /[A-Za-z]/.test(w[0]) ? w[0].toUpperCase() : "").join("");
-  return initials.length >= 2 && initials.length <= 6 ? initials : name.slice(0, 10) + "…";
+  return initials.length >= 2 && initials.length <= 6 ? initials : name.slice(0, 10) + "�";
 }
 
 function sortGrades<T extends { subject: Subject }>(grades: T[]): T[] {
@@ -111,7 +112,7 @@ function sortGrades<T extends { subject: Subject }>(grades: T[]): T[] {
 export const printStyles = `
 @page{size:215mm 330mm;margin:20mm 20mm 7mm 20mm}
 *{box-sizing:border-box}body{font-family:"Segoe UI",Arial,sans-serif;color:#0f172a;margin:0;background:#fff;font-size:10.5px;line-height:1.45}
-.sheet{break-after:page;position:relative}.sheet:last-child{break-after:auto}h1{font-size:14.5px;text-align:center;margin:4px 0 10px;letter-spacing:.6px;font-weight:700;text-transform:uppercase;color:#0f172a}.report-title{margin:2px 0 10px;padding-bottom:0;border-bottom:0}h2{font-size:11px;margin:12px 0 5px;break-after:avoid;font-weight:700;color:#0f172a}p{margin:3px 0;line-height:1.5}.header{text-align:center;border-bottom:3px double #0f172a;padding-bottom:8px;margin-bottom:8px;position:relative}.header h2{font-size:15px;margin:2px 0 2px;letter-spacing:.4px;text-transform:uppercase}.header p{font-size:9.5px;color:#334155;margin:1px 0}.header .kop-instansi{font-size:10px;font-weight:700;letter-spacing:1px;color:#0f172a;margin:0}.header img{height:54px;max-width:100px;object-fit:contain;position:absolute;left:0;top:2px}.identity{display:grid;grid-template-columns:1fr 1fr;gap:3px 22px;margin:8px 0 12px;padding:0 2px}.identity div{display:flex;line-height:1.45;gap:6px;font-size:10px}.identity span{min-width:132px;color:#1f2937;flex-shrink:0}.identity b{flex-shrink:0}.identity .identity-value{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word;white-space:normal}.print-watermark{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:0;overflow:hidden}.print-watermark img{width:min(62%,420px);max-width:70%;opacity:.07;filter:grayscale(100%)}.sheet>*:not(.print-watermark){position:relative;z-index:1}
+.sheet{break-after:page;position:relative}.sheet:last-child{break-after:auto}h1{font-size:14.5px;text-align:center;margin:4px 0 10px;letter-spacing:.6px;font-weight:700;text-transform:uppercase;color:#0f172a}.report-title{margin:2px 0 10px;padding-bottom:0;border-bottom:0}h2{font-size:11px;margin:12px 0 5px;break-after:avoid;font-weight:700;color:#0f172a}p{margin:3px 0;line-height:1.5}.header{text-align:center;border-bottom:3px double #0f172a;padding:6px 70px 8px;margin-bottom:8px;position:relative;min-height:58px}.header h2{font-size:15px;margin:0 0 3px;letter-spacing:.5px;text-transform:uppercase;line-height:1.3}.header p{font-size:9.5px;color:#334155;margin:1px auto;line-height:1.45}.header .kop-address{max-width:125mm;margin:0 auto}.header .kop-contact{margin-top:2px}.header img{height:54px;max-width:72px;object-fit:contain;position:absolute;left:0;top:2px}.identity{display:grid;grid-template-columns:1fr 1fr;gap:3px 22px;margin:8px 0 12px;padding:0 2px}.identity div{display:flex;line-height:1.45;gap:6px;font-size:10px}.identity span{min-width:132px;color:#1f2937;flex-shrink:0}.identity b{flex-shrink:0}.identity .identity-value{flex:1;min-width:0;overflow-wrap:anywhere;word-break:break-word;white-space:normal}.print-watermark{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;z-index:0;overflow:hidden}.print-watermark img{width:min(62%,420px);max-width:70%;opacity:.07;filter:grayscale(100%)}.sheet>*:not(.print-watermark){position:relative;z-index:1}
 table{border-collapse:collapse;width:100%;font-size:10px;table-layout:fixed;border:1.15px solid #1e293b}
 th,td{border:0.85px solid #334155;padding:5px 7px;line-height:1.45;vertical-align:top;overflow-wrap:anywhere;word-break:break-word}
 th{background:#edf2f7;color:#0f172a;font-weight:700;text-align:left;border-bottom:1.4px solid #1e293b}
@@ -155,9 +156,9 @@ thead{display:table-header-group}tr{break-inside:avoid}
 
 function header(report: Report) {
   const p = report.snapshot.institution;
-  const contact = [p.phone, p.email].filter(Boolean).join(" · ");
+  const contact = [p.phone, p.email].filter(Boolean).join(" | ");
   const address = [p.address, p.village ? `Kel. ${p.village}` : "", p.district ? `Kec. ${p.district}` : "", p.city, p.province].filter(Boolean).join(", ");
-  return `<header class="header">${p.logo ? `<img src="${e(p.logo)}" alt="Logo PKBM">` : ""}<p class="kop-instansi">PENDIDIKAN KESETARAAN</p><h2>${e(p.name)}</h2><p>${e(address || p.address)}</p><p>NPSN ${e(p.npsn || "—")}${contact ? ` · ${e(contact)}` : ""}</p></header>`;
+  return `<header class="header">${p.logo ? `<img src="${e(p.logo)}" alt="Logo PKBM">` : ""}<h2>${e(p.name)}</h2><p class="kop-address">${e(address || p.address || "")}</p><p class="kop-contact">NPSN ${e(p.npsn || "-")}${contact ? ` | ${e(contact)}` : ""}</p></header>`;
 }
 
 function identities(r: Report) {
@@ -166,11 +167,11 @@ function identities(r: Report) {
   const sem = /Genap/i.test(r.semester) ? "Genap" : /Ganjil/i.test(r.semester) ? "Ganjil" : r.semester;
   return `<div class="identity">${[
     ["Nama Satuan Pendidikan", s.institution.name], ["Kelas", `${s.classroom.level || s.classroom.name}`],
-    ["Nama Peserta Didik", s.student.name], ["Fase", s.classroom.phase || "—"],
-    ["NISN / NIS", `${s.student.nisn || "—"} / ${s.student.nis || "—"}`], ["Semester", sem],
+    ["Nama Peserta Didik", s.student.name], ["Fase", s.classroom.phase || "�"],
+    ["NISN / NIS", `${s.student.nisn || "�"} / ${s.student.nis || "�"}`], ["Semester", sem],
     ["Program", `Paket ${s.classroom.program}`], ["Tahun Pelajaran", tahun || r.semester],
     ["Kurikulum", s.institution.curriculum], ["Rombel", s.classroom.name]
-  ].map(([k, v]) => `<div><span>${e(k)}</span><b>:</b> <div>${e(String(v || "—"))}</div></div>`).join("")}</div>`;
+  ].map(([k, v]) => `<div><span>${e(k)}</span><b>:</b> <div>${e(String(v || "�"))}</div></div>`).join("")}</div>`;
 }
 
 function formatReportDate(reportDate: string) {
@@ -282,7 +283,7 @@ export function coverHtml(r: Report, opts?: PrintOptions) {
       <h1>LAPORAN HASIL BELAJAR<br>PESERTA DIDIK</h1>
       <p class="front-program">PROGRAM PAKET ${e(s.classroom.program)}</p></header>
       <div class="front-identity"><p>Nama Peserta Didik</p><strong>${e(s.student.name)}</strong><p>NISN / NIS</p><strong>${e(s.student.nisn || "-")} / ${e(s.student.nis || "-")}</strong></div></div>
-      <footer class="front-footer">${e(school.name || s.institution.name)}<br>NPSN ${e(school.npsn || "-")}${school.postalCode ? `<br>Kode Pos ${e(school.postalCode)}` : ""}<br>${e(school.address || "")}${school.phone ? `<br>Telp. ${e(school.phone)}` : ""}${school.email ? ` · Email ${e(school.email)}` : ""}</footer></section>`;
+      <footer class="front-footer">${e(school.name || s.institution.name)}<br>NPSN ${e(school.npsn || "-")}${school.postalCode ? `<br>Kode Pos ${e(school.postalCode)}` : ""}<br>${e(school.address || "")}${school.phone ? `<br>Telp. ${e(school.phone)}` : ""}${school.email ? ` � Email ${e(school.email)}` : ""}</footer></section>`;
   }
   const logo = school.logo || s.institution.logo || "";
   return `<section class="sheet supplement front">${watermark(r, opts)}<div class="front-main">
@@ -291,7 +292,7 @@ export function coverHtml(r: Report, opts?: PrintOptions) {
     <p class="front-program">PROGRAM PAKET ${e(s.classroom.program)}</p></header>
     <div class="front-identity"><p>Nama Peserta Didik</p><strong>${e(s.student.name)}</strong>
     <p>NISN / NIS</p><strong>${e(s.student.nisn || "-")} / ${e(s.student.nis || "-")}</strong></div></div>
-    <footer class="front-footer">${e(school.name || s.institution.name)}<br>NPSN ${e(school.npsn || "-")}${school.postalCode ? `<br>Kode Pos ${e(school.postalCode)}` : ""}<br>${e(school.address || "")}${school.phone ? `<br>Telp. ${e(school.phone)}` : ""}${school.email ? ` · Email ${e(school.email)}` : ""}</footer></section>`;
+    <footer class="front-footer">${e(school.name || s.institution.name)}<br>NPSN ${e(school.npsn || "-")}${school.postalCode ? `<br>Kode Pos ${e(school.postalCode)}` : ""}<br>${e(school.address || "")}${school.phone ? `<br>Telp. ${e(school.phone)}` : ""}${school.email ? ` � Email ${e(school.email)}` : ""}</footer></section>`;
 }
 
 function identityRows(rows: [string, string, string?][]) {
@@ -335,30 +336,47 @@ function supplementHtml(r: Report, opts?: PrintOptions, allPages = false) {
   const part = allPages ? "all" : opts?.supplementPart || "all";
   const transfer = (incoming: boolean) => {
     const cityDate = `${e(p.city || "........................")}, ................................`;
-    const head = e(p.headTitle || "Kepala PKBM");
-    const nipTag = showNip(opts) ? `<span class="move-nip">NIP. </span>` : "";
-    const outSign = `${cityDate}<br>${head}<span class="write-line"></span>${nipTag}<br><br>Orang Tua/Wali,<span class="write-line"></span>`;
-    const inSign = `${cityDate}<br>${head}<span class="write-line"></span>${nipTag}`;
-    const outBlock = (n: number) => `<table class="move outgoing"><colgroup><col style="width:7%"><col style="width:31%"><col style="width:20%"><col style="width:21%"><col style="width:21%"></colgroup>
-      <thead><tr><th colspan="5">KELUAR ${n}</th></tr></thead><tbody>
-      <tr><td>1.</td><td>Tanggal keluar</td><td colspan="3"></td></tr>
-      <tr><td>2.</td><td>Kelas yang ditinggalkan</td><td colspan="3"></td></tr>
-      <tr><td>3.</td><td>Sebab-sebab keluar atau atas permintaan (tertulis)</td><td colspan="3"></td></tr>
-      <tr><td>4.</td><td>Tanda tangan</td><td colspan="3" class="move-sign-cell">${outSign}</td></tr>
+    const headTitle = e(p.headTitle || "Kepala PKBM");
+    const nipTag = showNip(opts) ? `<span class="move-nip">NIP. ................................</span>` : "";
+    const outBlock = (n: number) => `<table class="move outgoing"><colgroup><col style="width:6%"><col style="width:38%"><col style="width:28%"><col style="width:28%"></colgroup>
+      <thead><tr><th colspan="4">KELUAR</th></tr></thead><tbody>
+      <tr><td>1</td><td>Nama Peserta Didik</td><td colspan="2">${e(r.snapshot.student.name)}</td></tr>
+      <tr><td>2</td><td>Nomor Induk</td><td colspan="2">${e(r.snapshot.student.nis || "")}</td></tr>
+      <tr><td>3</td><td>Kelas yang ditinggalkan</td><td colspan="2"></td></tr>
+      <tr><td>4</td><td>Sebab-sebab keluar atau atas permintaan (tertulis)</td><td colspan="2"></td></tr>
+      <tr><td></td><td style="padding-top:2mm">Tanggal keluar</td><td colspan="2" style="padding-top:2mm"></td></tr>
+      <tr>
+        <td colspan="2" style="height:28mm;vertical-align:top;padding-top:3mm">
+          Mengetahui,<br>${headTitle}
+          <span class="move-sign-name">........................................</span>
+          ${nipTag}
+        </td>
+        <td colspan="2" style="height:28mm;vertical-align:top;padding-top:3mm">
+          ${cityDate}<br>Orang Tua/Wali,
+          <span class="move-sign-name">........................................</span>
+        </td>
+      </tr>
       </tbody></table>`;
-    const inBlock = (n: number) => `<table class="move incoming"><colgroup><col style="width:7%"><col style="width:31%"><col style="width:31%"><col style="width:31%"></colgroup>
-      <thead><tr><th colspan="4">MASUK ${n}</th></tr></thead><tbody>
-      <tr><td>1.</td><td>Nama Peserta Didik</td><td colspan="2"></td></tr>
-      <tr><td>2.</td><td>Nomor Induk</td><td colspan="2"></td></tr>
-      <tr><td>3.</td><td>Nama Sekolah Asal</td><td colspan="2"></td></tr>
-      <tr><td>4.</td><td>Masuk di PKBM ini:</td><td colspan="2"></td></tr>
-      <tr><td></td><td class="indent">a. Tanggal</td><td colspan="2"></td></tr>
-      <tr><td></td><td class="indent">b. Di Kelas</td><td colspan="2"></td></tr>
-      <tr><td>5.</td><td>Tahun Ajaran</td><td colspan="2"></td></tr>
-      <tr><td>6.</td><td>Tanda tangan</td><td colspan="2" class="move-sign-cell">${inSign}</td></tr>
+    const inBlock = (n: number) => `<table class="move incoming"><colgroup><col style="width:6%"><col style="width:38%"><col style="width:56%"></colgroup>
+      <thead><tr><th colspan="3">MASUK</th></tr></thead><tbody>
+      <tr><td>1</td><td>Nama Peserta Didik</td><td></td></tr>
+      <tr><td>2</td><td>Nomor Induk</td><td></td></tr>
+      <tr><td>3</td><td>Nama Sekolah</td><td></td></tr>
+      <tr><td>4</td><td>Masuk di sekolah ini:</td><td></td></tr>
+      <tr><td></td><td class="indent">a. Tanggal</td><td></td></tr>
+      <tr><td></td><td class="indent">b. Di Kelas</td><td></td></tr>
+      <tr><td>5</td><td>Tahun Pelajaran</td><td></td></tr>
+      <tr>
+        <td colspan="2" style="height:28mm;vertical-align:top;padding-top:3mm"></td>
+        <td style="height:28mm;vertical-align:top;padding-top:3mm">
+          ${cityDate}<br>${headTitle}
+          <span class="move-sign-name">........................................</span>
+          ${nipTag}
+        </td>
+      </tr>
       </tbody></table>`;
     const blocks = [1, 2, 3].map(n => incoming ? inBlock(n) : outBlock(n)).join("");
-    return `<section class="sheet supplement transfer-sheet">${watermark(r, opts)}<h1>Keterangan Pindah Sekolah</h1><p class="transfer-name">Nama Peserta Didik : <strong>${e(r.snapshot.student.name)}</strong></p>${blocks}</section>`;
+    return `<section class="sheet supplement transfer-sheet">${watermark(r, opts)}<h1>KETERANGAN PINDAH SEKOLAH</h1><p class="transfer-name">Nama Peserta Didik : <strong>${e(r.snapshot.student.name)}</strong></p>${blocks}</section>`;
   };
   const pages = {
     front: () => coverHtml(r, opts),
@@ -375,8 +393,13 @@ function supplementHtml(r: Report, opts?: PrintOptions, allPages = false) {
     in: () => transfer(true)
   };
   const parts = allPages && usesKmFormat(r, opts) ? supplementParts.slice(0, 3) : supplementParts;
-  const html = parts.filter(key => part === "all" || key === part).map(key => pages[key]()).join("").replaceAll("</section>", `${printVersion()}</section>`);
-  return r.status === "PUBLISHED" ? html : html.replaceAll('class="sheet supplement', 'data-draft="DRAF — BELUM DITERBITKAN" class="sheet supplement');
+  const selected = parts.filter(key => part === "all" || key === part);
+  const html = selected.map((key, idx) => {
+    const pageNum = (opts?.pageStart || 1) + idx;
+    const footer = `<div class="doc-footer">${docId(r, pageNum)}${verificationQr(r)}</div>`;
+    return pages[key]().replace("</section>", `${footer}</section>`);
+  }).join("");
+  return r.status === "PUBLISHED" ? html : html.replaceAll('class="sheet supplement', 'data-draft="DRAF � BELUM DITERBITKAN" class="sheet supplement');
 }
 
 const sentences = new Intl.Segmenter("id", { granularity: "sentence" });
@@ -443,7 +466,7 @@ function kmReportHtml(r: Report, opts: PrintOptions | undefined, pageIndex: numb
   // Kokurikuler hanya ditampilkan bila fitur aktif; data lama yang tersisa tidak dicetak.
   const cocurricularActive = institution.enableCocurricularPrograms === true;
   const narrative = cocurricularActive ? homeroom.cocurricular.trim() : "";
-  const theme = /kegiatan kokurikuler\s+["“](Keterampilan|Pemberdayaan)["”]/i.exec(narrative)?.[1];
+  const theme = /kegiatan kokurikuler\s+["�](Keterampilan|Pemberdayaan)["�]/i.exec(narrative)?.[1];
   const target = theme ? (/^keterampilan$/i.test(theme) ? "Keterampilan" : "Pemberdayaan") : undefined;
   // Rubrik wali berlaku untuk satu kegiatan, bukan untuk setiap mapel.
   const dimensionsByLevel = new Map<string, string[]>();
@@ -471,7 +494,7 @@ function kmReportHtml(r: Report, opts: PrintOptions | undefined, pageIndex: numb
     ).join("");
     // Catatan kokurikuler wali dicetak sebagai baris tersendiri, hanya bila fitur kokurikuler aktif.
     if (isCocurricular && cocurricularActive && (narrative || dimensions)) {
-      body += `<tr><td class="center">${++number}</td><td>${e(target ? `Kokurikuler ${target}` : "Kokurikuler")}</td><td class="center">—</td><td class="description">${attainmentHtml(narrative, dimensions)}</td></tr>`;
+      body += `<tr><td class="center">${++number}</td><td>${e(target ? `Kokurikuler ${target}` : "Kokurikuler")}</td><td class="center">�</td><td class="description">${attainmentHtml(narrative, dimensions)}</td></tr>`;
     }
     return body ? `<tr class="group"><td colspan="4">${title}</td></tr>${body}` : "";
   }).join("");
@@ -532,8 +555,8 @@ export function reportHtml(r: Report, opts?: PrintOptions, pageIndex = 0) {
       return `<tr><td class="center">${i + 1}</td><td>${e(subjectLabel(g.subject))}</td>${showSkk ? `<td class="center">${e(g.subject.skk)}</td>` : ""}<td class="center">${e(scoreDisplay(g.score))}</td><td class="description">${gradeDescriptionHtml(g.description)}</td></tr>`;
     }).join("");
   }
-  const avg = numericScores.length ? (numericScores.reduce((a, b) => a + b, 0) / numericScores.length).toFixed(2) : "—";
-  rows += `<tr class="group"><td colspan="2">Ringkasan capaian</td>${showSkk ? `<td class="center">${totalSkk}</td>` : ""}<td class="center">${e(avg)}</td><td>Rata-rata dari ${numericScores.length} mata pelajaran${showSkk ? ` · Total beban ${totalSkk} SKK` : ""}</td></tr>`;
+  const avg = numericScores.length ? (numericScores.reduce((a, b) => a + b, 0) / numericScores.length).toFixed(2) : "�";
+  rows += `<tr class="group"><td colspan="2">Ringkasan capaian</td>${showSkk ? `<td class="center">${totalSkk}</td>` : ""}<td class="center">${e(avg)}</td><td>Rata-rata dari ${numericScores.length} mata pelajaran${showSkk ? ` � Total beban ${totalSkk} SKK` : ""}</td></tr>`;
   const pageNumber = opts?.pageStart ? opts.pageStart + pageIndex : undefined;
 
   const tahun = r.semester.replace(/\s+(Ganjil|Genap)$/i, "").trim();
@@ -577,9 +600,9 @@ export function receiptHtml(reports: Report[], opts?: PrintOptions) {
     const waliName = resolveWaliName(first, opts);
     const rows = group.map(({ snapshot: { student } }, i) => `<tr>
       <td class="center">${i + 1}</td>
-      <td class="center">${e(student.nisn || "—")}</td>
+      <td class="center">${e(student.nisn || "�")}</td>
       <td>${e(student.name)}</td>
-      <td class="center">${e(student.nis || "—")}</td>
+      <td class="center">${e(student.nis || "�")}</td>
       <td></td>
       <td></td>
       <td></td>
@@ -588,7 +611,7 @@ export function receiptHtml(reports: Report[], opts?: PrintOptions) {
       <h1>Daftar Tanda Terima Rapor</h1>
       <div class="identity">
         <div><span>Rombel</span><b>:</b> ${e(classroom.name)}</div>
-        <div><span>Paket / Fase</span><b>:</b> Paket ${e(classroom.program)} / ${e(classroom.phase || "—")}</div>
+        <div><span>Paket / Fase</span><b>:</b> Paket ${e(classroom.program)} / ${e(classroom.phase || "�")}</div>
         <div><span>Semester</span><b>:</b> ${e(first.semester)}</div>
         <div><span>Jumlah peserta</span><b>:</b> ${group.length} orang</div>
       </div>
@@ -640,13 +663,13 @@ export function legerHtml(reports: Report[], opts?: PrintOptions) {
       const vals = subjects.map(s => scoreMap.get(s.id) ?? null);
       const nums = vals.filter((v): v is number => v !== null);
       const sum = nums.reduce((a, b) => a + b, 0);
-      const avg = nums.length ? (sum / nums.length).toFixed(2) : "—";
-      return `<tr><td class="center">${idx + 1}</td><td>${e(r.snapshot.student.nisn || "—")}</td><td>${e(r.snapshot.student.name)}</td>${vals.map(v => `<td class="center">${e(scoreDisplay(v))}</td>`).join("")}<td class="center"><b>${nums.length ? e(scoreDisplay(Math.round(sum * 100) / 100)) : "—"}</b></td><td class="center"><b>${e(avg)}</b></td><td class="center">${r.snapshot.homeroom.sick}</td><td class="center">${r.snapshot.homeroom.permitted}</td><td class="center">${r.snapshot.homeroom.absent}</td><td>${e(r.snapshot.homeroom.decision || "—")}</td></tr>`;
+      const avg = nums.length ? (sum / nums.length).toFixed(2) : "�";
+      return `<tr><td class="center">${idx + 1}</td><td>${e(r.snapshot.student.nisn || "�")}</td><td>${e(r.snapshot.student.name)}</td>${vals.map(v => `<td class="center">${e(scoreDisplay(v))}</td>`).join("")}<td class="center"><b>${nums.length ? e(scoreDisplay(Math.round(sum * 100) / 100)) : "�"}</b></td><td class="center"><b>${e(avg)}</b></td><td class="center">${r.snapshot.homeroom.sick}</td><td class="center">${r.snapshot.homeroom.permitted}</td><td class="center">${r.snapshot.homeroom.absent}</td><td>${e(r.snapshot.homeroom.decision || "�")}</td></tr>`;
     }).join("");
 
     const classAvgCells = subjects.map(s => {
       const nums = sortedReports.map(r => r.snapshot.grades.find(g => g.subject.id === s.id)?.score ?? null).filter((v): v is number => v !== null);
-      return `<td class="center">${nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1) : "—"}</td>`;
+      return `<td class="center">${nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1) : "�"}</td>`;
     }).join("");
 
     const date = formatReportDate(first.snapshot.institution.reportDate);
@@ -656,7 +679,7 @@ export function legerHtml(reports: Report[], opts?: PrintOptions) {
     const waliNipLine = showNip(opts) && showWali && first.snapshot.waliNip ? `<span class="sig-nip">NIP ${e(first.snapshot.waliNip)}</span>` : "";
     const footerSigs = `<div class="signatures-official"><div class="sig-row"><div>${headSignatureBlock(first, false, opts)}</div><div>${e(first.snapshot.institution.city)}, ${e(date)}<br>Wali Kelas<span class="sig-name">${e(waliDisplay)}</span>${waliNipLine}</div></div></div>`;
 
-    sheets.push(`<section class="sheet leger-sheet">${watermark(first, opts)}${header(first)}<h1>LEGER NILAI FINAL PER ROMBEL</h1><div class="identity"><div><span>Rombel</span><b>:</b> ${e(first.snapshot.classroom.name)}</div><div><span>Paket / Fase</span><b>:</b> Paket ${e(first.snapshot.classroom.program)} / ${e(first.snapshot.classroom.phase || "-")}</div><div><span>Semester</span><b>:</b> ${e(first.semester)}</div><div><span>Wali Kelas</span><b>:</b> ${e(resolvedWali)}</div></div><table style="font-size:8.5px"><thead><tr><th class="center" style="width:4%">No</th><th style="width:11%">NISN</th><th style="width:18%">Nama Warga Belajar</th>${subjects.map(s => `<th class="center" title="${e(subjectLabel(s))}">${e(subjectShortLabel(s))}</th>`).join("")}<th class="center" style="width:5%">Jml</th><th class="center" style="width:5%">Rata</th><th class="center" style="width:3%">S</th><th class="center" style="width:3%">I</th><th class="center" style="width:3%">A</th><th style="width:8%">Keputusan</th></tr></thead><tbody>${bodyRows}<tr class="group"><td colspan="3">Rata-rata Kelas (${sortedReports.length} warga belajar)</td>${classAvgCells}<td colspan="6">Keterangan: S=Sakit, I=Izin, A=Alpha</td></tr></tbody></table>${footerSigs}${printVersion()}</section>`);
+    sheets.push(`<section class="sheet leger-sheet">${watermark(first, opts)}${header(first)}<h1 style="margin:2px 0 8px">LEGER NILAI</h1><div class="identity" style="margin:4px 0 10px"><div><span>Rombel</span><b>:</b> ${e(first.snapshot.classroom.name)}</div><div><span>Paket / Fase</span><b>:</b> Paket ${e(first.snapshot.classroom.program)} / ${e(first.snapshot.classroom.phase || "-")}</div><div><span>Semester</span><b>:</b> ${e(first.semester)}</div><div><span>Wali Kelas</span><b>:</b> ${e(resolvedWali || "-")}</div></div><table style="font-size:8.5px"><thead><tr><th class="center" style="width:4%">No</th><th style="width:11%">NISN</th><th style="width:18%">Nama Warga Belajar</th>${subjects.map(s => `<th class="center" title="${e(subjectLabel(s))}">${e(subjectShortLabel(s))}</th>`).join("")}<th class="center" style="width:5%">Jml</th><th class="center" style="width:5%">Rata</th><th class="center" style="width:3%">S</th><th class="center" style="width:3%">I</th><th class="center" style="width:3%">A</th><th style="width:8%">Keputusan</th></tr></thead><tbody>${bodyRows}<tr class="group"><td colspan="3">Rata-rata Kelas (${sortedReports.length} warga belajar)</td>${classAvgCells}<td colspan="6">Keterangan: S=Sakit, I=Izin, A=Alpha</td></tr></tbody></table>${footerSigs}${printVersion()}</section>`);
   }
   return sheets.join("");
 }
@@ -666,40 +689,58 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
     ? { paper: paperOrOpts === "a4" || paperOrOpts === "letter" ? paperOrOpts : "f4" }
     : paperOrOpts;
   const paper = opts.paper ?? "f4";
-  const size = paper === "f4" ? "215mm 330mm" : paper === "letter" ? "Letter" : "A4";
+  const landscape = !!opts.landscape;
+  const portraitW = paper === "f4" ? 215 : paper === "letter" ? 215.9 : 210;
+  const portraitH = paper === "f4" ? 330 : paper === "letter" ? 279.4 : 297;
+  const width = landscape ? portraitH : portraitW;
+  const height = landscape ? portraitW : portraitH;
+  const size = paper === "f4"
+    ? (landscape ? "330mm 215mm" : "215mm 330mm")
+    : paper === "letter" ? (landscape ? "Letter landscape" : "Letter")
+      : (landscape ? "A4 landscape" : "A4");
   const mt = opts.marginTop ?? 15;
   const mr = opts.marginRight ?? 13;
   const mb = opts.marginBottom ?? 7;
   const ml = opts.marginLeft ?? 13;
-  const height = paper === "f4" ? 330 : paper === "letter" ? 279.4 : 297;
-  const width = paper === "f4" ? 215 : paper === "letter" ? 215.9 : 210;
   return `@page{size:${size};margin:${mt}mm ${mr}mm ${mb}mm ${ml}mm}
   ${opts.footer === false ? "" : `@page{
     @bottom-left{content:"e-Rapor PKBM v${APP_VERSION}";font:8px Arial,sans-serif;color:#64748b}
     @bottom-right{content:"Halaman " counter(page)${(opts.pageStart ?? 1) === 1 ? ' " / " counter(pages)' : ""};font:8px Arial,sans-serif;color:#64748b}
   }@page:first{counter-increment:page ${opts.pageStart ?? 1}}`}
-  @page{background-repeat:no-repeat;background-size:${width}mm ${width}mm;background-position:${-ml}mm ${(height - width) / 2 - mt}mm}
-  .supplement{font:10.5pt/1.4 Arial,sans-serif;color:#0f172a;overflow-wrap:anywhere}
+  @page{background-repeat:no-repeat;background-size:${Math.min(width,height)}mm ${Math.min(width,height)}mm;background-position:${-ml}mm ${(height - Math.min(width,height)) / 2 - mt}mm}
+  .leger-sheet{page:leger}
+  @page leger{size:${paper === "f4" ? "330mm 215mm" : paper === "letter" ? "Letter landscape" : "A4 landscape"};margin:${mt}mm ${mr}mm ${mb}mm ${ml}mm}
+  .supplement{font:10.5pt/1.55 Arial,sans-serif;color:#0f172a;overflow-wrap:anywhere}
   .supplement[data-draft]::before{content:attr(data-draft);display:block;text-align:right;font-size:8pt;color:#92400e;margin-bottom:2mm}
-  .supplement h1{font-size:15pt;margin:0 0 6mm;letter-spacing:.5px}
-  .front{box-sizing:border-box;text-align:center;display:flex;flex-direction:column;justify-content:flex-start;min-height:${height - mt - mb}mm;padding:8mm 4mm 0}
+  .supplement h1{font-size:14pt;margin:0 0 8mm;letter-spacing:.4px;text-align:center;line-height:1.4}
+  .front{box-sizing:border-box;text-align:center;display:flex;flex-direction:column;justify-content:flex-start;min-height:${height - mt - mb}mm;padding:10mm 6mm 0}
   .front-main{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-start}
-  .front-main img{height:38mm;max-width:60%;object-fit:contain;margin:0 auto 8mm;display:block}
-  .front strong{display:block;border:1.25px solid #0f172a;border-radius:3px;margin:2mm auto 6mm;padding:2.5mm 4mm;max-width:82%;font-size:12pt}
-  .front p{font-weight:700;letter-spacing:.3px;margin:2mm 0}
-  .front-program{font-size:12pt;font-weight:700;margin:2mm 0 10mm;letter-spacing:.4px}
-  .front-identity{margin-top:8mm}
-  .front-footer{margin-top:auto;padding-top:10mm;font-weight:700;letter-spacing:.2px;line-height:1.7;font-size:10.5pt}
-  .front .print-version{margin-top:4mm;padding-top:0;border-top:0;text-align:center;font-size:8px;color:#64748b}.bio,.bio td{border:0;font-size:10pt;padding:1.15mm 1mm;line-height:1.3}.bio td:first-child{width:6%}.bio td:nth-child(2){width:40%}.bio td:nth-child(3){width:3%}
-  .bio-sign{display:flex;justify-content:flex-end;align-items:flex-start;gap:10mm;margin:7mm 6mm 0 0;break-inside:avoid}
+  .front-main img{height:42mm;max-width:55%;object-fit:contain;margin:2mm auto 10mm;display:block}
+  .front strong{display:block;border:1.25px solid #0f172a;border-radius:2px;margin:2.5mm auto 7mm;padding:3mm 6mm;max-width:78%;font-size:12pt;letter-spacing:.2px}
+  .front p{font-weight:700;letter-spacing:.3px;margin:2mm 0;font-size:10.5pt}
+  .front-program{font-size:13pt;font-weight:700;margin:3mm 0 14mm;letter-spacing:.8px}
+  .front-identity{margin-top:10mm}
+  .front-footer{margin-top:auto;padding-top:12mm;font-weight:600;letter-spacing:.2px;line-height:1.9;font-size:10.5pt}
+  .front .print-version{margin-top:6mm;padding-top:0;border-top:0;text-align:center;font-size:8px;color:#64748b}
+  .bio,.bio td{border:0;font-size:10pt;padding:1.8mm 1.2mm;line-height:1.45;vertical-align:top}
+  .bio td:first-child{width:6%}.bio td:nth-child(2){width:42%}.bio td:nth-child(3){width:3%}
+  .bio-sign{display:flex;justify-content:flex-end;align-items:flex-start;gap:12mm;margin:10mm 8mm 0 0;break-inside:avoid}
   .photo-space{width:30mm;height:40mm;flex:0 0 30mm;border:1px solid #475569;display:flex;align-items:center;justify-content:center;text-align:center;color:#64748b;font-size:9.5pt;overflow:hidden}
   .student-photo{width:100%;height:100%;object-fit:cover;display:block}
-  .bio-signature{min-width:66mm;line-height:1.65}
-  .bio-signature .sig-name,.bio-signature .sig-name-img{margin-top:16mm}
-  .transfer-sheet h1{margin-bottom:3mm;font-size:13.5pt}.transfer-name{margin:0 0 3mm;font-size:10pt}
-  .move{margin-top:0;margin-bottom:2.5mm;width:100%;table-layout:fixed}.move th{text-align:center;background:#f1f5f9;padding:1.2mm 1.5mm}.move td,.move th{font-size:8.8pt;padding:0.9mm 1.5mm;vertical-align:top;line-height:1.25}
-  .move td{height:auto}.move .indent{padding-left:6mm}.move-sign-cell{height:16mm;vertical-align:top;line-height:1.35}
-  .move-nip{display:inline-block;margin-top:0.5mm}.write-line{display:block;border-bottom:1px dotted #555;margin-top:6mm;min-width:38mm}
+  .bio-signature{min-width:68mm;line-height:1.8}
+  .bio-signature .sig-name,.bio-signature .sig-name-img{margin-top:18mm}
+  .transfer-sheet h1{margin-bottom:4mm;font-size:13pt;letter-spacing:.6px}
+  .transfer-name{margin:0 0 5mm;font-size:10.5pt;line-height:1.6}
+  .move{margin-top:0;margin-bottom:4mm;width:100%;table-layout:fixed;border-collapse:collapse}
+  .move th{text-align:center;background:#f8fafc;padding:1.8mm 2mm;font-weight:700}
+  .move td,.move th{font-size:9.5pt;padding:1.4mm 2mm;vertical-align:top;line-height:1.45;border:1px solid #334155}
+  .move td{height:auto}
+  .move .indent{padding-left:8mm}
+  .move-sign-cell{height:22mm;vertical-align:top;line-height:1.6;padding-top:2mm}
+  .move-nip{display:block;margin-top:1mm}
+  .move-sign-name{display:block;margin-top:14mm}
+  .write-line{display:block;border-bottom:1px dotted #555;margin-top:8mm;min-width:42mm}
+  .move-note{font-size:9pt;color:#334155;margin:0 0 3mm;line-height:1.5}
   .report-sheet{display:flex;flex-direction:column}
   .report-sheet>.doc-footer{margin-top:auto}
   .report-sheet>.signatures,.report-sheet>.signatures-official{margin-bottom:4mm}
@@ -717,8 +758,13 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
     .print-source{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
     .pdf-preview{overflow:auto}
     .pdf-paper{margin:0 auto 24px;zoom:var(--preview-zoom,1)}
-    .pdf-paper figcaption{padding:6px 0;color:#334155}
+    .pdf-paper figcaption{padding:6px 0;color:#334155;font-size:12px}
     .pdf-paper canvas{display:block;background:#fff;box-shadow:0 2px 12px #0f172a33}
+    .pdf-preview-state{min-height:240px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;color:#475569;font-size:14px;text-align:center;padding:32px 16px}
+    .pdf-preview-state p{margin:0}
+    .pdf-preview-state-error{color:#b91c1c}
+    .pdf-preview-spinner{width:28px;height:28px;border:3px solid #cbd5e1;border-top-color:#2563eb;border-radius:50%;animation:pdfspin .8s linear infinite}
+    @keyframes pdfspin{to{transform:rotate(360deg)}}
     .print-watermark{background-position:center top;background-repeat:repeat-y;background-size:100% var(--watermark-height,${height}mm);filter:grayscale(1)}
     .leger-sheet{--watermark-height:${width}mm}
     .sheet.report-sheet{box-sizing:border-box;padding:${mt}mm ${mr}mm ${mb}mm ${ml}mm}
@@ -738,20 +784,20 @@ export function transcriptHtml(reports: Report[], opts?: PrintOptions) {
   const s = latest.snapshot;
   const totalSkk = ordered.reduce((sum, r) => sum + r.snapshot.grades.reduce((gSum, g) => gSum + (Number(g.subject.skk) || 0), 0), 0);
   const allScores = ordered.flatMap(r => r.snapshot.grades.map(g => g.score).filter((v): v is number => v !== null));
-  const cumulativeAvg = allScores.length ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(2) : "—";
+  const cumulativeAvg = allScores.length ? (allScores.reduce((a, b) => a + b, 0) / allScores.length).toFixed(2) : "�";
   const sections = ordered.map(r => {
     const sorted = sortGrades(r.snapshot.grades);
     const scores = sorted.map(g => g.score).filter((v): v is number => v !== null);
-    const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2) : "—";
+    const avg = scores.length ? (scores.reduce((a, b) => a + b, 0) / scores.length).toFixed(2) : "�";
     const semSkk = sorted.reduce((sum, g) => sum + (Number(g.subject.skk) || 0), 0);
     const rows = sorted.map((g, i) => `<tr><td class="center">${i + 1}</td><td>${e(subjectLabel(g.subject))}</td><td>${e(g.subject.group)}</td><td class="center">${e(g.subject.skk)}</td><td class="center">${e(scoreDisplay(g.score))}</td></tr>`).join("");
-    return `<h2>${e(r.semester)} · ${e(r.snapshot.classroom.name)} (Revisi ${r.revision})</h2><table><thead><tr><th style="width:7%">No.</th><th>Mata pelajaran</th><th style="width:20%">Kelompok</th><th style="width:10%">SKK</th><th style="width:12%">Nilai</th></tr></thead><tbody>${rows}<tr class="group"><td colspan="3">Ringkasan semester</td><td class="center">${semSkk}</td><td class="center">${e(avg)}</td></tr></tbody></table>`;
+    return `<h2>${e(r.semester)} � ${e(r.snapshot.classroom.name)} (Revisi ${r.revision})</h2><table><thead><tr><th style="width:7%">No.</th><th>Mata pelajaran</th><th style="width:20%">Kelompok</th><th style="width:10%">SKK</th><th style="width:12%">Nilai</th></tr></thead><tbody>${rows}<tr class="group"><td colspan="3">Ringkasan semester</td><td class="center">${semSkk}</td><td class="center">${e(avg)}</td></tr></tbody></table>`;
   }).join("");
   return `<section class="sheet">${watermark(latest, opts)}${header(latest)}<h1>TRANSKRIP NILAI LINTAS SEMESTER</h1><div class="identity">${[
     ["Nama", s.student.name], ["Program", `Paket ${s.classroom.program}`],
-    ["NISN / NIS", `${s.student.nisn} / ${s.student.nis || "—"}`], ["Total semester", `${ordered.length} semester terbit`],
+    ["NISN / NIS", `${s.student.nisn} / ${s.student.nis || "�"}`], ["Total semester", `${ordered.length} semester terbit`],
     ["Total SKK", `${totalSkk} SKK`], ["Rata-rata kumulatif", cumulativeAvg]
-  ].map(([k, v]) => `<div><span>${e(k)}</span><b>:</b> ${e(v)}</div>`).join("")}</div>${sections}<div class="signatures"><div></div><div></div><div>${headSignatureBlock(latest, true)}</div></div><div class="doc-id-standalone">Transkrip lintas semester dari ${ordered.length} snapshot terbit (${ordered.map(r => `${r.semester}:v${r.revision}`).join(", ")}) · Bukan ijazah resmi.</div></section>`;
+  ].map(([k, v]) => `<div><span>${e(k)}</span><b>:</b> ${e(v)}</div>`).join("")}</div>${sections}<div class="signatures"><div></div><div></div><div>${headSignatureBlock(latest, true)}</div></div><div class="doc-id-standalone">Transkrip lintas semester dari ${ordered.length} snapshot terbit (${ordered.map(r => `${r.semester}:v${r.revision}`).join(", ")}) � Bukan ijazah resmi.</div></section>`;
 }
 
 export function printableHtml(reports: Report[], type = "report", opts?: PrintOptions) {
