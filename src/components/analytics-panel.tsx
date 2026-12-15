@@ -2,7 +2,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowRight, BarChart3, BookMarked, CheckCircle2, ClipboardCheck, LoaderCircle, RotateCcw, Search, Sparkles, TrendingUp, Users } from "lucide-react";
 import type { Boot, Classroom, LearningAnalysisReport, Student, Subject } from "@/lib/types";
-import { canTeach, scoreDisplay } from "@/lib/domain";
+import { canTeach, mappedSubjects, scoreDisplay } from "@/lib/domain";
 import { ScoreDistributionChart } from "./charts";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
@@ -53,10 +53,14 @@ export function AnalyticsPanel({
   const [aiBusy, setAiBusy] = useState(false);
   const [aiError, setAiError] = useState("");
   const [report, setReport] = useState<LearningAnalysisReport | null>(null);
+  const classSubjects = useCallback((c: Classroom | undefined) => {
+    if (!c) return [] as Subject[];
+    const mapped = mappedSubjects(activeSubjects, c, data.classMappings?.[c.id]).filter(s => s.semester === semester);
+    return mapped.filter(s => (!["tutor", "wali"].includes(data.user.role) || canTeach(data.user, s, c, data.assignments)));
+  }, [activeSubjects, semester, data.user, data.assignments, data.classMappings]);
   const eligiblePair = useCallback((c: Classroom | undefined, s: Subject) =>
-    !!c && c.semester === semester && s.semester === semester && c.program === s.program &&
-    (!["tutor", "wali"].includes(data.user.role) || canTeach(data.user, s, c, data.assignments)),
-  [data.user, data.assignments, semester]);
+    !!c && classSubjects(c).some(x => x.id === s.id),
+  [classSubjects]);
 
   const sortedClasses = useMemo(
     () => activeClasses.filter(c => activeSubjects.some(s => eligiblePair(c, s))).sort((a, b) => a.program.localeCompare(b.program) || a.name.localeCompare(b.name, "id", { numeric: true })),
@@ -94,14 +98,18 @@ export function AnalyticsPanel({
     setAiError("");
   }, [program, classroomId, subjectId, sortedClasses, scopedSubjectIds, setProgram, setClassroom, setSubject]);
 
+  const studentById = useMemo(() => new Map(scopedStudents.map(s => [s.id, s])), [scopedStudents]);
+  const classById = useMemo(() => new Map(scopedClasses.map(c => [c.id, c])), [scopedClasses]);
   const scopedGrades = useMemo(
     () => data.grades.filter(g => {
-      const student = scopedStudents.find(s => s.id === g.studentId);
+      if (g.semester !== semester) return false;
+      if (!scopedStudentIds.has(g.studentId) || !scopedSubjectIds.has(g.subjectId)) return false;
+      const student = studentById.get(g.studentId);
+      const cls = student ? classById.get(student.classroomId) : undefined;
       const subject = scopedSubjects.find(s => s.id === g.subjectId);
-      return g.semester === semester && scopedStudentIds.has(g.studentId) && scopedSubjectIds.has(g.subjectId) &&
-        !!subject && eligiblePair(scopedClasses.find(c => c.id === student?.classroomId), subject);
+      return !!subject && eligiblePair(cls, subject);
     }),
-    [data.grades, scopedStudentIds, scopedSubjectIds, semester, scopedStudents, scopedSubjects, scopedClasses, eligiblePair]
+    [data.grades, semester, scopedStudentIds, scopedSubjectIds, studentById, classById, scopedSubjects, eligiblePair]
   );
   const scoredGrades = useMemo(() => scopedGrades.filter(g => g.score !== null), [scopedGrades]);
   const scores = useMemo(() => scoredGrades.map(g => g.score as number).sort((a, b) => a - b), [scoredGrades]);
