@@ -1,6 +1,6 @@
 import { all, get, institution, supplementSchoolSnapshot } from "./db";
 import { visibleClasses } from "./service";
-import { subjectsForReport } from "./class-mapping";
+import { classMapping, subjectsForReport } from "./class-mapping";
 import { formatPersonName, KM_REPORT_TEMPLATE } from "./domain";
 import type { Account, Classroom, Grade, Homeroom, Report, Student, Subject } from "./types";
 
@@ -10,6 +10,35 @@ export function liveWaliNamesMap(): Record<string, string> {
     map[u.id] = formatPersonName(u);
   }
   return map;
+}
+
+// Terapkan mapping tampilan rapor (kelompok/nama/urutan/SKK) saat menampilkan/cetak,
+// tanpa mengubah nilai/deskripsi/identitas snapshot.
+function applyDisplayMapping(report: Report): Report {
+  const mapping = classMapping(report.snapshot.classroom);
+  const subjects = mapping.subjects || {};
+  if (!Object.keys(subjects).length) return report;
+  return {
+    ...report,
+    snapshot: {
+      ...report.snapshot,
+      grades: report.snapshot.grades.map(g => {
+        const m = subjects[g.subject.id];
+        if (!m) return g;
+        return {
+          ...g,
+          subject: {
+            ...g.subject,
+            ...(m.group ? { group: m.group } : {}),
+            ...(m.reportName !== undefined ? { reportName: m.reportName } : {}),
+            ...(m.shortName !== undefined ? { shortName: m.shortName } : {}),
+            ...(m.order !== undefined ? { order: m.order } : {}),
+            ...(m.skk !== undefined ? { skk: m.skk } : {}),
+          }
+        };
+      })
+    }
+  };
 }
 
 export function buildDraftReport(student: Student, classroom: Classroom): Report {
@@ -80,7 +109,7 @@ export function previewReports(user: Account, studentId?: string | null, classro
   const published = all<Report>("reports").filter(r => r.status === "PUBLISHED" && r.semester === profile.semester);
   return students.map(st => {
     const latestPub = published.filter(r => r.studentId === st.id).sort((a, b) => b.revision - a.revision)[0];
-    return latestPub || buildDraftReport(st, classMap.get(st.classroomId)!);
+    return latestPub ? applyDisplayMapping(latestPub) : buildDraftReport(st, classMap.get(st.classroomId)!);
   });
 }
 export function accessibleReports(user: Account, id?: string | null, classroomId?: string | null) {
@@ -103,12 +132,12 @@ export function accessibleReports(user: Account, id?: string | null, classroomId
   if (id) {
     const report = accessible.find(r => r.id === id);
     if (!report) throw new Error("Rapor tidak ditemukan atau tidak dapat diakses.");
-    return [report];
+    return [applyDisplayMapping(report)];
   }
   const reports = accessible.filter(r => r.status === "PUBLISHED" && r.semester === institution().semester && (!classroomId || r.snapshot.classroom.id === classroomId));
   const latest = new Map<string, Report>();
   for (const report of reports) if (!latest.has(report.studentId) || latest.get(report.studentId)!.revision < report.revision) latest.set(report.studentId, report);
-  return [...latest.values()].sort((a, b) => a.snapshot.classroom.name.localeCompare(b.snapshot.classroom.name) || a.snapshot.student.name.localeCompare(b.snapshot.student.name));
+  return [...latest.values()].map(applyDisplayMapping).sort((a, b) => a.snapshot.classroom.name.localeCompare(b.snapshot.classroom.name) || a.snapshot.student.name.localeCompare(b.snapshot.student.name));
 }
 export function studentTranscriptReports(user: Account, studentId: string) {
   if (user.role === "siswa") {
@@ -120,7 +149,7 @@ export function studentTranscriptReports(user: Account, studentId: string) {
         latestBySemester.set(r.semester, r);
       }
     }
-    return [...latestBySemester.values()].sort((a, b) => a.semester.localeCompare(b.semester));
+    return [...latestBySemester.values()].map(applyDisplayMapping).sort((a, b) => a.semester.localeCompare(b.semester));
   }
   const classes = new Set(reportClassesFor(user).map(c => c.id));
   const student = all<Student>("students").find(s => s.id === studentId && classes.has(s.classroomId));
@@ -132,5 +161,5 @@ export function studentTranscriptReports(user: Account, studentId: string) {
       latestBySemester.set(r.semester, r);
     }
   }
-  return [...latestBySemester.values()].sort((a, b) => a.semester.localeCompare(b.semester));
+  return [...latestBySemester.values()].map(applyDisplayMapping).sort((a, b) => a.semester.localeCompare(b.semester));
 }
