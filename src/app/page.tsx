@@ -6,14 +6,16 @@ import { all, institution } from "@/lib/db";
 import { boot } from "@/lib/service";
 import type { Classroom, Report, Student, Subject } from "@/lib/types";
 import { AuthScreen } from "@/components/auth-screen";
+import { InitialPasswordDialog } from "@/components/initial-password-dialog";
 
 import { Workspace } from "@/components/app-workspace";
 
 export const dynamic = "force-dynamic";
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ view?: string }> }) {
-  const session = await currentSession();
+  const session = await currentSession({ allowPasswordChange: true });
   const user = session?.user ?? null;
+  if (user?.mustChangePassword && !session?.impersonator) return <InitialPasswordDialog />;
   if (!user) {
     const setup = needsSetup();
     const profile = institution();

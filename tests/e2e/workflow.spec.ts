@@ -10,9 +10,25 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await page.getByLabel("Nama PKBM").fill("PKBM Cakrawala Belajar");
   await page.getByLabel("Nama administrator").fill("Administrator PKBM");
   await page.getByLabel("Email Administrator").fill("admin@example.test");
-  await page.locator('input[name="password"]').fill("PengujianRapor123!");
+  await page.locator('input[name="password"]').fill("pkbm123456");
   await page.getByRole("button", { name: "Aktifkan e-Rapor" }).click();
+  const initialPassword = page.getByRole("dialog", { name: "Ganti kata sandi awal" });
+  await expect(initialPassword).toBeVisible();
+  expect((await page.request.get("/api/app")).ok()).toBeFalsy();
+  await page.reload();
+  await initialPassword.getByLabel("Kata sandi baru", { exact: true }).fill("PengujianRapor123!");
+  await initialPassword.getByLabel("Konfirmasi kata sandi baru").fill("PengujianRapor123!");
+  await initialPassword.getByRole("button", { name: "Simpan dan lanjutkan" }).click();
   await expect(page.getByRole("heading", { name: /Selamat datang, Administrator/ })).toBeVisible();
+  await page.goto("/?view=profile");
+  await expect(page.getByRole("region", { name: "Identitas pengguna" })).toContainText("PKBM Cakrawala Belajar");
+  await expect(page.getByText("admin@example.test", { exact: true }).first()).toBeVisible();
+  const security = page.locator("details").filter({ has: page.locator("summary", { hasText: "Ganti kata sandi" }) });
+  await expect(security.getByLabel("Kata sandi saat ini")).toBeHidden();
+  await security.locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(security.getByLabel("Kata sandi saat ini")).toBeVisible();
+  await page.goto("/");
   const post = async (body: object) => {
     const response = await page.request.post("/api/app", { data: body, headers: { Origin: "http://localhost:3101" } });
     const result = await response.json();
@@ -24,7 +40,12 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   const programs = ["A", "B", "C"];
   const fixture: Record<string, unknown> = {
     getSekolah: { nama: "PKBM Cakrawala Belajar", npsn: "12345678", alamat_jalan: "Jl. Pendidikan No. 12" },
-    getRombonganBelajar: programs.map((p, i) => ({ rombongan_belajar_id: `kelas-${p}`, nama: `Paket ${p} ${[6,9,12][i]}`, semester_id: `${semester.slice(0,4)}1` })),
+    getRombonganBelajar: programs.map((p, i) => ({ rombongan_belajar_id: `kelas-${p}`, nama: `Paket ${p} ${[6,9,12][i]}`, semester_id: `${semester.slice(0,4)}1`,
+      pembelajaran: p === "C" ? [
+        { pembelajaran_id: "ipa-c", mata_pelajaran_id: "9001", nama_mata_pelajaran: "IPA" },
+        { pembelajaran_id: "daya-c", mata_pelajaran_id: "9002", nama_mata_pelajaran: "Pemberdayaan Masyarakat", ptk_id: "ptk-0" }
+      ] : []
+    })),
     getPesertaDidik: programs.flatMap((p, index) => ["Alya Putri", "Bima Pratama", "Citra Lestari", "Dimas Saputra"].map((name, i) => ({ peserta_didik_id: `pd-${p}-${i}`, nama: `${name} ${p}`, nisn: `${index}${String(i).padStart(9,"0")}`, nipd: `WB-${p}${i}`, jenis_kelamin: "P", tanggal_lahir: "2005-04-12", tempat_lahir: "Bandung", nama_wali: "Wali", rombongan_belajar_id: `kelas-${p}` }))),
     getGtk: ["Guru", "Kepala Sekolah"].map((role,i) => ({ ptk_id: `ptk-${i}`, nama: `GTK ${i}`, jenis_ptk_id_str: role, nip: `1960000${i}` }))
   };
@@ -70,8 +91,11 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await page.goto("/?view=extracurricular");
   await page.getByLabel("Pilih kegiatan ekstrakurikuler").selectOption("Teater");
   await page.getByRole("row").filter({ hasText: student.name }).getByRole("button", { name: "+ Tambah kegiatan" }).click();
+  await page.getByLabel(`Keterangan ${student.name} 2`, { exact: true }).fill("Mandiri - dalam latihan.");
   await page.getByRole("button", { name: "Simpan (1)", exact: true }).click();
   await expect.poll(async () => ((await (await page.request.get("/api/app")).json()) as Boot).homeroom.find(h => h.studentId === student.id)?.extracurricular).toContain("Teater (Baik)");
+  await page.reload();
+  await expect(page.getByLabel(`Keterangan ${student.name} 2`, { exact: true })).toHaveValue("Mandiri - dalam latihan.");
   await switchTeacher(true);
   expect((await page.request.get("/api/export?type=akun")).status()).toBe(403);
   for (const subject of subjects) data = await post({ action: "save", kind: "grades", record: { studentId: student.id, subjectId: subject.id, semester, score: 85, description: "Mampu memahami konsep dan menerapkannya dalam kehidupan sehari-hari. Terus tingkatkan kemampuan merefleksi proses belajar." } });
@@ -102,7 +126,7 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   expect(tutorRecord.assignments).toHaveLength(1);
   data = await post({ action: "batch-gtk", records: gtkRecords });
   expect(data.users).toHaveLength(4);
-  expect(data.assignments).toHaveLength(1);
+  expect(data.assignments).toHaveLength(2);
   // Akun impor belum memiliki kata sandi sehingga belum dapat masuk.
   const noPassword = await page.request.post("/api/auth", { headers: { Origin: "http://localhost:3101" }, data: { action: "login", email: "tutor@impor.test", password: "KataSandiUji123!" } });
   expect(noPassword.status()).toBe(400);
@@ -114,27 +138,37 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   expect(gtkPreview2.ok(), await gtkPreview2.text()).toBeTruthy();
   data = await post({ action: "batch-gtk", records: (await gtkPreview2.json()).records });
   expect(data.users).toHaveLength(4);
-  expect(data.assignments).toHaveLength(1);
+  expect(data.assignments).toHaveLength(2);
   data = await post({ action: "generate-report", studentId: student.id });
   const report = data.reports[0];
   expect(report.status).toBe("PUBLISHED");
   await page.goto(`/cetak?id=${report.id}&type=complete`);
+  await expect(page.locator(".pdf-paper canvas").first()).toHaveAttribute("width", /\d+/);
   await expect(page.locator(".sheet.supplement")).toHaveCount(3);
   await expect(page.locator(".report-sheet").getByRole("row").filter({ hasText: "Teater" })).toContainText("Baik");
   await expect(page.getByRole("columnheader", { name: "Tanggapan Orang Tua/Wali Murid" })).toBeVisible();
+  await page.getByRole("button", { name: "Opsi Cetak" }).click();
+  const watermark = page.getByRole("combobox", { name: "Watermark", exact: true });
+  await expect(watermark).toHaveValue("logo");
+  await watermark.selectOption("none");
+  await expect(page.getByRole("link", { name: "Unduh PDF" })).toHaveAttribute("href", /watermark=none/);
+  await expect(page.locator(".print-watermark")).toHaveCount(0);
   await page.goto(`/cetak?id=${report.id}&type=cover`);
+  await expect(page.locator(".pdf-paper")).toHaveCount(5);
   const sheets = page.locator(".sheet.supplement");
   await expect(sheets).toHaveCount(5);
   await expect(sheets.nth(2)).toContainText("Ayah Pengujian");
-  const bounds = await sheets.first().boundingBox();
-  expect(bounds!.width).toBeCloseTo(210 * 96 / 25.4, 0);
-  expect(bounds!.height).toBeCloseTo(297 * 96 / 25.4, 0);
+  const bounds = await page.locator(".pdf-paper canvas").first().boundingBox();
+  // Chromium rounds paper dimensions when it writes the PDF MediaBox.
+  expect(Math.abs(bounds!.width - 215 * 96 / 25.4)).toBeLessThan(1);
+  expect(Math.abs(bounds!.height - 330 * 96 / 25.4)).toBeLessThan(1);
   await page.goto("/?view=printSupplement");
   await page.getByLabel("Pilih Kelas").selectOption(classroom.id);
   const generate = page.getByRole("link", { name: "Generate Pelengkap Rapor Kelas ini" });
   await expect(generate).toHaveAttribute("href", /\/api\/pdf\?.*type=cover/);
   const receiptLink = await page.getByRole("link", { name: "Tanda Terima", exact: true }).getAttribute("href");
   await page.goto(receiptLink!);
+  await expect(page.locator(".pdf-paper").first()).toBeVisible();
   await expect(page.locator(".receipt tbody tr")).toHaveCount(data.students.filter(s => s.classroomId === classroom.id).length);
   await expect(page.locator(".receipt-sign .sig-name")).toHaveText(report.snapshot.waliName);
   for (const paper of ["a4", "f4", "letter"]) {
@@ -146,7 +180,10 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   expect(rejected.status()).toBe(400);
   const pdf = await page.request.get(`/api/pdf?id=${report.id}&type=complete`);
   expect(pdf.ok(), pdf.ok() ? "" : await pdf.text()).toBeTruthy();
-  expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
+  const mediaBox = (await pdf.body()).toString("latin1").match(/\/MediaBox\s*\[\s*0\s+0\s+([\d.]+)\s+([\d.]+)/);
+  expect(mediaBox, "Ukuran halaman PDF bawaan").not.toBeNull();
+  expect(Math.abs(Number(mediaBox![1]) * 25.4 / 72 - 215)).toBeLessThan(1);
+  expect(Math.abs(Number(mediaBox![2]) * 25.4 / 72 - 330)).toBeLessThan(1);
   const transcriptPdf = await page.request.get(`/api/pdf?student=${student.id}&type=transcript&paper=f4`);
   expect(transcriptPdf.ok(), transcriptPdf.ok() ? "" : await transcriptPdf.text()).toBeTruthy();
   expect((await transcriptPdf.body()).subarray(0, 4).toString()).toBe("%PDF");
@@ -194,12 +231,23 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await gradePanel.getByRole("button", { name: /Simpan \(1\)/ }).click();
   await gradePanel.getByRole("button", { name: /Nilai Tersimpan/ }).click();
   await expect(gradePanel.getByText("91", { exact: true }).first()).toBeVisible();
+  await page.getByRole("button", { name: "Pemberdayaan & Kokurikuler" }).click();
+  await page.getByLabel("Rombel pemberdayaan").selectOption(data.classrooms.find(c => c.program === "C")!.id);
+  await page.getByRole("button", { name: "Buka input nilai pemberdayaan" }).click();
+  await gradePanel.getByLabel("Nilai Bima Pratama C", { exact: true }).fill("0");
+  await gradePanel.getByRole("button", { name: /2\. Deskripsi Rapor/ }).click();
+  await gradePanel.getByLabel("Deskripsi Bima Pratama C").fill("Masih memerlukan pendampingan.");
+  await gradePanel.getByRole("button", { name: /Simpan \(1\)/ }).click();
+  await gradePanel.getByRole("button", { name: "Lihat rekap pemberdayaan" }).click();
+  const empowermentRow = page.getByRole("row").filter({ hasText: "Bima Pratama C" });
+  await expect(empowermentRow.getByRole("cell", { name: "0", exact: true })).toBeVisible();
+  await expect(empowermentRow).toContainText("Masih memerlukan pendampingan.");
   // Modal penugasan per rombel-mapel.
   await switchTeacher(false);
   await page.goto("/");
   await page.getByRole("button", { name: "Data Mata Pelajaran", exact: true }).click();
   await expect(page.getByRole("button", { name: "Penugasan", exact: true }).first()).toBeVisible();
-  await page.getByRole("button", { name: "Penugasan", exact: true }).nth(1).click();
+  await page.getByRole("row").filter({ hasText: "9001" }).getByRole("button", { name: "Penugasan", exact: true }).click();
   const assignDialog = page.getByRole("dialog");
   await expect(assignDialog.getByText(/Tutor pengampu utama/).first()).toBeVisible();
   await assignDialog.getByLabel("Rombel").selectOption({ index: 1 });
@@ -270,6 +318,105 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await verifyPage.getByRole("button", { name: "Buka portal rapor" }).click();
   await expect(verifyPage.getByRole("heading", { name: student.name, exact: true })).toBeVisible();
   await verifyPage.close();
+  await page.goto("/?view=subjects");
+  await page.getByLabel("Filter paket").selectOption("C");
+  await page.getByRole("button", { name: "Tambah mapel lokal" }).click();
+  const subjectDialog = page.getByRole("dialog");
+  await expect(subjectDialog.getByRole("combobox", { name: /Paket pendidikan/ })).toHaveValue("C");
+  await subjectDialog.getByRole("button", { name: "Batal" }).click();
+  await page.getByRole("button", { name: "Keterampilan Komputer / TIK" }).click();
+  await expect(subjectDialog.getByRole("combobox", { name: /Paket pendidikan/ })).toHaveValue("C");
+  await subjectDialog.getByRole("button", { name: "Simpan perubahan" }).click();
+  const localSubject = page.getByRole("row").filter({ hasText: "KTR-TIK" });
+  await expect(localSubject).toContainText("Paket C");
+  await page.reload();
+  await localSubject.getByRole("button", { name: "Sunting" }).click();
+  await expect(subjectDialog.getByRole("combobox", { name: /Paket pendidikan/ })).toHaveValue("C");
+  await subjectDialog.getByRole("button", { name: "Batal" }).click();
+  // One long table (not two explicit sheet sections) must paginate in preview.
+  await page.getByRole("button", { name: /Mapping Tampilan Rapor/ }).click();
+  await page.getByLabel("Filter Paket Pendidikan").selectOption("C");
+  const classC = data.classrooms.find(c => c.program === "C")!;
+  await page.getByLabel("Berlaku untuk").selectOption(classC.id);
+  const mappingRow = page.getByRole("row").filter({ hasText: "KTR-TIK" });
+  await mappingRow.getByPlaceholder("Mis. MTK").fill("TIK Kelas C");
+  await page.getByRole("button", { name: "Simpan Mapping (1)", exact: true }).click();
+  await expect(page.getByLabel("Berlaku untuk")).toBeEnabled();
+  await page.getByLabel("Berlaku untuk").selectOption("");
+  await expect(mappingRow.getByPlaceholder("Mis. MTK")).toHaveValue("");
+  await page.getByLabel("Berlaku untuk").selectOption(classC.id);
+  await expect(mappingRow.getByPlaceholder("Mis. MTK")).toHaveValue("TIK Kelas C");
+  const ipaRow = page.getByRole("row").filter({ hasText: "9001" });
+  const topMapel = page.getByRole("row").filter({ has: page.getByLabel("Posisi Bahasa Indonesia", { exact: true }) });
+  await ipaRow.getByTitle("Seret IPA", { exact: true }).dragTo(topMapel);
+  await expect(ipaRow.getByRole("button", { name: "Naikkan IPA", exact: true })).toBeDisabled();
+  await page.getByRole("button", { name: /^Simpan Mapping \(\d+\)$/ }).click();
+  await expect(page.getByLabel("Berlaku untuk")).toBeEnabled();
+  await expect(ipaRow.getByLabel("Posisi IPA", { exact: true })).toHaveValue("0");
+  await page.getByRole("button", { name: "Gunakan acuan Paket C" }).click();
+  await expect(topMapel.getByLabel("Posisi Bahasa Indonesia", { exact: true })).toHaveValue("0");
+  await page.getByRole("button", { name: "Batalkan perubahan" }).click();
+  await ipaRow.getByRole("button", { name: "Hapus dari mapping" }).click();
+  await page.getByRole("button", { name: "Simpan Mapping (1)", exact: true }).click();
+  await expect(page.getByLabel("Berlaku untuk")).toBeEnabled();
+  await expect(ipaRow.getByRole("button", { name: "Gunakan kembali" })).toBeVisible();
+  await page.getByRole("button", { name: "Sesuaikan dengan Dapodik" }).click();
+  await expect(ipaRow.getByRole("button", { name: "Hapus dari mapping" })).toBeVisible();
+  await page.getByRole("button", { name: "Simpan Mapping (1)", exact: true }).click();
+  await expect(page.getByLabel("Berlaku untuk")).toBeEnabled();
+  const empowermentSubject = data.subjects.find(s => s.name === "Pemberdayaan Masyarakat")!;
+  await post({ action: "batch-objectives", records: [{ subjectId: empowermentSubject.id, code: "TP-1", description: "memahami hak dan kewajiban warga masyarakat", criterion: "Menyebutkan minimal tiga hak", experience: "Memahami" }] });
+  await page.goto("/?view=cocurricular");
+  await page.getByLabel("Rombel pemberdayaan").selectOption(classC.id);
+  await expect(page.getByRole("heading", { name: "Pemberdayaan Masyarakat" })).toBeVisible();
+  // Rujukan TP tampil pada kartu kegiatan, bukan hanya di menu Input Nilai.
+  await expect(page.getByText(/Kegiatan ini belum memiliki Tujuan Pembelajaran/)).toHaveCount(0);
+  await expect(page.getByText("TP-1", { exact: true })).toBeVisible();
+  await expect(page.getByText("memahami hak dan kewajiban warga masyarakat", { exact: true })).toBeVisible();
+  await page.screenshot({ path: "test-results/pemberdayaan.png", fullPage: true });
+  await expect(page.getByRole("tab", { name: /Pemantauan 7 KAIH/ })).toHaveCount(0);
+  await page.getByLabel("Rombel pemberdayaan").selectOption(classroom.id);
+  await expect(page.getByText(/Belum ada mapel pemberdayaan Dapodik/)).toBeVisible();
+  await page.goto("/?view=settings");
+  await page.getByRole("checkbox", { name: /Aktifkan Program Kokurikuler/ }).check();
+  await page.getByRole("button", { name: "Simpan Profil PKBM" }).click();
+  await expect.poll(async () => (await (await page.request.get("/api/app")).json()).institution.enableCocurricularPrograms).toBe(true);
+  await page.goto("/?view=cocurricular");
+  await expect(page.getByRole("tab", { name: /Program Kokurikuler/ })).toBeVisible();
+  await page.getByRole("tab", { name: /Pemantauan 7 KAIH/ }).click();
+  await expect(page.getByLabel("Pilih rombel 7 KAIH")).toBeVisible();
+  for (let i = 0; i < 36; i++) {
+    await post({ action: "save", kind: "students", record: {
+      name: `Peserta Uji Cetak ${i + 1}`, nis: `C-${i + 1}`, nisn: "", gender: "P",
+      classroomId: classroom.id, birthPlace: "", birthDate: "", guardian: ""
+    } });
+  }
+  const receiptQuery = `type=receipt&classroom=${classroom.id}`;
+  await page.goto(`/cetak?${receiptQuery}`);
+  const papers = page.locator(".pdf-paper");
+  await expect(papers).toHaveCount(2);
+  await expect(papers.last().locator("figcaption")).toHaveText("Halaman 2 dari 2");
+  await papers.last().scrollIntoViewIfNeeded();
+  await expect(papers.last().locator("canvas")).toHaveAttribute("width", /\d+/);
+  const firstPage = (await papers.first().locator("canvas").boundingBox())!;
+  const secondPage = (await papers.last().locator("canvas").boundingBox())!;
+  expect(secondPage.y).toBeGreaterThan(firstPage.y + firstPage.height);
+  expect(secondPage.height).toEqual(firstPage.height);
+  const receiptPdf = await page.request.get(`/api/pdf?${receiptQuery}`);
+  const { getDocument } = await import("pdfjs-dist/legacy/build/pdf.mjs");
+  const receiptTask = getDocument({ data: new Uint8Array(await receiptPdf.body()) });
+  const receiptDocument = await receiptTask.promise;
+  try {
+    expect(receiptDocument.numPages).toBe(2);
+    for (const number of [1, 2]) {
+      const content = await (await receiptDocument.getPage(number)).getTextContent();
+      const text = content.items.map(item => "str" in item ? item.str : "").join(" ");
+      expect(text.match(/e-Rapor PKBM v/g)).toHaveLength(1);
+      expect(text.match(/Halaman\s+\d+/g)).toEqual([`Halaman ${number}`]);
+    }
+  } finally {
+    await receiptTask.destroy();
+  }
   const synced = data.users.find(account => account.email.endsWith("@dapodik.invalid"))!;
   await post({ action:"save",kind:"users",record:{...synced,username:"gtk.uji",password:"KataSandiUji123!"} });
   for (const identifier of ["GTK.UJI",synced.nip,synced.email]) {

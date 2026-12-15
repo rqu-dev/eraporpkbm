@@ -1,5 +1,6 @@
 import { all, get, institution, supplementSchoolSnapshot } from "./db";
 import { visibleClasses } from "./service";
+import { subjectsForReport } from "./class-mapping";
 import { formatPersonName, KM_REPORT_TEMPLATE } from "./domain";
 import type { Account, Classroom, Grade, Homeroom, Report, Student, Subject } from "./types";
 
@@ -14,9 +15,7 @@ export function liveWaliNamesMap(): Record<string, string> {
 export function buildDraftReport(student: Student, classroom: Classroom): Report {
   const profile = institution();
   const semester = profile.semester;
-  const subjects = all<Subject>("subjects")
-    .filter(s => s.program === classroom.program && s.semester === semester)
-    .sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || a.name.localeCompare(b.name, "id"));
+  const subjects = subjectsForReport(all<Subject>("subjects"), classroom, semester);
   const grades = all<Grade>("grades").filter(g => g.studentId === student.id && g.semester === semester);
   const hr = all<Homeroom>("homeroom").find(h => h.studentId === student.id && h.semester === semester) || {
     id: `draft-hr:${student.id}`, version: 0, updatedAt: "", studentId: student.id, semester,

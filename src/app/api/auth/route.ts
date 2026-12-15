@@ -83,19 +83,17 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
     }
 
-    if (body.action === "change-password") {
-      const user = await currentUser();
-      if (!user) throw new Error("Sesi berakhir. Silakan masuk kembali.");
+    if (body.action === "change-password" || body.action === "replace-initial-password") {
+      const firstLogin = body.action === "replace-initial-password";
+      const session = await currentSession(firstLogin ? { allowPasswordChange: true } : undefined);
+      if (!session || session.impersonator) throw new Error("Gunakan sesi akun Anda sendiri untuk mengganti kata sandi.");
+      const { user } = session;
+      if (firstLogin && !user.mustChangePassword) throw new Error("Kata sandi awal sudah diganti.");
       rateLimit(`pwd:${user.id}`, 8);
-      const { currentPassword, newPassword } = z.object({
-        currentPassword: z.string().min(1).max(128),
-        newPassword: z.string().min(10).max(128)
-      }).parse(body);
-      if (newPassword === currentPassword || newPassword === initialPassword) {
-        throw new Error("Pilih kata sandi baru yang berbeda dari kata sandi saat ini atau kata sandi awal.");
-      }
+      const newPassword = z.string().min(10).max(128).parse(body.newPassword);
       const row = db().prepare("SELECT password FROM credentials WHERE user_id=?").get(user.id) as { password: string } | undefined;
-      if (!row || !verifyPassword(currentPassword, row.password)) throw new Error("Kata sandi saat ini tidak sesuai.");
+      if (!row || (!firstLogin && !verifyPassword(z.string().min(1).max(128).parse(body.currentPassword), row.password))) throw new Error("Kata sandi saat ini tidak sesuai.");
+      if (newPassword === initialPassword || verifyPassword(newPassword, row.password)) throw new Error("Pilih kata sandi pribadi yang berbeda dari kata sandi awal dan saat ini.");
       const stored = get<Account>("users", user.id);
       if (!stored) throw new Error("Akun tidak ditemukan.");
       transaction(() => {
@@ -103,7 +101,7 @@ export async function POST(req: NextRequest) {
         db().prepare("UPDATE credentials SET password=? WHERE user_id=?").run(hashPassword(newPassword), user.id);
         db().prepare("DELETE FROM sessions WHERE user_id=?").run(user.id);
         db().prepare("DELETE FROM attempts WHERE key=?").run(`pwd:${user.id}`);
-        audit(stored.name, "Ganti kata sandi", stored.username || stored.email, device);
+        audit(stored.name, firstLogin ? "Ganti kata sandi awal" : "Ganti kata sandi", stored.username || stored.email, device);
       });
       await createSession(user.id);
       return NextResponse.json({ ok: true }, { headers: { "Cache-Control": "no-store" } });
@@ -134,7 +132,7 @@ export async function POST(req: NextRequest) {
       user = transaction(() => {
         if (!needsSetup()) throw new Error("Instalasi sudah diaktifkan. Silakan masuk.");
         if (!input.name || !input.institution) throw new Error("Nama dan nama PKBM wajib diisi.");
-        const created = put("users", { name: input.name, email: identifier, role: "admin" as const, active: true });
+        const created = put("users", { name: input.name, email: identifier, role: "admin" as const, active: true, mustChangePassword: input.password === initialPassword });
         db().prepare("INSERT INTO credentials VALUES(?,?,?)").run(created.id, identifier, hashPassword(input.password));
         setSetting("institution", { ...defaultInstitution, name: input.institution });
         audit(created.name, "Aktivasi aplikasi", input.institution);
@@ -148,18 +146,9 @@ export async function POST(req: NextRequest) {
         audit(identifier.slice(0, 80), "Percobaan masuk gagal", `IP: ${ip}`);
         throw new Error("Identitas masuk atau kata sandi salah.");
       }
-      if (account.mustChangePassword) {
-        if (!body.newPassword) return NextResponse.json({ changeRequired: true }, { headers: { "Cache-Control": "no-store" } });
-        const password = z.string().min(10).max(128).parse(body.newPassword);
-        if (password === initialPassword || password === input.password) throw new Error("Pilih kata sandi pribadi yang berbeda.");
-        transaction(() => {
-          put("users", { ...account, mustChangePassword: false }, account.version);
-          db().prepare("UPDATE credentials SET password=? WHERE user_id=?").run(hashPassword(password), account.id);
-          db().prepare("DELETE FROM sessions WHERE user_id=?").run(account.id);
-          audit(account.name, "Ganti kata sandi awal", account.username || account.id, device);
-        });
-      }
-      user = account;
+      user = !account.mustChangePassword && input.password === initialPassword
+        ? put("users", { ...account, mustChangePassword: true }, account.version)
+        : account;
       const chosenSemester = typeof body.semester === "string" ? body.semester.trim().slice(0, 60) : "";
       if (chosenSemester && ["admin", "operator"].includes(user.role)) {
         const cur = institution();
@@ -183,7 +172,7 @@ export async function POST(req: NextRequest) {
     db().prepare("DELETE FROM attempts WHERE key IN (?, ?)").run(key, `auth-ip:${ip}`);
     await createSession(user.id);
     (await cookies()).delete("erapor_role");
-    const afterLogin = user.role === "siswa" ? "/siswa" : "/";
+    const afterLogin = !user.mustChangePassword && user.role === "siswa" ? "/siswa" : "/";
     return isForm ? NextResponse.redirect(new URL(afterLogin, publicOrigin(req)), 303) : NextResponse.json({ ok: true, redirect: afterLogin }, { headers: { "Cache-Control": "no-store" } });
   } catch (e) {
     const msg = errorMessage(e);

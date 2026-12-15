@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowRight, Building2, CalendarRange, Eye, EyeOff, KeyRound, LoaderCircle, Lock, ShieldCheck, UserRound } from "lucide-react";
+import { ArrowRight, Building2, CalendarRange, Eye, EyeOff, LoaderCircle, Lock, ShieldCheck, UserRound } from "lucide-react";
 import { ThemeToggle } from "./theme-toggle";
 import { BrandIcon } from "./brand-mark";
 import { APP_VERSION } from "@/lib/version";
@@ -156,9 +156,7 @@ function LoginHeroGraphic() {
 }
 
 export function AuthScreen({ setup, semesters = [], semester = "", institutionName = "" }: { setup: boolean; semesters?: string[]; semester?: string; institutionName?: string }) {
-  const [changeRequired, setChangeRequired] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -184,10 +182,6 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
-      if (result.changeRequired) {
-        setChangeRequired(true);
-        return;
-      }
       try { sessionStorage.setItem("erapor-welcome", "1"); } catch {}
       window.location.href = result.redirect || "/";
     } catch (err) {
@@ -197,12 +191,10 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
     }
   }
 
-  const title = setup ? "Aktivasi e-Rapor" : changeRequired ? "Buat Kata Sandi Baru" : "Masuk";
+  const title = setup ? "Aktivasi e-Rapor" : "Masuk";
   const subtitle = setup
     ? "Daftarkan PKBM dan akun administrator untuk mulai menggunakan aplikasi."
-    : changeRequired
-      ? "Untuk keamanan, ganti kata sandi awal sebelum melanjutkan."
-      : "Silahkan Masuk Untuk Memulai Aplikasi";
+    : "Silahkan Masuk Untuk Memulai Aplikasi";
 
   return (
     <main className="login-shell login-editorial">
@@ -234,7 +226,7 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
           <section className="login-panel" aria-labelledby="login-title">
             <div className="login-heading">
               {setup && <span className="section-tag"><ShieldCheck size={14} /> PENGGUNAAN PERTAMA</span>}
-              <p className="login-panel-kicker">{setup ? "Mulai" : changeRequired ? "Keamanan akun" : "Akses akun"}</p>
+              <p className="login-panel-kicker">{setup ? "Mulai" : "Akses akun"}</p>
               <h2 id="login-title">{title}</h2>
               <p>{subtitle}</p>
             </div>
@@ -303,27 +295,6 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
                 </div>
               </label>
 
-              {changeRequired && (
-                <label className="login-field">
-                  <span>Kata Sandi Baru</span>
-                  <div className="login-input-wrap has-toggle">
-                    <KeyRound size={15} strokeWidth={1.75} className="login-input-icon" />
-                    <input
-                      name="newPassword"
-                      type={showNewPassword ? "text" : "password"}
-                      placeholder="Minimal 10 karakter, berbeda dari sandi awal"
-                      required
-                      minLength={10}
-                      maxLength={128}
-                      autoComplete="new-password"
-                    />
-                    <button type="button" className="login-eye-btn" aria-label={showNewPassword ? "Sembunyikan kata sandi baru" : "Lihat kata sandi baru"} onClick={() => setShowNewPassword(v => !v)}>
-                      {showNewPassword ? <EyeOff size={16} strokeWidth={1.75} /> : <Eye size={16} strokeWidth={1.75} />}
-                    </button>
-                  </div>
-                </label>
-              )}
-
               {!setup && (
                 <>
                   <label className="login-field">
@@ -351,7 +322,7 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
 
               {error && <div role="alert" className="alert error login-alert">{error}</div>}
 
-              {!setup && !changeRequired && (
+              {!setup && (
                 <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", marginTop: -4 }}>
                   <span className="muted" style={{ fontSize: 12 }}>Isi User &amp; Password dengan benar</span>
                   <span className="muted" style={{ fontSize: 12 }}>Lupa Password ?</span>
@@ -359,7 +330,7 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
               )}
 
               <button type="submit" className="button primary login-submit" disabled={busy}>
-                <span>{busy ? (setup ? "Mengaktifkan e-Rapor?" : "Memverifikasi?") : setup ? "Aktifkan e-Rapor" : changeRequired ? "Simpan & Masuk" : "Masuk"}</span>
+                <span>{busy ? (setup ? "Mengaktifkan e-Rapor…" : "Memverifikasi…") : setup ? "Aktifkan e-Rapor" : "Masuk"}</span>
                 {busy ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} strokeWidth={2} />}
               </button>
             </form>

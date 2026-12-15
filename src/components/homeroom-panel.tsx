@@ -1,7 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, Check, FileCheck2, Lock, Pencil, Search, Sparkles } from "lucide-react";
-import type { Boot, Classroom, Homeroom, Student } from "@/lib/types";
+import type { ActivityResult, Boot, Classroom, Homeroom, Student } from "@/lib/types";
+import { activityRows, activityText } from "@/lib/extracurricular";
 import { decisionOptions } from "@/lib/domain";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
@@ -12,7 +13,7 @@ interface HomeroomDraft {
   sick: number;
   permitted: number;
   absent: number;
-  extracurricular: string;
+  activities: ActivityResult[];
   achievement: string;
   cocurricular: string;
   note: string;
@@ -83,7 +84,7 @@ export function HomeroomPanel({
   };
   const toDraft = (h?: Homeroom): HomeroomDraft => ({
     sick: h?.sick ?? 0, permitted: h?.permitted ?? 0, absent: h?.absent ?? 0,
-    extracurricular: h?.extracurricular || "", achievement: h?.achievement || "", cocurricular: h?.cocurricular || "",
+    activities: activityRows(h), achievement: h?.achievement || "", cocurricular: h?.cocurricular || "",
     note: h?.note || "", decision: h?.decision || "", rubric: { ...(h?.rubric || {}) }
   });
   useEffect(() => {
@@ -101,7 +102,7 @@ export function HomeroomPanel({
     const cur = drafts[studentId]; if (!cur) return false;
     const oldDraft = toDraft(data.homeroom.find(h => h.studentId === studentId && h.semester === semester));
     return cur.sick !== oldDraft.sick || cur.permitted !== oldDraft.permitted || cur.absent !== oldDraft.absent ||
-      cur.extracurricular.trim() !== oldDraft.extracurricular.trim() || cur.achievement.trim() !== oldDraft.achievement.trim() ||
+      JSON.stringify(cur.activities) !== JSON.stringify(oldDraft.activities) || cur.achievement.trim() !== oldDraft.achievement.trim() ||
       cur.note.trim() !== oldDraft.note.trim() || cur.decision.trim() !== oldDraft.decision.trim();
   }
   const changedRecords = canEdit ? filteredStudents.flatMap(s => {
@@ -109,7 +110,10 @@ export function HomeroomPanel({
     const cur = drafts[s.id]; const old = data.homeroom.find(h => h.studentId === s.id && h.semester === semester);
     return [{ ...(old ? { id: old.id, version: old.version } : {}), studentId: s.id, semester,
       sick: Number(cur.sick) || 0, permitted: Number(cur.permitted) || 0, absent: Number(cur.absent) || 0,
-      extracurricular: cur.extracurricular.trim(), achievement: cur.achievement.trim(), cocurricular: (old?.cocurricular ?? cur.cocurricular).trim(),
+      ...(JSON.stringify(cur.activities) === JSON.stringify(activityRows(old))
+        ? { extracurricular: old?.extracurricular || "" }
+        : { activities: cur.activities, extracurricular: activityText(cur.activities) }),
+      achievement: cur.achievement.trim(), cocurricular: (old?.cocurricular ?? cur.cocurricular).trim(),
       note: cur.note.trim(), decision: cur.decision.trim(), rubric: old?.rubric || cur.rubric }];
   }) : [];
 
@@ -117,7 +121,8 @@ export function HomeroomPanel({
     const template = NOTE_TEMPLATES[noteTemplateIdx] || NOTE_TEMPLATES[0];
     setDrafts(prev => { const next = { ...prev }; for (const s of sortedStudents) { if (isLocked(s.id)) continue; const cur = next[s.id] || getDraft(s.id); if (!cur.note.trim()) next[s.id] = { ...cur, note: template }; } return next; });
   }
-  async function saveAll() { if (!changedRecords.length) return; await onAct({ action: "batch-homeroom", records: changedRecords }, `${changedRecords.length} data berhasil disimpan.`); }
+  const missingActivityName = changedRecords.some(r => "activities" in r && r.activities.some(a => !a.name.trim()));
+  async function saveAll() { if (!changedRecords.length || missingActivityName) return; await onAct({ action: "batch-homeroom", records: changedRecords }, `${changedRecords.length} data berhasil disimpan.`); }
 
   const totalCount = filteredStudents.length;
   const noteCount = filteredStudents.filter(s => Boolean(getDraft(s.id).note.trim())).length;
@@ -140,7 +145,7 @@ export function HomeroomPanel({
             <p>{descMap[activeTab] || "Data wali kelas per siswa."} {isPeriodLocked && <span className="badge amber" style={{ marginLeft: 8 }}>Periode terkunci</span>}</p>
           </div>
           <div className="button-group">
-            {canEdit && changedRecords.length > 0 && <button type="button" className="button primary" disabled={busy} onClick={() => void saveAll()}><Check size={15} />Simpan ({changedRecords.length})</button>}
+            {canEdit && changedRecords.length > 0 && <button type="button" className="button primary" disabled={busy || missingActivityName} onClick={() => void saveAll()}><Check size={15} />Simpan ({changedRecords.length})</button>}
             {activeTab === "attendance" && <a className="button secondary" href={`/api/export?type=attendance&classroom=${encodeURIComponent(classroomId)}`}><ArrowDownToLine size={15} />Rekap Excel</a>}
           </div>
         </div>
@@ -193,25 +198,34 @@ export function HomeroomPanel({
                     <input aria-label="Keterangan ekstrakurikuler" value={ekskulKet} onChange={e => setEkskulKet(e.target.value)} placeholder="Keterangan singkat (opsional)" />
                   </div></div>}
                 <table className="responsive-table ta-table">
-                  <thead><tr><th style={{ width: 52 }}>No</th><th style={{ width: 220 }}>Warga belajar</th><th>Ekstrakurikuler (nama, predikat &amp; keterangan)</th></tr></thead>
+                  <thead><tr><th>No</th><th>Warga belajar</th><th>Nama ekstrakurikuler</th><th>Predikat</th><th>Keterangan</th><th>Aksi</th></tr></thead>
                   <tbody>{inputPager.paged.map((s, idx) => {
                     const locked = isLocked(s.id);
                     const d = getDraft(s.id);
-                    const addEntries = (entries: string[]) => {
-                      const lines = d.extracurricular.trim().split("\n").filter(Boolean);
-                      patchDraft(s.id, { extracurricular: [...new Set([...lines, ...entries])].join("\n") });
+                    const editable = canEdit && !locked && !busy;
+                    const addEntries = (entries: ActivityResult[]) => {
+                      const activities = [...d.activities];
+                      for (const entry of entries) if (!activities.some(a => a.name === entry.name && a.rating === entry.rating && a.description === entry.description)) activities.push(entry);
+                      patchDraft(s.id, { activities });
                     };
-                    const appendEkskul = () => addEntries([`${ekskulName} (${ekskulPredikat})${ekskulKet.trim() ? ` - ${ekskulKet.trim()}` : ""}`]);
+                    const appendEkskul = () => addEntries([{ name: ekskulName, rating: ekskulPredikat, description: ekskulKet.trim() }]);
                     const results = (data.extracurricularResults || []).filter(r => r.studentId === s.id);
-                    return (
-                    <tr key={s.id}>
+                    return (d.activities.length ? d.activities : [null]).map((activity, i) => {
+                    const update = (fields: Partial<ActivityResult>) => patchDraft(s.id, { activities: d.activities.map((a, j) => j === i ? { ...a, ...fields } : a) });
+                    return <tr key={`${s.id}:${i}`}>
                       <td data-label="No" className="ta-no-cell">{inputPager.startIdx + idx + 1}</td>
-                      <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small>{canEdit && !locked && <>
-                        <button type="button" className="button tiny secondary" disabled={!ekskulName} style={{ marginTop: 6 }} onClick={appendEkskul}>+ Tambah kegiatan</button>
-                        {!!results.length && <button type="button" className="button tiny secondary" onClick={() => addEntries(results.map(r => `${r.name}${r.score ? ` (${r.score})` : ""}${r.description ? ` - ${r.description}` : ""}`))}>Gunakan hasil Dapodik ({results.length})</button>}
+                      <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small>{editable && i === 0 && <>
+                        <button type="button" className="button tiny secondary" style={{ marginTop: 6 }} onClick={appendEkskul}>+ Tambah kegiatan</button>
+                        {!!results.length && <button type="button" className="button tiny secondary" onClick={() => addEntries(results.map(r => ({ name: r.name, rating: r.score || "", description: r.description || "" })))}>Gunakan hasil Dapodik ({results.length})</button>}
                       </>}</td>
-                      <td data-label="Ekstrakurikuler" className="description-cell">{canEdit && !locked ? <textarea className="inline-desc-input" rows={2} placeholder="Contoh: Pramuka (Baik) — aktif mengikuti kegiatan latihan rutin" value={d.extracurricular} onChange={e => patchDraft(s.id, { extracurricular: e.target.value })} /> : (d.extracurricular || <span className="muted">?</span>)}</td>
-                    </tr>); })}</tbody>
+                      <td data-label="Nama ekstrakurikuler">{activity && editable ? <input aria-label={`Nama kegiatan ${s.name} ${i + 1}`} placeholder="Nama kegiatan" value={activity.name} onChange={e => update({ name: e.target.value })} /> : activity?.name || "Belum ada kegiatan"}</td>
+                      <td data-label="Predikat">{activity && editable ? <select aria-label={`Predikat ${s.name} ${i + 1}`} value={activity.rating} onChange={e => update({ rating: e.target.value })}>
+                        <option value="">Pilih predikat</option>
+                        {[...new Set(["Sangat Baik", "Baik", "Cukup", "Kurang", activity.rating].filter(Boolean))].map(r => <option key={r}>{r}</option>)}
+                      </select> : activity?.rating || "—"}</td>
+                      <td data-label="Keterangan">{activity && editable ? <textarea aria-label={`Keterangan ${s.name} ${i + 1}`} className="inline-desc-input" rows={2} placeholder="Keterangan (opsional)" value={activity.description} onChange={e => update({ description: e.target.value })} /> : activity?.description || "—"}</td>
+                      <td data-label="Aksi">{activity && editable && <button type="button" className="button tiny secondary" onClick={() => patchDraft(s.id, { activities: d.activities.filter((_, j) => j !== i) })}>Hapus kegiatan</button>}</td>
+                    </tr>; }); })}</tbody>
                 </table>
               </>
             )}
@@ -254,7 +268,8 @@ export function HomeroomPanel({
         {canEdit && sortedStudents.length > 0 && (
           <div className="bulk-save-bar">
             <span className="muted">{changedRecords.length ? `${changedRecords.length} perubahan belum disimpan.` : "Semua data sudah tersimpan."}</span>
-            <button type="button" className="button primary" disabled={busy || !changedRecords.length} onClick={() => void saveAll()}><Check size={15} />Simpan {changedRecords.length} perubahan</button>
+            {missingActivityName && <span role="status">Isi nama kegiatan atau hapus baris kosong sebelum menyimpan.</span>}
+            <button type="button" className="button primary" disabled={busy || missingActivityName || !changedRecords.length} onClick={() => void saveAll()}><Check size={15} />Simpan {changedRecords.length} perubahan</button>
           </div>
         )}
       </section>

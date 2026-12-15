@@ -16,7 +16,7 @@ export function verifyPassword(password: string, stored: string) {
   return expected.length === actual.length && timingSafeEqual(expected, actual);
 }
 const digest = (s: string) => createHash("sha256").update(s).digest("hex");
-export async function currentSession(): Promise<{ user: Account; impersonator: { id: string; name: string } | null } | null> {
+export async function currentSession(options?: { allowPasswordChange: true }): Promise<{ user: Account; impersonator: { id: string; name: string } | null } | null> {
   const token = (await cookies()).get("erapor_session")?.value;
   if (!token || !/^[a-f0-9]{64}$/.test(token)) return null;
   const row = db().prepare("SELECT user_id, impersonator_id FROM sessions WHERE token=? AND expires>?").get(digest(token), Date.now()) as { user_id: string; impersonator_id?: string | null } | undefined;
@@ -25,9 +25,9 @@ export async function currentSession(): Promise<{ user: Account; impersonator: {
   let impersonator: { id: string; name: string } | null = null;
   if (row?.impersonator_id) {
     const imp = get<Account>("users", row.impersonator_id);
-    if (!imp?.active || imp.role !== "admin") return null;
+    if (!imp?.active || imp.role !== "admin" || imp.mustChangePassword) return null;
     impersonator = { id: imp.id, name: imp.name };
-  } else if (user.mustChangePassword) {
+  } else if (user.mustChangePassword && !options?.allowPasswordChange) {
     return null;
   }
   const selected = (await cookies()).get("erapor_role")?.value as Role;

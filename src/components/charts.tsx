@@ -46,10 +46,10 @@ export function ReportStatusDonut({ counts }: { counts: { published: number; rev
   const total = counts.published + counts.reviewed + counts.submitted + counts.revision + counts.draft;
   const segments = [
     { key: "published", label: "Terbit", value: counts.published, color: "var(--green)" },
-    { key: "reviewed", label: "Siap terbit", value: counts.reviewed, color: "var(--primary)" },
-    { key: "submitted", label: "Diperiksa", value: counts.submitted, color: "var(--amber)" },
+    { key: "reviewed", label: "Siap terbit (lama)", value: counts.reviewed, color: "var(--primary)" },
+    { key: "submitted", label: "Diproses (lama)", value: counts.submitted, color: "var(--amber)" },
     { key: "revision", label: "Revisi", value: counts.revision, color: "var(--purple)" },
-    { key: "draft", label: "Belum diajukan", value: counts.draft, color: "var(--border)" }
+    { key: "draft", label: "Belum terbit", value: counts.draft, color: "var(--border)" }
   ];
   const r = 42;
   const c = 2 * Math.PI * r;

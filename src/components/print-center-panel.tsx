@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { ArrowDownToLine, ArrowRight, Calendar, Check, CheckCircle2, ChevronDown, ChevronUp, Download, Eye, EyeOff, FileSpreadsheet, FileText, Printer, Search, SlidersHorizontal, Users } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
-import { scoreDisplay } from "@/lib/domain";
+import { mappedSubjects, scoreDisplay } from "@/lib/domain";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
 export type PrintCenterMode = "leger" | "supplement" | "report" | "receipt";
@@ -34,12 +34,12 @@ export function PrintCenterPanel({
   onNavigateReports: () => void;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
-  const [paper, setPaper] = useState<"a4" | "f4" | "letter">("a4");
+  const [paper, setPaper] = useState<"a4" | "f4" | "letter">("f4");
   const [format, setFormat] = useState("archive");
   const [ml, setMl] = useState(20);
   const [mr, setMr] = useState(20);
   const [mt, setMt] = useState(20);
-  const [mb, setMb] = useState(10);
+  const [mb, setMb] = useState(7);
   const [pageStart, setPageStart] = useState(1);
   const [part, setPart] = useState("all");
   const [footer, setFooter] = useState(true);
@@ -47,7 +47,7 @@ export function PrintCenterPanel({
   const [ksPos, setKsPos] = useState<"sejajar" | "bawah-tengah" | "">("");
   const [waliNameMode, setWaliNameMode] = useState<"show" | "blank">("show");
   const [nipMode, setNipMode] = useState<"hide" | "show">("hide");
-  const [watermark, setWatermark] = useState<"none" | "logo">("none");
+  const [watermark, setWatermark] = useState<"none" | "logo">("logo");
   const [search, setSearch] = useState("");
   const [reportTab, setReportTab] = useState<"print" | "calendar">("print");
   const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "published" | "draft">("all");
@@ -64,7 +64,7 @@ export function PrintCenterPanel({
     .sort((a, b) => a.name.localeCompare(b.name, "id", { sensitivity: "base" }));
   const classStudents = allClassStudents
     .filter(s => !search.trim() || `${s.name} ${s.nisn} ${s.nis}`.toLowerCase().includes(search.trim().toLowerCase()));
-  const classSubjects = (selectedClass ? activeSubjects.filter(s => s.program === selectedClass.program) : activeSubjects)
+  const classSubjects = (selectedClass ? mappedSubjects(activeSubjects, selectedClass, data.classMappings[selectedClass.id]) : [...activeSubjects])
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || ((a.reportName || a.name).localeCompare(b.reportName || b.name, "id")));
   const publishedIdSet = new Set(activeReports.filter(r => r.status === "PUBLISHED").map(r => r.studentId));
   const reportFilteredStudents = classStudents.filter(s => {
@@ -448,7 +448,7 @@ export function PrintCenterPanel({
                         const cls = activeClasses.filter(c => c.program === pkg);
                         const clsIds = new Set(cls.map(c => c.id));
                         const stds = activeStudents.filter(s => clsIds.has(s.classroomId));
-                        const subjs = activeSubjects.filter(s => s.program === pkg);
+                        const subjs = [...new Map(cls.flatMap(c => mappedSubjects(activeSubjects, c, data.classMappings[c.id])).map(s => [s.id, s])).values()];
                         const refs = data.curriculumVersions.filter(v => v.program === pkg);
                         return (
                           <tr key={pkg}>

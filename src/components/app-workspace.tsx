@@ -4,7 +4,7 @@ import { Activity, Archive, ArrowDownToLine, ArrowRight, Award, BarChart3, BookM
 import { AlpineDialogHost, AlpineModal, alertAction, confirmAction, promptAction } from "./alpine-dialog";
 import type { LucideIcon } from "lucide-react";
 import type { Account, Audit, Base, BatchJob, Boot, Classroom, Grade, Homeroom, Report, Student, Subject } from "@/lib/types";
-import { canTeach, formatPersonName, scoreDisplay } from "@/lib/domain";
+import { canTeach, formatPersonName, mappedSubjects, scoreDisplay } from "@/lib/domain";
 import { ThemeToggle } from "./theme-toggle";
 import { BrandIcon } from "./brand-mark";
 import { APP_VERSION } from "@/lib/version";
@@ -45,7 +45,7 @@ const titles: Record<View, [string, string]> = {
   objectives: ["Tujuan pembelajaran", "Hubungkan tujuan, ketercapaian, dan pengalaman belajar."],
   assessments: ["Asesmen pembelajaran", "Amati proses, beri umpan balik, dan ukur capaian belajar."],
   grades: ["Input Nilai", "Catat nilai rapor dan deskripsi capaian secara sederhana."],
-  cocurricular: ["Kokurikuler", "Pilih tema resmi 7 KAIH / lintas disiplin, 8 Dimensi Profil Lulusan, dan generate narasi otomatis."],
+  cocurricular: ["Pemberdayaan", "Pembelajaran pemberdayaan sesuai Dapodik dan capaian warga belajar per rombel."],
   homeroom: ["Input Kehadiran", "Input kehadiran (sakit, izin, alpha) warga belajar per rombel."],
   extracurricular: ["Ekstrakurikuler", "Input kegiatan ekstrakurikuler warga belajar per rombel."],
   achievements: ["Prestasi", "Input prestasi warga belajar per rombel."],
@@ -79,7 +79,7 @@ const navigation: { group: string; items: NavItem[] }[] = [
     { id: "students", label: "Data Warga Belajar", icon: Users },
     { id: "classrooms", label: "Data Rombel", icon: GraduationCap },
     { id: "subjects", label: "Data Mata Pelajaran", icon: BookOpen },
-    { id: "cocurricular", label: "Data Kokurikuler", icon: Sparkles }
+    { id: "cocurricular", label: "Pemberdayaan & Kokurikuler", icon: Sparkles }
   ] },
   { group: "PENILAIAN & RAPOR", items: [
     { id: "reports", label: "Status Penilaian", icon: FileText, roles: ["admin", "wali", "kepala", "operator"] },
@@ -287,6 +287,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     { group: "TUTOR", items: [
       { id: "objectives", label: "Perencanaan Penilaian (TP)", icon: BookMarked },
       { id: "grades", label: "Input Nilai", icon: ClipboardCheck },
+      { id: "cocurricular", label: "Pemberdayaan & Kokurikuler", icon: Sparkles },
       ...((isEkskulCoach || isTutorWali) ? [{ id: "extracurricular" as View, label: "Input Ekstrakurikuler", icon: Award }] : []),
       { id: "analytics", label: "Rekap & Analisis Nilai", icon: BarChart3 }
     ] },
@@ -321,7 +322,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   const tutorGradeClassIds = new Set(
     showTutorTools
       ? activeClasses.filter(c =>
-          tutorGradeSubjects.some(s => canTeach(data.user, s, c, data.assignments))
+          tutorGradeSubjects.some(s => !data.classMappings[c.id]?.subjects[s.id]?.excluded && canTeach(data.user, s, c, data.assignments))
         ).map(c => c.id)
       : activeClasses.map(c => c.id)
   );
@@ -355,8 +356,15 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   const safeStudentPage = Math.min(Math.max(1, studentPage), totalStudentPages);
   const studentStartIdx = (safeStudentPage - 1) * studentPageSize;
   const pagedStudents = filteredStudents.slice(studentStartIdx, studentStartIdx + studentPageSize);
-  const activeGrades = data.grades.filter(g => g.semester === semester && g.score !== null);
-  const expectedCount = activeStudents.reduce((n, s) => n + activeSubjects.filter(m => m.program === data.classrooms.find(c => c.id === s.classroomId)?.program).length, 0);
+  // Progres nilai mengikuti Mapping Tampilan Rapor: mapel yang dikecualikan tidak ikut dihitung.
+  const mappedIdsByClass = new Map(
+    activeClasses.map(c => [c.id, new Set(mappedSubjects(activeSubjects, c, data.classMappings[c.id]).map(s => s.id))])
+  );
+  const emptySubjectIds = new Set<string>();
+  const mappedIdsFor = (classroomId: string) => mappedIdsByClass.get(classroomId) || emptySubjectIds;
+  const classroomOfStudent = new Map(activeStudents.map(s => [s.id, s.classroomId]));
+  const activeGrades = data.grades.filter(g => g.semester === semester && g.score !== null && mappedIdsFor(classroomOfStudent.get(g.studentId) || "").has(g.subjectId));
+  const expectedCount = activeStudents.reduce((n, s) => n + mappedIdsFor(s.classroomId).size, 0);
   const completion = expectedCount ? Math.min(100, Math.round(activeGrades.length / expectedCount * 100)) : 0;
   useEffect(() => { if (!toast || toast.error) return; const id = setTimeout(() => setToast(null), 5000); return () => clearTimeout(id); }, [toast]);
   useEffect(() => {
@@ -459,7 +467,10 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   }
   function openEditor(kind: string, row?: object) {
     let fields: Field[] = []; let record: Record<string, unknown> = {}; let title = "";
-    const programField: Field = { key: "program", label: "Paket pendidikan", type: "select", options: ["A", "B"].map(v => ({ value: v, label: `Paket ${v}` })) };
+    const subjectPrograms = programs.length ? programs : workspaceProgram ? [workspaceProgram] : availableWorkspacePrograms;
+    const packageChoices = new Set<string>(kind === "subjects" ? subjectPrograms : ["A", "B", "C"]);
+    if (row && "program" in row && typeof row.program === "string") packageChoices.add(row.program);
+    const programField: Field = { key: "program", label: "Paket pendidikan", type: "select", required: true, options: [...packageChoices].sort().map(v => ({ value: v, label: `Paket ${v}` })) };
     if (kind === "classrooms") {
       title = "rombongan belajar"; record = { name: "", program: "A", phase: "A", level: "", semester, tutorId: "", waliId: "" };
       fields = [{ key: "name", label: "Nama rombel", required: true }, programField, { key: "phase", label: "Fase" }, { key: "level", label: "Tingkat / kelas" }, { key: "semester", label: "Semester", required: true }, { key: "tutorId", label: "Tutor pendamping", type: "select", options: values(data.users.filter(u => u.active)) }, { key: "waliId", label: "Wali kelas", type: "select", options: values(data.users.filter(u => u.active && accountRoles(u).some(role => ["admin","wali"].includes(role)))) }];
@@ -475,7 +486,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
         ["guardianPhone", "Telepon wali"], ["guardianJob", "Pekerjaan wali"]
       ].map(([key, label]) => ({ key, label })), { key: "acceptedDate", label: "Tanggal diterima", type: "date" });
     } else if (kind === "subjects") {
-      title = "mata pelajaran"; record = { name: "", shortName: "", code: "", program: programs[0] || "A", group: "Umum", skk: 0, order: 0, reportName: "", teacherId: "", semester };
+      title = "mata pelajaran"; record = { name: "", shortName: "", code: "", program: packageChoices.has(program) ? program : subjectPrograms[0], group: "Umum", skk: 0, order: 0, reportName: "", teacherId: "", semester };
       fields = [{ key: "name", label: "Nama mata pelajaran", required: true }, { key: "shortName", label: "Nama singkat mapel (opsional)", hint: "Contoh: MTK, B. Ind, IPAS. Dipakai di leger/tabel sempit." }, { key: "code", label: "Kode mapel", required: true }, programField, { key: "group", label: "Kelompok", type: "select", options: ["Umum", "Pilihan", "Pemberdayaan", "Keterampilan"].map(v => ({ value: v, label: v })) }, { key: "skk", label: "SKK (Satuan Kredit Kompetensi)", type: "number", hint: "Beban belajar mata pelajaran. Contoh: 2 SKK. Isi sesuai struktur kurikulum PKBM." }, { key: "order", label: "Urutan tampil di rapor & leger", type: "number", hint: "Angka kecil tampil lebih awal pada kelompok mapel." }, { key: "reportName", label: "Nama tampilan di rapor (opsional)", hint: "Kosongkan untuk memakai nama mata pelajaran utama." }, { key: "teacherId", label: "Tutor pengampu", type: "select", options: values(data.users.filter(u => u.active && accountRoles(u).some(role => ["admin","tutor"].includes(role)))) }, { key: "semester", label: "Semester", required: true }];
       fields.splice(3,0,{ key:"dapodikId",label:"ID mata pelajaran Dapodik (opsional)",hint:"Gunakan ID dari kamus Dapodik untuk pengiriman nilai." });
     } else if (kind === "objectives") {
@@ -776,9 +787,9 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
         const packageMetrics = programs.map(p => {
           const classes = activeClasses.filter(c => c.program === p);
           const students = activeStudents.filter(s => classes.some(c => c.id === s.classroomId));
-          const pkgSubjects = activeSubjects.filter(m => m.program === p);
-          const expected = students.length * pkgSubjects.length;
-          const filled = expected ? activeGrades.filter(g => students.some(s => s.id === g.studentId) && pkgSubjects.some(m => m.id === g.subjectId)).length : 0;
+          const studentIds = new Set(students.map(s => s.id));
+          const expected = students.reduce((n, s) => n + mappedIdsFor(s.classroomId).size, 0);
+          const filled = expected ? activeGrades.filter(g => studentIds.has(g.studentId)).length : 0;
           const pubCount = students.filter(s => activeReports.some(r => r.studentId === s.id && r.status === "PUBLISHED")).length;
           return {
             program: p,
@@ -804,9 +815,9 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
         const homeroomDoneCount = activeStudents.filter(s => data.homeroom.some(h => h.studentId === s.id && h.semester === semester && h.note.trim())).length;
         const classProgressRows = activeClasses.map(c => {
           const members = activeStudents.filter(s => s.classroomId === c.id);
-          const subjs = activeSubjects.filter(m => m.program === c.program);
-          const exp = members.length * subjs.length;
-          const filled = exp ? members.reduce((sum, s) => sum + subjs.filter(m => { const g = data.grades.find(x => x.studentId === s.id && x.subjectId === m.id && x.semester === semester); return g?.score != null && !!g.description.trim(); }).length, 0) : 0;
+          const subjs = mappedIdsFor(c.id);
+          const exp = members.length * subjs.size;
+          const filled = exp ? members.reduce((sum, s) => sum + [...subjs].filter(id => { const g = data.grades.find(x => x.studentId === s.id && x.subjectId === id && x.semester === semester); return g?.score != null && !!g.description.trim(); }).length, 0) : 0;
           const noted = members.filter(s => data.homeroom.some(h => h.studentId === s.id && h.semester === semester && h.note.trim())).length;
           const pub = members.filter(s => activeReports.some(r => r.studentId === s.id && r.status === "PUBLISHED")).length;
           return { classroom: c, members: members.length, gradePct: exp ? Math.round((filled / exp) * 100) : 0, noted, pub };
@@ -966,9 +977,9 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
                   {filteredClasses.map(c => {
                     const members = activeStudents.filter(s => s.classroomId === c.id);
                     const memberIds = new Set(members.map(s => s.id));
-                    const pkgSubjects = activeSubjects.filter(m => m.program === c.program);
-                    const expected = members.length * pkgSubjects.length;
-                    const filled = expected ? activeGrades.filter(g => memberIds.has(g.studentId) && pkgSubjects.some(m => m.id === g.subjectId)).length : 0;
+                    const pkgSubjects = mappedIdsFor(c.id);
+                    const expected = members.length * pkgSubjects.size;
+                    const filled = expected ? activeGrades.filter(g => memberIds.has(g.studentId)).length : 0;
                     const gradePct = expected ? Math.min(100, Math.round((filled / expected) * 100)) : 0;
                     const pubCount = members.filter(s => activeReports.some(r => r.studentId === s.id && r.status === "PUBLISHED")).length;
                     const electives = electiveNamesFor(c.id);
@@ -1011,7 +1022,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
                                 <div><span className="muted">Nama rombel</span><div><strong>{c.name}</strong></div></div>
                                 <div><span className="muted">Paket / Fase / Tingkat</span><div><strong>Paket {c.program}</strong> ? Fase {c.phase || "?"} ? Tingkat {c.level || "?"}</div></div>
                                 <div><span className="muted">Wali Kelas</span><div><strong>{personName(c.waliId)}</strong></div></div>
-                                <div><span className="muted">Mapel paket</span><div><strong>{pkgSubjects.length}</strong> mapel</div></div>
+                                <div><span className="muted">Mapel dipakai</span><div><strong>{pkgSubjects.size}</strong> mapel</div></div>
                                 <div><span className="muted">Kelengkapan nilai</span><div><strong>{filled}</strong> / {expected} entri ({gradePct}%)</div></div>
                                 <div><span className="muted">Rapor terbit</span><div><strong>{pubCount}</strong> / {members.length} warga</div></div>
                               </div>
@@ -1039,13 +1050,13 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
                   1. Daftar Mata Pelajaran ({activeSubjects.length})
                 </button>
                 <button type="button" className={`subtab-btn ${subjectSubTab === "mapping" ? "active" : ""}`} onClick={() => setSubjectSubTab("mapping")}>
-                  2. Mapping Tampilan Rapor &amp; Urutan
+                  2. Mapping Tampilan Rapor per Kelas
                 </button>
               </div>
             </div>
           )}
           {subjectSubTab === "mapping" && isAdmin ? (
-            <SubjectMappingPanel subjects={activeSubjects} programs={programs} busy={busy} onAct={act} />
+            <SubjectMappingPanel key={`${semester}:${workspaceProgram}`} subjects={activeSubjects} programs={programs} classrooms={activeClasses} mappings={data.classMappings} lessons={data.dapodikLessons ?? []} busy={busy} onAct={act} />
           ) : (
             <section className="card"><div className="card-heading"><div><h2>Struktur mata pelajaran</h2><p>Mapel Dapodik &amp; mapel lokal non-Dapodik (Muatan Lokal, Pemberdayaan, Keterampilan)</p></div>{isAdmin && <div className="button-group">{((data.dapodikLessons?.length || 0) > 0 || data.connection.hasToken) && <button className="button secondary" disabled={busy} onClick={() => void act({ action: "dapodik", operation: "sync-subjects" }, "Mata pelajaran disinkronkan dari pembelajaran Dapodik.")}><RefreshCw size={15} className={busy ? "spin" : ""} />Sinkronkan mapel Dapodik</button>}{data.user.role === "admin" && <button type="button" className="button secondary" onClick={() => openEditor("users", { role: "tutor", password: initialPassword, active: true })}><Plus size={15} />Tutor lokal</button>}{addButton("subjects", "Tambah mapel lokal")}</div>}</div>
               {isAdmin && <div className="grade-context-bar" style={{ marginTop: 0 }}>
@@ -1058,7 +1069,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
                     { name: "Keterampilan Komputer / TIK", code: "KTR-TIK", group: "Keterampilan", skk: 2 },
                     { name: "Pendidikan Keagamaan / Tahfidz", code: "AGAMA-LOK", group: "Umum", skk: 2 }
                   ].map(preset => (
-                    <button key={preset.code} type="button" className="button tiny secondary" onClick={() => openEditor("subjects", { ...preset, program: program || programs[0] || "B", semester })}>
+                    <button key={preset.code} type="button" className="button tiny secondary" onClick={() => openEditor("subjects", preset)}>
                       <Plus size={12} />{preset.name}
                     </button>
                   ))}
@@ -1130,29 +1141,28 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           semester={semester}
           activeClasses={tutorGradeClasses}
           activeSubjects={tutorGradeSubjects}
-          activeGrades={activeGrades}
           activeReports={activeReports}
           filteredStudents={tutorGradeStudents.filter(s => (!classroomId || s.classroomId === classroomId) && `${s.name} ${s.nisn} ${s.nis}`.toLowerCase().includes(search.toLowerCase()))}
           classroomId={classroomId}
           subjectId={subjectId}
           selectedClass={tutorGradeClasses.find(c => c.id === classroomId)}
-          completion={completion}
           busy={busy}
           setClassroom={setClassroom}
           setSubject={setSubject}
-          onNavigate={target => { const prevClass = classroomId; const prevSubj = subjectId; navigate(target); if (target === "reports" || target === "homeroom") setClassroom(prevClass); if (target === "objectives") setSubject(prevSubj); }}
+          onNavigate={target => { navigate(target, { keepClass: true }); if (target === "objectives") setSubject(subjectId); }}
           onEditGrade={record => openEditor("grades", record)}
           onTriggerImport={() => importInput.current?.click()}
           onAct={act}
         />
       </>}
 
-      {view === "cocurricular" && canUseWaliTools && (
+      {view === "cocurricular" && (
         <CocurricularPanel
           data={data}
           semester={semester}
-          activeClasses={scopedWaliClasses}
-          activeStudents={scopedWaliStudents}
+          activeClasses={isTutor ? activeClasses.filter(c => waliClassIds.has(c.id) || tutorGradeClassIds.has(c.id)) : activeClasses}
+          activeStudents={activeStudents}
+          onOpenGrades={showTutorTools ? (cid, sid) => { navigate("grades"); setClassroom(cid); setSubject(sid); } : undefined}
           activeReports={activeReports}
           classroomId={classroomId}
           busy={busy}

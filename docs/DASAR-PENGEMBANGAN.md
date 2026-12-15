@@ -16,6 +16,8 @@ Status: referensi awal telah ditemukan; belum ada pemeriksaan menyeluruh yang me
 
 Pembelajaran Mendalam bukan kurikulum baru. Pengalaman memahami, mengaplikasi dan merefleksi merupakan konteks perencanaan; bukan tiga kolom nilai wajib.
 
+Urutan bawaan mapping mengikuti susunan [Lampiran II bagian I, Tabel 27–29 Permendikdasmen 13/2025](https://kurikulum.kemendikdasmen.go.id/file/1752637369_manage_file.pdf) (berlaku 15 Juli 2025). Tabel 27: Paket A; 28: Paket B; 29: Paket C (IPA/IPS fase E, Sejarah wajib fase F). Ini acuan penyajian, bukan bobot penilaian atau perintah menambahkan mapel ke rombel. Urutan khusus paket/rombel dapat disimpan oleh PKBM.
+
 Delapan dimensi profil lulusan: keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa, kewargaan, penalaran kritis, kreativitas, kolaborasi, kemandirian, kesehatan, komunikasi.
 
 ## Arsitektur aktual

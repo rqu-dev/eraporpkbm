@@ -9,7 +9,7 @@ Rapor lama secara bawaan dicetak dengan versi arsipnya. Untuk mencetak arsip den
 - Rapor semester: identitas, mapel umum/pemberdayaan/keterampilan, nilai, deskripsi, kokurikuler, ekskul, prestasi, kehadiran, catatan, keputusan jika relevan, tanda tangan.
 - Sampul dan identitas: nama lembaga, logo, NPSN, warga belajar, paket, semester, identitas peserta dan lembaga.
 - Pelengkap: lima lembar berurutan (sampul Paket A/B/C, profil PKBM, identitas peserta dengan tempat pasfoto, keterangan pindah keluar dan masuk). Masing-masing formulir pindah menyediakan tiga blok isian manual. Pilihan lembar, margin, ukuran kertas dan footer PDF tersedia di Cetak Pelengkap.
-- Pratinjau pelengkap memakai lembar A4 210 × 297 mm secara default dengan margin cetak yang dipilih. Layar sempit dapat digeser tanpa mengubah lebar isi cetakan. Untuk peserta Dapodik, identitas peserta dan profil pelengkap diambil dari tarikan yang diterapkan sebelum penerbitan; sumber yang kosong tidak diganti dengan perkiraan.
+- Pratinjau dan PDF memakai F4 (215 × 330 mm) secara default. A4 dan Letter dapat dipilih di pengaturan cetak. Layar sempit dapat digeser tanpa mengubah lebar pelengkap. Untuk peserta Dapodik, identitas peserta dan profil pelengkap diambil dari tarikan yang diterapkan sebelum penerbitan; sumber yang kosong tidak diganti dengan perkiraan.
 - Paket lengkap: kelima lembar pelengkap + rapor. Isian yang belum tersedia pada snapshot dibiarkan kosong.
 - Transkrip lintas semester: rekap seluruh rapor terbit per semester, total SKK, dan rata-rata kumulatif (bukan ijazah resmi).
 - Leger final: warga belajar, mapel, nilai dan nomor revisi.
@@ -17,11 +17,12 @@ Rapor lama secara bawaan dicetak dengan versi arsipnya. Untuk mencetak arsip den
 - XLSX: leger terbit, rekap kehadiran dan template nilai.
 
 ## Tata letak
-- A4, margin 15 mm vertikal / 13 mm horizontal.
+- Tanda tangan rapor KM membentuk segitiga: orang tua/wali dan wali kelas pada baris atas, Kepala PKBM di tengah baris bawah. Pilihan cetak sejajar tetap tersedia.
 - Tema cetak selalu terang.
 - Font Arial/system lokal; tidak memerlukan layanan font eksternal.
 - Header tabel berulang, judul tidak ditinggalkan di akhir halaman, blok tanda tangan tidak dipotong.
 - HTML mengalir lintas halaman untuk deskripsi panjang.
+- Pratinjau menampilkan setiap halaman PDF sebagai lembar terpisah. Jika satu tabel berlanjut ke lembar kedua, batas halaman mengikuti ukuran kertas dan margin cetak; zoom hanya mengubah ukuran tampilan layar.
 - Draft diberi penanda; cetak massal mengambil revisi terbit terbaru per warga belajar.
 - PDF memakai nomor halaman dan checksum snapshot.
 - PDF tidak memakai tanda tangan elektronik tersertifikasi.
@@ -29,7 +30,7 @@ Rapor lama secara bawaan dicetak dengan versi arsipnya. Untuk mencetak arsip den
 ## Penggunaan
 Rapor & Leger → Pratinjau / Cetak massal → pilih jenis dokumen → Cetak atau PDF.
 
-Pilih A4 dan matikan header/footer browser. PDF server membatasi 100 rapor dan satu render per proses. Filter rombel untuk cetak banyak warga belajar.
+Sesuaikan ukuran kertas printer dengan pilihan cetak (bawaan F4) dan matikan header/footer browser. PDF server membatasi 100 rapor dan satu render per proses. Filter rombel untuk cetak banyak warga belajar.
 
 ## Verifikasi wajib sebelum operasional
 Cocokkan istilah, kelompok mapel, struktur nilai, kokurikuler, keputusan dan penandatangan dengan format resmi pendidikan kesetaraan yang berlaku. Ukuran kertas **A4** dan **F4 (215×330 mm)**, transkrip lintas semester, serta QR verifikasi checksum SHA-256 pada `/verifikasi` (bukan TTE tersertifikasi) telah tersedia; atur `ERAPOR_PUBLIC_URL` atau `APP_ORIGIN` bila memakai domain publik. Tata letak khusus lembaga merupakan pengembangan berikutnya.

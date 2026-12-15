@@ -2,6 +2,19 @@ import { z } from "zod";
 const text = z.string().trim().max(300);
 const id = z.string().min(1).max(150);
 const program = z.enum(["A", "B", "C"]);
+export const classMappingInput = z.object({
+  classroomId: id, version: z.number().int().nonnegative(),
+  records: z.array(z.object({
+    id, version: z.number().int().positive(),
+    display: z.object({
+      excluded: z.literal(true).optional(),
+      order: z.number().int().min(0).max(999).optional(),
+      shortName: z.string().trim().max(40).optional(), reportName: text.optional(),
+      group: z.enum(["Umum", "Pilihan", "Pemberdayaan", "Keterampilan"]).optional(),
+      skk: z.number().min(0).max(1000).optional()
+    }).strict()
+  })).min(1).max(200)
+});
 export const rasterDataUri = z.string().max(500_000).refine(v => !v || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v), "Gambar harus PNG/JPEG/WebP");
 export const schemas = {
   classrooms: z.object({ name: text.min(1), program, phase: text, level: text, semester: text.min(1), tutorId: text, waliId: text }),
@@ -61,7 +74,9 @@ export const schemas = {
     remedialPolicy: z.enum(["tertinggi", "terbaru"]).optional(),
     remedialNote: z.string().trim().max(500).optional()
   }),
-  homeroom: z.object({ studentId: id, semester: text.min(1), sick: z.coerce.number().int().min(0).max(366), permitted: z.coerce.number().int().min(0).max(366), absent: z.coerce.number().int().min(0).max(366), note: z.string().max(3000), extracurricular: z.string().max(3000), cocurricular: z.string().max(3000), achievement: z.string().max(3000), decision: text }),
+  homeroom: z.object({ studentId: id, semester: text.min(1), sick: z.coerce.number().int().min(0).max(366), permitted: z.coerce.number().int().min(0).max(366), absent: z.coerce.number().int().min(0).max(366), note: z.string().max(3000), extracurricular: z.string().max(3000),
+    activities: z.array(z.object({ name: z.string().trim().min(1).max(3000), rating: z.string().trim().max(3000), description: z.string().trim().max(3000) })).optional(),
+    cocurricular: z.string().max(3000), achievement: z.string().max(3000), decision: text }),
   users: z.object({ name: text.min(1), titlePrefix: z.string().trim().max(40).optional(), titleSuffix: z.string().trim().max(80).optional(), email: z.email().max(254).transform(s => s.toLowerCase()), username: z.string().trim().toLowerCase().max(64).regex(/^(?:[a-z0-9][a-z0-9._-]*)?$/, "Username hanya boleh berisi huruf kecil, angka, titik, garis bawah atau tanda hubung.").optional(), role: z.enum(["admin", "operator", "tutor", "wali", "kepala"]), active: z.boolean(), nip: z.string().trim().max(30).optional(), password: z.string().min(10).max(128).optional() }),
   assignments: z.object({ userId: id, subjectId: id, classroomId: id }),
   extracurricularAssignments: z.object({ userId: id, activity: z.string().trim().min(1).max(120), semester: text.min(1) })
@@ -94,6 +109,7 @@ export const institutionSchema = z.object({
   signatureLayout: z.enum(["resmi-2-baris", "sejajar-3-kolom"]).optional(),
   headSignature: rasterDataUri.optional(),
   showSkkOnReport: z.boolean().optional(),
+  enableCocurricularPrograms: z.boolean().optional(),
   enabledPrograms: z.array(program).min(1).max(3).optional(),
   phone: text,
   email: z.union([z.email(), z.literal("")]),

@@ -84,7 +84,8 @@ export interface Grade extends Base {
 }
 export type HabitCode = "K1" | "K2" | "K3" | "K4" | "K5" | "K6" | "K7";
 export type HabitRating = "SB" | "B" | "MB" | "PB" | "BT";
-export interface Homeroom extends Base { studentId: string; semester: string; sick: number; permitted: number; absent: number; note: string; extracurricular: string; cocurricular: string; achievement: string; decision: string; rubric?: Record<string, string>; habits?: Partial<Record<HabitCode, HabitRating>> }
+export interface ActivityResult { name: string; rating: string; description: string }
+export interface Homeroom extends Base { studentId: string; semester: string; sick: number; permitted: number; absent: number; note: string; extracurricular: string; activities?: ActivityResult[]; cocurricular: string; achievement: string; decision: string; rubric?: Record<string, string>; habits?: Partial<Record<HabitCode, HabitRating>> }
 export interface Account extends Base { name: string; titlePrefix?: string; titleSuffix?: string; email: string; role: Role; extraRoles?: Role[]; active: boolean; nip?: string; username?: string; mustChangePassword?: boolean; studentId?: string }
 export interface CurriculumVersion { id: string; title: string; edition: string; source: string; program: string; content: string; at: string }
 export interface Assignment extends Base { userId: string; subjectId: string; classroomId: string }
@@ -107,6 +108,7 @@ export interface Institution {
   signatureLayout?: "resmi-2-baris" | "sejajar-3-kolom";
   headSignature?: string;
   showSkkOnReport?: boolean;
+  enableCocurricularPrograms?: boolean;
   enabledPrograms?: ("A" | "B" | "C")[];
   phone: string;
   email: string;
@@ -163,6 +165,8 @@ export interface CentralSyncConfirmation {
   note?: string;
 }
 export interface Boot {
+  empowermentSubjectIds: Record<string, string[]>;
+  classMappings: Record<string, ClassMapping>;
   user: Account; institution: Institution; classrooms: Classroom[]; students: Student[]; subjects: Subject[];
   curriculumVersions: CurriculumVersion[]; objectives: Objective[]; assessments: Assessment[]; assessmentScores: AssessmentScore[];
   grades: Grade[]; homeroom: Homeroom[]; reports: Report[]; users: BootUser[]; assignments: Assignment[]; extracurricularAssignments: ExtracurricularAssignment[]; audit: Audit[];
@@ -185,3 +189,5 @@ export interface Boot {
   extracurricularResults?: { studentId: string; name: string; score: string; description: string }[];
   kktpConfigs?: Record<string, KktpConfig>;
 }
+export type SubjectDisplay = Partial<Pick<Subject, "order" | "shortName" | "reportName" | "group" | "skk">> & { excluded?: true };
+export interface ClassMapping { version: number; subjects: Record<string, SubjectDisplay> }

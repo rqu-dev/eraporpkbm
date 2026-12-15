@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import type { Account, Assignment, Classroom, Grade, Homeroom, Institution, Report, Student, Subject } from "./types";
+import type { Account, Assignment, Classroom, ClassMapping, Grade, Homeroom, Institution, Report, Student, Subject } from "./types";
+export function mappedSubjects(subjects: Subject[], classroom: Classroom, mapping?: ClassMapping) {
+  return subjects.filter(s => s.program === classroom.program && s.semester === classroom.semester && !mapping?.subjects[s.id]?.excluded)
+    .map(s => ({ ...s, ...mapping?.subjects[s.id] }));
+}
 export function weightedScore(items: { type: string; weight: number; score: number | null }[]) {
   const included = items.filter(i => i.type === "Sumatif");
   if (!included.length) throw new Error("Belum ada asesmen sumatif.");
@@ -15,6 +19,9 @@ export function canTeach(user: Account, subject: Subject, classroom: Classroom |
   if (user.role === "admin") return true;
   if (!["tutor", "wali", "kepala"].includes(user.role)) return false;
   if (classroom && (subject.program !== classroom.program || subject.semester !== classroom.semester)) return false;
+  if (classroom && subject.source === "dapodik" && assignments.some(a => a.subjectId === subject.id && a.classroomId === classroom.id)) {
+    return assignments.some(a => a.subjectId === subject.id && a.classroomId === classroom.id && a.userId === user.id);
+  }
   if (subject.teacherId === user.id && (!classroom || (subject.program === classroom.program && subject.semester === classroom.semester))) return true;
   return assignments.some(a => a.userId === user.id && a.subjectId === subject.id && (!classroom || a.classroomId === classroom.id));
 }
@@ -169,27 +176,30 @@ export function verifyReport(report: Report | undefined, sum: string | undefined
   return createHash("sha256").update(JSON.stringify(report.snapshot)).digest("hex") === sum;
 }
 export function escapeHtml(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!)); }
-// Menyusun deskripsi capaian kompetensi ala e-Rapor SMA/SMP/SD dari TP tercapai optimal (T) & perlu peningkatan (R).
+// Menyusun deskripsi capaian kompetensi ala e-Rapor SMA/SMP/SD dari TP tercapai (T) & perlu peningkatan (R).
+// Setiap kombinasi TP memakai ragam kalimat berbeda agar catatan warga belajar tidak terdengar seperti templat berulang.
 export function composeCompetencyDescription(subjectName: string, achieved: string[], improvement: string[], score: number | null) {
   const clean = (list: string[]) => list.map(t => t.trim().replace(/\.+$/, "")).filter(Boolean).map(t => {
     const stripped = t.replace(/^(peserta didik|warga belajar)\s+(mampu|dapat)\s+/i, "");
     return stripped ? stripped[0].toLowerCase() + stripped.slice(1) : "";
   }).filter(Boolean);
   const joinId = (items: string[]) => items.length <= 1 ? (items[0] || "") : `${items.slice(0, -1).join(", ")}, serta ${items[items.length - 1]}`;
+  const cap = (text: string) => (text ? text[0].toUpperCase() + text.slice(1) : text);
   const good = clean(achieved);
   const need = clean(improvement);
+  const tone = score === null ? "" : score >= 90 ? "sangat baik" : score >= 80 ? "baik" : score >= 70 ? "cukup baik" : "";
   const parts: string[] = [];
-  if (good.length) {
-    const level = score !== null && score >= 85 ? "sangat baik" : "baik";
-    parts.push(`Menunjukkan penguasaan yang ${level} dalam ${joinId(good)}.`);
-  }
-  if (need.length) {
-    parts.push(`Perlu pendampingan dan penguatan lebih lanjut dalam ${joinId(need)}.`);
+  if (good.length && need.length) {
+    parts.push(`Pada ${subjectName}, ${joinId(good)} sudah dikuasai${tone ? ` dengan ${tone}` : ""}, sedangkan ${joinId(need)} masih perlu dilatih berulang sampai mantap.`);
+  } else if (good.length) {
+    parts.push(`${cap(joinId(good))} sudah dikuasai${tone ? ` dengan ${tone}` : ""} pada ${subjectName}.`);
+  } else if (need.length) {
+    parts.push(`Pada ${subjectName}, ${joinId(need)} belum mantap dan masih perlu pendampingan serta latihan lanjutan.`);
   }
   if (!parts.length && score !== null) {
-    if (score >= 85) return `Menunjukkan penguasaan sangat baik pada kompetensi ${subjectName}.`;
-    if (score >= 70) return `Mampu memahami dan menerapkan kompetensi ${subjectName} dengan baik.`;
-    return `Memerlukan pendampingan lebih lanjut pada kompetensi ${subjectName}.`;
+    if (score >= 85) return `Nilai akhir menunjukkan penguasaan ${subjectName} yang sangat baik.`;
+    if (score >= 70) return `Nilai akhir menunjukkan pemahaman ${subjectName} yang cukup baik, tinggal dipoles pada bagian yang belum mantap.`;
+    return `Masih memerlukan pendampingan lebih lanjut pada ${subjectName} agar penguasaannya meningkat.`;
   }
   return parts.join(" ");
 }

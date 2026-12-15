@@ -107,6 +107,7 @@ export function SettingsPanel({
                 const record = {
                   ...data.institution,
                   ...Object.fromEntries(fd),
+                  enableCocurricularPrograms: fd.has("enableCocurricularPrograms"),
                   showSkkOnReport: fd.get("showSkkOnReport") === "on"
                 };
                 void onAct({ action: "institution", record }, "Profil PKBM berhasil disimpan.");
@@ -155,6 +156,11 @@ export function SettingsPanel({
                 <label style={{ display: "inline-flex", alignItems: "center", gap: 8, flexDirection: "row", alignSelf: "end", paddingBottom: 10 }}>
                   <input type="checkbox" name="showSkkOnReport" defaultChecked={data.institution.showSkkOnReport !== false} />
                   Tampilkan kolom SKK pada tabel rapor kesetaraan
+                </label>
+                <label>
+                  <input type="checkbox" name="enableCocurricularPrograms" defaultChecked={!!data.institution.enableCocurricularPrograms} />
+                  Aktifkan Program Kokurikuler &amp; 8 DPL dan Pemantauan 7 KAIH (K1–K7)
+                  <small>Pemberdayaan sesuai Dapodik tetap tampil. Menonaktifkan tab tambahan tidak menghapus catatan yang sudah tersimpan.</small>
                 </label>
               </div>
               <div className="form-actions">

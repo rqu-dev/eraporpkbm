@@ -70,12 +70,10 @@ async function defaultRenderPdf(reports: Report[], docType: string, onProgress: 
       const report = reports[i];
       await page.setContent(htmlDocument(printableHtml([report], docType, { waliNames: liveWaliNamesMap() })), { waitUntil: "load", timeout: 30000 });
       const pdf = await page.pdf({
-        format: "A4",
+        width: "215mm",
+        height: "330mm",
         printBackground: true,
-        preferCSSPageSize: true,
-        displayHeaderFooter: true,
-        headerTemplate: "<span></span>",
-        footerTemplate: '<div style="font-size:8px;color:#888;width:100%;text-align:center">e-Rapor · <span class="pageNumber"></span> / <span class="totalPages"></span></div>'
+        preferCSSPageSize: true
       });
       const base = `${safeFilePart(report.snapshot.classroom.name)}/${safeFilePart(report.snapshot.student.nisn || report.snapshot.student.id)}_${safeFilePart(report.snapshot.student.name)}_v${report.revision}`;
       let name = `${base}.pdf`;

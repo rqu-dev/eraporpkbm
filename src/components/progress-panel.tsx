@@ -2,7 +2,8 @@
 import { useMemo, useState } from "react";
 import { ArrowDownToLine, FileSpreadsheet, FileText, GraduationCap, KeyRound, LoaderCircle, Printer, Search, Sparkles, TrendingUp, Users } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
-import { canTeach, scoreDisplay } from "@/lib/domain";
+import { canTeach, mappedSubjects, scoreDisplay } from "@/lib/domain";
+import { compareSubjectOrder } from "@/lib/referensi";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
 type ProgressTab = "leger" | "student";
@@ -84,9 +85,9 @@ export function ProgressPanel({
     [activeStudents, effectiveClassId]
   );
   const classSubjects = useMemo(() => {
-    const list = selectedClass ? activeSubjects.filter(s => s.program === selectedClass.program && s.semester === semester &&
-      (data.user.role !== "tutor" || canTeach(data.user, s, selectedClass, data.assignments))) : [];
-    return [...list].sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || subjectTitle(a).localeCompare(subjectTitle(b), "id"));
+    const list = selectedClass ? mappedSubjects(activeSubjects, selectedClass, data.classMappings[selectedClass.id]).filter(s =>
+      data.user.role !== "tutor" || canTeach(data.user, s, selectedClass, data.assignments)) : [];
+    return [...list].sort((a, b) => compareSubjectOrder(a, b, selectedClass?.phase));
   }, [activeSubjects, selectedClass, semester, data.user, data.assignments]);
 
   const effectiveStudent = classStudents.find(s => s.id === selectedStudentId) || classStudents[0];

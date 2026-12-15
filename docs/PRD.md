@@ -21,8 +21,8 @@ Menu bukan batas keamanan. Setiap mutasi diperiksa di server. Peran tambahan dan
 
 ## 3. Alur masuk dan identitas visual
 1. Instalasi tanpa akun menampilkan **Aktivasi e-Rapor**: nama PKBM, administrator, email dan kata sandi. Aktivasi bukan sistem lisensi berbayar.
-2. Urutan halaman masuk: **Nama pengguna → Kata Sandi → Semester → Masuk**. Jika kata sandi baru diwajibkan, kolomnya tampil sebelum Semester. Label singkat tidak menghapus dukungan identitas login yang sudah ada pada server.
-3. Kata sandi awal yang wajib diganti menampilkan kolom kata sandi baru.
+2. Urutan halaman masuk: **Username → Password → PKBM → Semester → Masuk**.
+3. Setelah aktivasi atau login berhasil dengan kata sandi awal, dialog wajib meminta kata sandi pribadi dan konfirmasinya. Sesi belum dapat membuka data sampai perubahan berhasil. Akun yang sudah menggunakan kata sandi pribadi masuk seperti biasa.
 4. Setelah autentikasi berhasil, sistem menampilkan notifikasi berhasil masuk lalu langsung membuka dashboard sesuai peran (warga belajar ke portal siswa). Halaman pemilihan PKBM lama tidak dipakai karena instalasi ini satu PKBM.
 5. Perubahan semester mengikuti aturan hak akses server; pilihan login bukan izin bagi setiap peran untuk mengganti semester global.
 
@@ -43,10 +43,11 @@ Footer login dan workspace mengambil versi dari satu sumber, bukan string versi 
 | Master akademik | Tersedia; siswa, rombel, mapel, sumber data, penugasan dan referensi. Mapel mendukung **nama singkat** (manual, bisa diedit cepat di tabel mapel/mapping) untuk tampilan leger/cetak yang sempit. |
 | Pas foto | Unggah satuan/massal sudah ditemukan di workspace dan operasi service. Foto lokal tidak diklaim berasal dari Web Service Dapodik. Verifikasi menyeluruh tetap diperlukan. |
 | Tujuan pembelajaran | Tersedia; fase, referensi, checklist dan generator AI sesuai kebijakan akses. |
-| Input nilai | Tersedia; nilai dan TP, deskripsi, nilai tersimpan serta Excel. UI asesmen telah disederhanakan; mesin domain lama tetap ada. |
+| Input nilai | Tersedia; nilai dan TP, deskripsi, nilai tersimpan serta Excel. Deskripsi otomatis disusun dari TP tercapai/perlu peningkatan dengan ragam kalimat yang berbeda tiap kombinasi. UI asesmen telah disederhanakan; mesin domain lama tetap ada. |
 | SKK | Dijelaskan sebagai Satuan Kredit Kompetensi/beban belajar, bukan nilai. Isi sesuai struktur kurikulum lembaga. |
-| Kelengkapan wali | Kehadiran, ekskul/prestasi, kokurikuler/8 DPL, catatan/keputusan dan rekap tersedia. Ekskul masih berbasis teks. Admin dapat menetapkan **penugasan pembina ekstrakurikuler** per kegiatan/semester; pembina yang ditugaskan dapat menginput ekstrakurikuler. |
+| Kelengkapan wali | Kehadiran, ekskul/prestasi, kokurikuler/8 DPL, catatan/keputusan dan rekap tersedia. Setiap kegiatan ekstrakurikuler memiliki kolom nama, predikat, dan keterangan; catatan lama tetap bisa dibuka. Admin dapat menetapkan **penugasan pembina ekstrakurikuler** per kegiatan/semester; pembina yang ditugaskan dapat menginput ekstrakurikuler. |
 | Perkembangan siswa | Grafik lintas semester, perbandingan mapel, kehadiran dan keputusan tersedia. Rekomendasi bukan keputusan otomatis. |
+| Pemberdayaan | Tersedia sebagai tab pada modul Kokurikuler; memilih rombel, menampilkan kegiatan pemberdayaan Dapodik beserta rujukan Tujuan Pembelajaran dan catatan capaian tiap warga belajar. Nilai dan deskripsi tetap ditulis lewat Input Nilai; catatan belum tersimpan ditandai sebagai pratinjau dari TP. |
 | Penerbitan | Draf lengkap dapat diterbitkan langsung oleh peran berwenang; tidak wajib persetujuan berjenjang kepala. |
 | Revisi | Snapshot dan checksum rapor lama dipertahankan; proses revisi membuka perubahan sesuai aturan. |
 | Cetak | Rapor, pelengkap lima lembar, leger, tanda terima, transkrip; opsi kertas/margin dan PDF. Renderer bersama di `printing.ts`. |

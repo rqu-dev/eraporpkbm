@@ -13,7 +13,7 @@ const DOC_LABELS: Record<string, string> = {
 
 export function PrintToolbar({ query, count, isTranscript }: { query: string; count: number; isTranscript?: boolean }) {
   const params = new URLSearchParams(query);
-  const paper = params.get("paper") || "a4";
+  const paper = params.get("paper") || "f4";
   const docType = params.get("type") || "report";
   const nipMode = params.get("nipMode") || "hide";
   const sigMode = params.get("sigMode") || "none";
@@ -21,7 +21,7 @@ export function PrintToolbar({ query, count, isTranscript }: { query: string; co
   const ml = params.get("ml") || "20";
   const mr = params.get("mr") || "20";
   const mt = params.get("mt") || "20";
-  const mb = params.get("mb") || "10";
+  const mb = params.get("mb") || "7";
   const isDraft = params.get("preview") === "1";
 
   const [zoom, setZoom] = useState<number>(100);
@@ -30,13 +30,7 @@ export function PrintToolbar({ query, count, isTranscript }: { query: string; co
   useEffect(() => {
     const el = document.querySelector<HTMLElement>(".paper-preview");
     if (!el) return;
-    if (zoom === 100) {
-      el.style.transform = "";
-      el.style.transformOrigin = "";
-    } else {
-      el.style.transform = `scale(${zoom / 100})`;
-      el.style.transformOrigin = "top center";
-    }
+    el.style.setProperty("--preview-zoom", String(zoom / 100));
   }, [zoom]);
 
   const backView = docType === "leger" ? "printLeger" : (docType === "cover" || docType === "receipt") ? "printSupplement" : "printReports";
@@ -115,6 +109,13 @@ export function PrintToolbar({ query, count, isTranscript }: { query: string; co
               <option value="a4">A4 (210 × 297 mm)</option>
               <option value="f4">F4 / Folio (215 × 330 mm)</option>
               <option value="letter">Letter (216 × 279 mm)</option>
+            </select>
+          </label>
+          <label>
+            <span>Watermark</span>
+            <select value={params.get("watermark") === "none" ? "none" : "logo"} onChange={e => update("watermark", e.target.value)}>
+              <option value="logo">Logo PKBM (jika tersedia)</option>
+              <option value="none">Tanpa watermark</option>
             </select>
           </label>
           <label>

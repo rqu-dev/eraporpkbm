@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 import { portalStudent, portalReports, portalSupplementVisible } from "@/lib/portal";
 import { liveWaliNamesMap } from "@/lib/report-access";
-import { paperCss, printableHtml, printStyles, reportHtml } from "@/lib/printing";
+import { paperCss, printableHtml, printStyles } from "@/lib/printing";
 import { PortalPrintButton } from "@/components/portal-actions";
 
 export const dynamic = "force-dynamic";
@@ -93,7 +93,7 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
 
   return (
     <main>
-      <style>{`${printStyles}\n${paperCss("a4")}`}</style>
+      <style>{`${printStyles}\n${paperCss()}`}</style>
       <header className="guide-page no-print" style={{ maxWidth: 880, margin: "20px auto", padding: "22px 24px", background: "var(--surface)", borderRadius: 14, border: "1px solid var(--border)" }}>
         <div className="card-heading" style={{ padding: 0, flexWrap: "wrap", gap: 12 }}>
           <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
@@ -178,7 +178,7 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
         showSupplement && latest ? (
           <article dangerouslySetInnerHTML={{ __html: printableHtml([latest], "cover", { waliNames }) }} />
         ) : (
-          reports.map(r => <article key={r.id} dangerouslySetInnerHTML={{ __html: reportHtml(r, { waliNames }) }} />)
+          reports.map(r => <article key={r.id} dangerouslySetInnerHTML={{ __html: printableHtml([r], "report", { waliNames }) }} />)
         )
       ) : <div className="guide-page"><p>Belum ada rapor terbit untuk akun ini.</p></div>}
     </main>

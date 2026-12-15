@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
 import { Check, ChevronDown, ChevronUp, Lock, RefreshCw, Search, Sparkles, Wand2 } from "lucide-react";
-import type { Boot, Classroom, HabitCode, HabitRating, Student } from "@/lib/types";
+import type { Boot, Classroom, HabitCode, HabitRating, Objective, Student } from "@/lib/types";
 import { dimensions, HABIT_RATING_LABELS, HABITS_7KAIH, habitRatings } from "@/lib/access";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
+import { canTeach, composeCompetencyDescription, mappedSubjects } from "@/lib/domain";
 
 type CocurricularMode = "7kaih" | "lintas" | "mandiri";
 type StudentStatusFilter = "all" | "empty" | "filled" | "dirty";
@@ -161,6 +162,7 @@ export function CocurricularPanel({
   classroomId,
   busy,
   setClassroom,
+  onOpenGrades,
   onAct
 }: {
   data: Boot;
@@ -171,9 +173,10 @@ export function CocurricularPanel({
   classroomId: string;
   busy: boolean;
   setClassroom: (id: string) => void;
+  onOpenGrades?: (classId: string, subjectId: string) => void;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
-  const effectiveClassId = classroomId || activeClasses[0]?.id || "";
+  const effectiveClassId = activeClasses.find(c => c.id === classroomId)?.id || activeClasses[0]?.id || "";
   const selectedClass = activeClasses.find(c => c.id === effectiveClassId);
 
   const isPeriodLocked = (() => {
@@ -203,7 +206,10 @@ export function CocurricularPanel({
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<StudentStatusFilter>("all");
   const [setupExpanded, setSetupExpanded] = useState(true);
-  const [panelTab, setPanelTab] = useState<"program" | "habits">("program");
+  const [selectedTab, setPanelTab] = useState<"empowerment" | "program" | "habits">("empowerment");
+  const teacherView = ["wali", "tutor"].includes(data.user.role);
+  const optionalPrograms = !!data.institution.enableCocurricularPrograms && (!teacherView || selectedClass?.waliId === data.user.id);
+  const panelTab = optionalPrograms ? selectedTab : "empowerment";
   const [defaultHabitRating, setDefaultHabitRating] = useState<HabitRating>("B");
   const [drafts, setDrafts] = useState<Record<string, CocurricularDraft>>({});
 
@@ -215,7 +221,7 @@ export function CocurricularPanel({
   const allClassStudents = useMemo(
     () =>
       activeStudents
-        .filter(s => !effectiveClassId || s.classroomId === effectiveClassId)
+        .filter(s => s.classroomId === effectiveClassId)
         .sort((a, b) => a.name.localeCompare(b.name, "id", { sensitivity: "base" })),
     [activeStudents, effectiveClassId]
   );
@@ -389,12 +395,26 @@ export function CocurricularPanel({
   const activeModeLabel = MODE_OPTIONS.find(m => m.id === mode)?.title || mode;
 
   const filledHabitsStudents = allClassStudents.filter(s => Object.keys(getDraft(s.id).habits || {}).length > 0).length;
+  const empowermentIds = data.empowermentSubjectIds[effectiveClassId] ?? [];
+  const empowermentSubjects = selectedClass ? mappedSubjects(data.subjects, selectedClass, data.classMappings[effectiveClassId])
+    .filter(s => empowermentIds.includes(s.id) && (!teacherView || selectedClass.waliId === data.user.id || canTeach(data.user, s, selectedClass, data.assignments))) : [];
+  const empowermentGrades = new Map(data.grades.filter(g => g.semester === semester && empowermentIds.includes(g.subjectId))
+    .map(g => [`${g.studentId}:${g.subjectId}`, g]));
+  const objectivesBySubject = new Map(
+    empowermentSubjects.map(s => [s.id, data.objectives.filter(o => o.subjectId === s.id)] as const)
+  );
+  const filledGradeCells = allClassStudents.reduce(
+    (total, s) => total + empowermentSubjects.filter(sub => empowermentGrades.get(`${s.id}:${sub.id}`)?.score != null).length,
+    0
+  );
+  const totalGradeCells = allClassStudents.length * empowermentSubjects.length;
 
   return (
     <div className="stack cocur-view">
       {/* Pemilih Tab Kokurikuler vs Pemantauan 7 KAIH (v1.1) */}
-      <div className="card" style={{ padding: "8px 14px" }}>
+      {optionalPrograms && <div className="card" style={{ padding: "8px 14px" }}>
         <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent" }} role="tablist" aria-label="Bagian kokurikuler">
+          <button type="button" role="tab" aria-selected={panelTab === "empowerment"} className={`subtab-btn ${panelTab === "empowerment" ? "active" : ""}`} onClick={() => setPanelTab("empowerment")}>Pemberdayaan</button>
           <button
             type="button"
             role="tab"
@@ -414,9 +434,196 @@ export function CocurricularPanel({
             2. Pemantauan 7 KAIH K1–K7 ({filledHabitsStudents}/{allClassStudents.length})
           </button>
         </div>
-      </div>
+      </div>}
 
-      {panelTab === "habits" ? (
+      {panelTab === "empowerment" ? (
+        <>
+          <section className="card">
+            <div className="card-heading">
+              <div>
+                <h2>Pemberdayaan sesuai Dapodik</h2>
+                <p>
+                  Pilih rombel untuk melihat pembelajaran semester {semester}. Tiap warga belajar dinilai terhadap Tujuan
+                  Pembelajaran yang sama, sehingga catatan capaian terbaca sebagai satu kesan utuh — bukan sekadar deretan
+                  angka. Nilai dan deskripsi disusun di menu Input Nilai: selama masih draf, perubahan langsung terlihat di
+                  sini; setelah rapor diterbitkan, teks yang tercetak tetap mengikuti isi saat penerbitan.
+                </p>
+              </div>
+            </div>
+
+            <div className="grade-selectors">
+              <label>Rombel pemberdayaan
+                <select value={effectiveClassId} onChange={e => setClassroom(e.target.value)}>
+                  {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
+                  {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
+                </select>
+              </label>
+              <span>
+                {selectedClass
+                  ? `${empowermentSubjects.length} kegiatan · ${allClassStudents.length} warga belajar`
+                  : "Pilih rombel untuk memuat kegiatannya"}
+              </span>
+            </div>
+
+            {selectedClass && (
+              <div className="grade-context-bar" style={{ margin: "0 18px 18px" }}>
+                <div className="grade-context-meta">
+                  <span>Rombel: <strong>{selectedClass.name}</strong></span>
+                  <span>Paket: <strong>{selectedClass.program}</strong></span>
+                  <span>Kegiatan: <strong>{empowermentSubjects.length}</strong></span>
+                  <span>Tujuan Pembelajaran: <strong>{Array.from(objectivesBySubject.values()).reduce((n, list) => n + list.length, 0)}</strong></span>
+                  <span>Nilai terisi: <strong>{totalGradeCells ? `${filledGradeCells}/${totalGradeCells}` : "—"}</strong></span>
+                </div>
+              </div>
+            )}
+          </section>
+
+          {!selectedClass && (
+            <section className="card">
+              <div className="empty"><p>Pilih rombel terlebih dahulu untuk memuat kegiatan pemberdayaannya.</p></div>
+            </section>
+          )}
+
+          {selectedClass && !empowermentSubjects.length && (
+            <section className="card">
+              <div className="empty">
+                <p>
+                  Belum ada mapel pemberdayaan Dapodik yang digunakan di rombel ini. Periksa hasil sinkronisasi pembelajaran
+                  dan mapping kelas, lalu pastikan kelompok rapornya bernama <strong>Pemberdayaan</strong>.
+                </p>
+              </div>
+            </section>
+          )}
+
+          {empowermentSubjects.length > 0 && !allClassStudents.length && (
+            <section className="card">
+              <div className="empty"><p>Rombel ini belum memiliki warga belajar, sehingga belum ada yang bisa dinilai.</p></div>
+            </section>
+          )}
+
+          {empowermentSubjects.map(subject => {
+            const objectives = objectivesBySubject.get(subject.id) || [];
+            const objectiveById = new Map(objectives.map(o => [o.id, o]));
+            const scored = allClassStudents.filter(s => empowermentGrades.get(`${s.id}:${subject.id}`)?.score != null).length;
+            const canOpen = Boolean(onOpenGrades && selectedClass && canTeach(data.user, subject, selectedClass, data.assignments));
+            const pick = (ids: string[] | undefined): Objective[] =>
+              (ids || []).map(id => objectiveById.get(id)).filter((o): o is Objective => Boolean(o));
+
+            return (
+              <section key={subject.id} className="card">
+                <div className="card-heading">
+                  <div>
+                    <h3>{subject.reportName || subject.name}</h3>
+                    <p>
+                      {scored} dari {allClassStudents.length} warga belajar sudah dinilai · {objectives.length} Tujuan
+                      Pembelajaran · semester {semester}
+                    </p>
+                  </div>
+                  {canOpen && (
+                    <button type="button" className="button primary" onClick={() => onOpenGrades!(effectiveClassId, subject.id)}>
+                      Buka input nilai pemberdayaan
+                    </button>
+                  )}
+                </div>
+
+                {objectives.length ? (
+                  <div className="tp-legend-bar" style={{ margin: "0 18px 14px" }}>
+                    <div className="tp-legend-head">
+                      <strong>Tujuan Pembelajaran ({objectives.length}):</strong>
+                      <span className="muted">Menjadi rujukan kolom catatan capaian di bawah.</span>
+                    </div>
+                    <div className="tp-legend-items">
+                      {objectives.map(o => (
+                        <div key={o.id} className="tp-legend-pill" title={o.criterion ? `Kriteria: ${o.criterion}` : o.description}>
+                          <code>{o.code}</code>
+                          <span>{o.description}</span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="field-note" style={{ margin: "0 18px 14px" }}>
+                    <Sparkles size={15} />
+                    <span>
+                      Kegiatan ini belum memiliki Tujuan Pembelajaran. Susun TP lewat menu Perencanaan Penilaian agar
+                      catatan capaian tiap warga belajar bisa dirujuk secara tepat.
+                    </span>
+                  </div>
+                )}
+
+                {allClassStudents.length ? (
+                  <div className="table-scroll">
+                    <table className="responsive-table ta-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 48 }}>No</th>
+                          <th>Warga belajar</th>
+                          <th style={{ width: 112 }}>Nilai</th>
+                          <th style={{ width: 240 }}>Tujuan Pembelajaran</th>
+                          <th>Catatan capaian</th>
+                        </tr>
+                      </thead>
+                      <tbody>{allClassStudents.map((s, idx) => {
+                        const grade = empowermentGrades.get(`${s.id}:${subject.id}`);
+                        const achieved = pick(grade?.achievedObjectiveIds);
+                        const improving = pick(grade?.improvementObjectiveIds);
+                        const savedNote = (grade?.description || "").trim();
+                        const previewNote = !savedNote && (achieved.length || improving.length)
+                          ? composeCompetencyDescription(
+                              subject.reportName || subject.name,
+                              achieved.map(o => o.description),
+                              improving.map(o => o.description),
+                              grade?.score ?? null
+                            )
+                          : "";
+                        return (
+                          <tr key={s.id}>
+                            <td data-label="No" className="ta-no-cell">{idx + 1}</td>
+                            <td data-label="Warga belajar">
+                              <span className="ta-user-name">{s.name}</span>
+                              <small className="cell-sub">{s.nisn || s.nis || ""}</small>
+                            </td>
+                            <td data-label="Nilai">
+                              {grade?.score != null ? <strong>{grade.score}</strong> : <span className="muted">Belum dinilai</span>}
+                            </td>
+                            <td data-label="Tujuan Pembelajaran">
+                              {!grade && <span className="muted">Belum dinilai</span>}
+                              {grade && !achieved.length && !improving.length && <span className="muted">Belum dipetakan</span>}
+                              {!!achieved.length && (
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center" }}>
+                                  <span className="badge green">Tercapai</span>
+                                  {achieved.map(o => <span key={o.id} className="badge blue" title={o.description}>{o.code}</span>)}
+                                </div>
+                              )}
+                              {!!improving.length && (
+                                <div style={{ display: "flex", flexWrap: "wrap", gap: 5, alignItems: "center", marginTop: 5 }}>
+                                  <span className="badge amber">Pendampingan</span>
+                                  {improving.map(o => <span key={o.id} className="badge amber" title={o.description}>{o.code}</span>)}
+                                </div>
+                              )}
+                            </td>
+                            <td data-label="Catatan capaian" className="description-cell">
+                              {savedNote ? savedNote
+                                : previewNote ? (
+                                  <span className="muted">
+                                    <span className="badge neutral" style={{ marginRight: 6 }}>Belum disimpan</span>
+                                    {previewNote}
+                                  </span>
+                                ) : <span className="muted">Belum ada catatan</span>}
+                            </td>
+                          </tr>
+                        );
+                      })}</tbody>
+                    </table>
+                  </div>
+                ) : (
+                  <div className="empty"><p>Belum ada warga belajar di rombel ini.</p></div>
+                )}
+              </section>
+            );
+          })}
+        </>
+      ) : panelTab === "habits" ? (
         <section className="card">
           <div className="card-heading">
             <div>

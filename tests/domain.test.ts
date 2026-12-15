@@ -10,13 +10,14 @@ import { spawnSync } from "node:child_process";
 import { all, db, get, put, setSetting, setting, defaultInstitution } from "../src/lib/db";
 import { mutate, boot, studentPortalBoot } from "../src/lib/service";
 import { buildCleanUsername } from "../src/lib/access";
+import { compareSubjectOrder } from "../src/lib/referensi";
 import { composeCompetencyDescription, scoreDisplay, validateReport, verifyReport, weightedScore } from "../src/lib/domain";
 import { batchPortalKeys, portalKey, portalReports, portalStudent } from "../src/lib/portal";
 import { createPdfZipJob, listJobs, readJobZip, retryPdfZipJob } from "../src/lib/jobs";
 import { dapodikAction, derivePhase, deriveProgram, gtkEmail, gtkRole, parseSemester, rombelLevel, semesterFromId, sendReport, wsRoot } from "../src/lib/dapodik";
 import { legerHtml, paperCss, parsePrintOptions, reportHtml, transcriptHtml } from "../src/lib/printing";
 import { accessibleReports, studentTranscriptReports } from "../src/lib/report-access";
-import type { Account, Classroom, Grade, Homeroom, Report, Student, Subject } from "../src/lib/types";
+import type { Account, Assignment, Classroom, Grade, Homeroom, Report, Student, Subject } from "../src/lib/types";
 import { isSameOrigin, publicOrigin, sanitizeHost } from "../src/lib/request";
 import { analyzeLearningWithAi, defaultAiConfig, generateObjectivesWithAi, getAiConfig, saveAiConfig } from "../src/lib/ai";
 
@@ -32,6 +33,18 @@ const student = mutate(admin, "save", { kind: "students", record: { name: "Warga
 const subject = mutate(admin, "save", { kind: "subjects", record: { name: "Matematika", code: "MAT", program: "C", group: "Umum", skk: 4, teacherId: tutor.id, semester: profile.semester } }) as Subject;
 let grade: Grade;
 let report: Report;
+
+test("urutan acuan paket, fase dan prioritas mapping tersimpan", () => {
+  function sorted(program: Subject["program"], phase: string, names: string[]) {
+    return names.map(name => ({ ...subject, name, program, order: 0 }))
+      .sort((a, b) => compareSubjectOrder(a, b, phase)).map(s => s.name);
+  }
+  assert.deepEqual(sorted("A", "C", ["Bahasa Inggris", "IPAS", "PJOK"]), ["PJOK", "IPAS", "Bahasa Inggris"]);
+  assert.deepEqual(sorted("B", "D", ["PJOK", "IPS", "IPA", "Bahasa Inggris"]), ["IPA", "IPS", "Bahasa Inggris", "PJOK"]);
+  assert.deepEqual(sorted("C", "E", ["IPS", "IPA", "Bahasa Inggris"]), ["Bahasa Inggris", "IPA", "IPS"]);
+  assert.deepEqual(sorted("C", "F", ["PJOK", "Sejarah", "Bahasa Inggris"]), ["Bahasa Inggris", "Sejarah", "PJOK"]);
+  assert.ok(compareSubjectOrder({ ...subject, name: "PJOK", order: 1 }, { ...subject, order: 0 }) < 0);
+});
 
 test("origin LAN valid diterima, origin silang dan origin kosong ditolak", () => {
   assert.equal(isSameOrigin(new Request("http://0.0.0.0:5000/api/app", { headers: { origin: "http://localhost:5000", host: "localhost:5000" } })), true);
@@ -139,11 +152,11 @@ test("multi-penugasan tutor per rombel-mapel memberi akses terbatas", () => {
   assert.equal(boot(otherTutor).classrooms.some(c => c.id === classroom2.id), false);
 });
 test("status rapor berurutan, nilai terkunci, snapshot stabil dan HTML aman", () => {
+  // Data lengkap langsung diterbitkan tanpa tahap konfirmasi kepala sekolah.
   report = mutate(admin, "submit", { studentId: student.id }) as Report;
-  assert.throws(() => mutate(admin, "report", { id: report.id, transition: "publish" }), /Transisi/);
+  assert.equal(report.status, "PUBLISHED");
+  assert.ok(report.publishedAt);
   assert.throws(() => mutate(tutor, "save", { kind: "grades", record: { ...grade, score: 85 } }), /dikunci/);
-  mutate(admin, "report", { id: report.id, transition: "review" });
-  mutate(admin, "report", { id: report.id, transition: "publish" });
   report = get<Report>("reports", report.id)!;
   assert.equal(report.status, "PUBLISHED");
   assert.equal(report.checksum, createHash("sha256").update(JSON.stringify(report.snapshot)).digest("hex"));
@@ -461,10 +474,9 @@ test("versi referensi kurikulum, rubrik kokurikuler, revisi, portal, dan verifik
   const ver = boot(admin).curriculumVersions.find(v => v.edition === "2025.1")!;
   const obj = mutate(tutor, "save", { kind: "objectives", record: { subjectId: subject.id, code: "TP-VER", description: "Menganalisis fungsi.", criterion: "Tepat", experience: "Mengaplikasi", curriculumVersionId: ver.id } }) as { reference?: string };
   assert.match(obj.reference || "", /2025\.1/);
-  // Selesaikan revisi 2 yang sedang SUBMITTED lalu buka revisi 3 untuk menguji rubrik & alasan revisi.
-  const pending = all<Report>("reports").find(r => r.studentId === student.id && r.status === "SUBMITTED")!;
-  mutate(admin, "report", { id: pending.id, transition: "review" });
-  mutate(admin, "report", { id: pending.id, transition: "publish" });
+  // Rapor revisi 2 sudah terbit langsung; buka revisi 3 untuk menguji rubrik & alasan revisi.
+  const pending = all<Report>("reports").filter(r => r.studentId === student.id).sort((a, b) => b.revision - a.revision)[0];
+  assert.equal(pending.status, "PUBLISHED");
   mutate(admin, "report", { id: pending.id, transition: "revise", reason: "Lengkapi rubrik dimensi profil lulusan" });
   assert.equal(boot(admin).revisions?.[student.id], "Lengkapi rubrik dimensi profil lulusan");
   // Rubrik 8 dimensi dicetak dan di-escape pada rapor HTML.
@@ -479,11 +491,28 @@ test("versi referensi kurikulum, rubrik kokurikuler, revisi, portal, dan verifik
   }
   const resubmitted = mutate(admin, "submit", { studentId: student.id }) as Report;
   assert.equal(boot(admin).revisions?.[student.id], undefined);
-  mutate(admin, "report", { id: resubmitted.id, transition: "review" });
-  mutate(admin, "report", { id: resubmitted.id, transition: "publish" });
+  assert.equal(resubmitted.status, "PUBLISHED");
   const latest = get<Report>("reports", resubmitted.id)!;
   assert.match(reportHtml(latest), /Keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa/);
   assert.match(reportHtml(latest), /QR verifikasi rapor/);
+  for (const group of ["Pemberdayaan", "Keterampilan"] as const) {
+    const sample = structuredClone(latest);
+    const grade = sample.snapshot.grades[0];
+    sample.snapshot.grades = [grade];
+    grade.subject = { ...grade.subject, name: group, reportName: group, group };
+    grade.description = "Mampu menyusun rencana. Mampu menyusun rencana.";
+    sample.snapshot.homeroom.cocurricular = `Melalui kegiatan kokurikuler "${group}", peserta aktif. Mampu menyusun rencana. Memerlukan bimbingan saat evaluasi.`;
+    const html = reportHtml(sample, { kmFormat: true });
+    const cells = [...html.matchAll(/<td class="description">([\s\S]*?)<\/td>/g)].map(m => m[1]);
+    const subjectCell = cells[0] || "";
+    // Capaian kompetensi dicetak persis seperti yang ditulis tutor: kalimat berulang
+    // tetap utuh dan narasi wali tidak lagi menimpa sel milik mata pelajaran.
+    assert.equal(subjectCell.match(/Mampu menyusun rencana/g)?.length, 2);
+    assert.ok(!subjectCell.includes("Memerlukan bimbingan saat evaluasi"));
+    const cocurricularCell = cells.find(c => c.includes("Memerlukan bimbingan saat evaluasi")) || "";
+    assert.match(cocurricularCell, /Melalui kegiatan kokurikuler/);
+    assert.match(html, /<td>Kokurikuler /);
+  }
   // Verifikasi QR menolak checksum salah atau snapshot yang dimodifikasi.
   assert.equal(verifyReport(latest, latest.checksum), true);
   assert.equal(verifyReport(latest, "0".repeat(64)), false);
@@ -544,7 +573,20 @@ test("transkrip lintas semester, kertas F4, dan status konfirmasi kiriman Dapodi
 });
 test("alur e-Rapor SMA/SMP/SD: batch TP, checklist TP nilai, hapus draft, batch wali kelas, dan pengajuan/terbit massal", () => {
   const desc = composeCompetencyDescription("Bahasa Indonesia", ["Peserta didik dapat menganalisis teks eksposisi"], ["menyusun paragraf argumentasi."], 88);
-  assert.equal(desc, "Menunjukkan penguasaan yang sangat baik dalam menganalisis teks eksposisi. Perlu pendampingan dan penguatan lebih lanjut dalam menyusun paragraf argumentasi.");
+  assert.equal(desc, "Pada Bahasa Indonesia, menganalisis teks eksposisi sudah dikuasai dengan baik, sedangkan menyusun paragraf argumentasi masih perlu dilatih berulang sampai mantap.");
+  // Ragam kalimat berbeda untuk tiap kombinasi TP agar catatan tidak terdengar seperti templat berulang.
+  assert.equal(
+    composeCompetencyDescription("Matematika", ["memecahkan masalah kontekstual"], [], 92),
+    "Memecahkan masalah kontekstual sudah dikuasai dengan sangat baik pada Matematika."
+  );
+  assert.equal(
+    composeCompetencyDescription("Matematika", [], ["menginterpretsikan grafik"], 78),
+    "Pada Matematika, menginterpretsikan grafik belum mantap dan masih perlu pendampingan serta latihan lanjutan."
+  );
+  assert.equal(
+    composeCompetencyDescription("Bahasa Inggris", [], [], 90),
+    "Nilai akhir menunjukkan penguasaan Bahasa Inggris yang sangat baik."
+  );
 
   const waliAlur = put("users", { name: "Wali Alur", email: "wali-alur@test.id", role: "wali" as const, active: true });
   const kepalaAlur = put("users", { name: "Kepala Alur", email: "kepala-alur@test.id", role: "kepala" as const, active: true });
@@ -603,16 +645,18 @@ test("alur e-Rapor SMA/SMP/SD: batch TP, checklist TP nilai, hapus draft, batch 
     ]
   });
 
-  // Pengajuan massal, persetujuan massal, dan penerbitan massal per rombel
-  const batchSubmitted = mutate(waliAlur, "batch-submit", { classroomId: cls.id }) as Report[];
-  assert.equal(batchSubmitted.length, 2);
-  // Nilai terkunci tidak boleh dihapus
+  // Penerbitan massal per rombel: data lengkap langsung terbit tanpa konfirmasi kepala
+  const batchPublished = mutate(waliAlur, "batch-submit", { classroomId: cls.id }) as Report[];
+  assert.equal(batchPublished.length, 2);
+  assert.ok(batchPublished.every(r => r.status === "PUBLISHED"));
+  // Nilai terkunci oleh rapor terbit tidak boleh dihapus
   const lockedGrade = all<Grade>("grades").find(g => g.studentId === st1.id && g.subjectId === subj.id)!;
   assert.throws(() => mutate(tutor, "delete", { kind: "grades", id: lockedGrade.id }), /dikunci/);
-  const reviewed = mutate(kepalaAlur, "batch-report", { classroomId: cls.id, transition: "review" }) as { count: number };
-  assert.equal(reviewed.count, 2);
-  const publishedRes = mutate(kepalaAlur, "batch-report", { classroomId: cls.id, transition: "publish" }) as { count: number };
-  assert.equal(publishedRes.count, 2);
+  // batch-report tetap memberi penerbitan massal bagi data lama yang belum terbit
+  assert.throws(
+    () => mutate(kepalaAlur, "batch-report", { classroomId: cls.id, transition: "publish" }),
+    /menunggu penerbitan/
+  );
 });
 test("AI generator TP sesuai fase, kebijakan akses per role, dan analisis pembelajaran", async () => {
   const operatorAi = put("users", { name: "Operator AI", email: "op-ai@test.id", role: "operator" as const, active: true });
@@ -692,8 +736,11 @@ test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per k
   const skillHtml = reportHtml(skillsReport);
   const skillRow = skillHtml.match(/<tr>(?:(?!<\/tr>)[\s\S])*?<td>Keterampilan<\/td>[\s\S]*?<\/tr>/)?.[0] || "";
   assert.match(skillRow, /Mampu membuat pola/);
-  assert.match(skillRow, /Menjahit Dasar/);
-  assert.match(skillRow, /Kesehatan secara mandiri/);
+  // Narasi kokurikuler & dimensi wali tidak lagi digabung ke sel capaian mapel.
+  assert.ok(!skillRow.includes("Menjahit Dasar"));
+  const cocurricularRow = skillHtml.match(/<tr><td class="center">\d+<\/td><td>Kokurikuler Keterampilan<\/td>[\s\S]*?<\/tr>/)?.[0] || "";
+  assert.match(cocurricularRow, /Menjahit Dasar/);
+  assert.match(cocurricularRow, /Kesehatan secara mandiri/);
   assert.equal(skillHtml.split("Menjahit Dasar").length, 2);
   assert.doesNotMatch(skillHtml, /Kemandirian: Mandiri|Capaian Kokurikuler dan Dimensi Profil Lulusan/);
   for (const [program, phase, level, roman] of [
@@ -1003,7 +1050,7 @@ test("v1.1: pemantauan 7 KAIH (K1-K7), konfirmasi sinkron pusat terpisah & valid
     /tidak sesuai dengan cakupan pengiriman Paket/
   );
 });
-test("PRD 2.0: tanggal rapor hanya admin, workflow kirim/revisi/verifikasi nilai, remedial, dan pantauan wali kelas", () => {
+test("PRD 2.0: tanggal rapor hanya admin, nilai tersimpan otomatis masuk rekap wali kelas, remedial, dan penerbitan langsung", () => {
   const sem = setting<typeof profile>("institution", profile).semester;
   const curDate = setting<typeof profile>("institution", profile).reportDate;
   const op = put("users", { name: "Operator Uji", email: "op.prd2@test.id", role: "operator" as const, active: true }) as Account;
@@ -1019,16 +1066,17 @@ test("PRD 2.0: tanggal rapor hanya admin, workflow kirim/revisi/verifikasi nilai
   const subj = put("subjects", { name: "IPA Terpadu", code: "IPA-8", program: "B" as const, group: "Umum" as const, skk: 3, teacherId: tutorMapel.id, semester: sem });
   const st = put("students", { name: "Siswa Pantau", nisn: "0011223344", nis: "P-01", gender: "L" as const, birthPlace: "Bogor", birthDate: "2011-05-05", classroomId: cls.id, guardian: "Ortu Pantau" });
 
-  // 3. Input nilai + remedial oleh tutorMapel (nilai awal 65, remedial 82 -> akhir 82, histori awal tersimpan)
+  // 3. Input nilai + remedial oleh tutorMapel. Nilai lengkap langsung masuk rekap wali kelas
+  // (tanpa tombol kirim/konfirmasi) dan tetap bisa diperbaiki sebelum rapor diterbitkan.
   const g1 = mutate(tutorMapel, "save", {
     kind: "grades",
     record: { studentId: st.id, subjectId: subj.id, semester: sem, score: 82, originalScore: 65, remedialScore: 82, remedialPolicy: "tertinggi", description: "Menguasai konsep dasar IPA dengan baik." }
   }) as { id: string; version: number; originalScore?: number; remedialScore?: number; workflowStatus?: string };
   assert.equal(g1.originalScore, 65);
   assert.equal(g1.remedialScore, 82);
-  assert.equal(g1.workflowStatus, "DRAF");
+  assert.equal(g1.workflowStatus, "TERKIRIM");
 
-  // 4. Wali kelas dapat melihat mapel & nilai siswa kelasnya di boot(), tetapi TIDAK BISA mengubah nilai tutor lain (UAT U02)
+  // 4. Wali kelas dapat melihat nilai di boot() (rekap), tetapi TIDAK BISA mengubah nilai tutor lain.
   const waliBoot = boot(waliOnly);
   assert.ok(waliBoot.subjects.some(s => s.id === subj.id));
   assert.ok(waliBoot.grades.some(g => g.studentId === st.id && g.subjectId === subj.id && g.score === 82));
@@ -1037,28 +1085,33 @@ test("PRD 2.0: tanggal rapor hanya admin, workflow kirim/revisi/verifikasi nilai
     /penugasan penilaian/i
   );
 
-  // 5. Tutor mengirim nilai -> status TERKIRIM & terkunci bagi tutor
-  const subRes = mutate(tutorMapel, "submit-subject-grades", { classroomId: cls.id, subjectId: subj.id }) as { status: string };
-  assert.equal(subRes.status, "TERKIRIM");
-  const afterSubmit = all<{ id: string; version: number; workflowStatus?: string }>("grades").find(g => g.id === g1.id)!;
-  assert.equal(afterSubmit.workflowStatus, "TERKIRIM");
+  // 5. Tutor masih bisa memperbaiki nilai sebelum rapor diterbitkan (tanpa alur kirim/konfirmasi).
+  const revised = mutate(tutorMapel, "save", {
+    kind: "grades",
+    record: { id: g1.id, version: g1.version, studentId: st.id, subjectId: subj.id, semester: sem, score: 84, description: "Menguasai konsep dan praktikum IPA dengan baik." }
+  }) as { id: string; version: number; score: number | null; workflowStatus?: string };
+  assert.equal(revised.score, 84);
+  assert.equal(revised.workflowStatus, "TERKIRIM");
+
+  // 6. Rapor terbit langsung (tanpa konfirmasi kepala sekolah) dan nilai terkunci setelah terbit.
+  // Lengkapi seluruh mapel Paket B aktif agar syarat rapor terpenuhi.
+  const pkgBSubjects = all<Subject>("subjects").filter(s => s.program === "B" && s.semester === sem);
+  for (const m of pkgBSubjects) {
+    if (all<Assignment>("assignments").some(a => a.classroomId === cls.id && a.subjectId === m.id && a.userId === tutorMapel.id)) continue;
+    put("assignments", { classroomId: cls.id, subjectId: m.id, userId: tutorMapel.id });
+  }
+  for (const m of pkgBSubjects) {
+    if (all<Grade>("grades").some(g => g.studentId === st.id && g.subjectId === m.id && g.semester === sem && g.score != null && g.description.trim())) continue;
+    mutate(tutorMapel, "save", { kind: "grades", record: { studentId: st.id, subjectId: m.id, semester: sem, score: 82, description: "Menguasai kompetensi dengan baik." } });
+  }
+  mutate(waliOnly, "save", { kind: "homeroom", record: { studentId: st.id, semester: sem, sick: 0, permitted: 0, absent: 0, note: "Rajin dan disiplin.", extracurricular: "Pramuka", cocurricular: "Kolaborasi", achievement: "", decision: "Naik ke tingkat berikutnya" } });
+  const report = mutate(waliOnly, "generate-report", { studentId: st.id }) as Report;
+  assert.equal(report.status, "PUBLISHED");
+  assert.ok(report.publishedAt);
   assert.throws(
-    () => mutate(tutorMapel, "save", { kind: "grades", record: { id: afterSubmit.id, version: afterSubmit.version, studentId: st.id, subjectId: subj.id, semester: sem, score: 85, description: "Edit saat terkirim" } }),
-    /sudah dikirim ke wali kelas/i
+    () => mutate(tutorMapel, "save", { kind: "grades", record: { id: revised.id, version: revised.version, studentId: st.id, subjectId: subj.id, semester: sem, score: 90, description: "Edit setelah terbit" } }),
+    /dikunci|revisi/i
   );
-
-  // 6. Wali mengembalikan nilai dengan alasan (tanpa alasan ditolak) -> tutor bisa revisi lagi
-  assert.throws(() => mutate(waliOnly, "review-subject-grades", { classroomId: cls.id, subjectId: subj.id, decision: "PERLU_REVISI", reason: "" }), /alasan/i);
-  mutate(waliOnly, "review-subject-grades", { classroomId: cls.id, subjectId: subj.id, decision: "PERLU_REVISI", reason: "Perjelas deskripsi praktikum." });
-  const afterReturn = all<{ id: string; version: number; workflowStatus?: string; reviewNote?: string }>("grades").find(g => g.id === g1.id)!;
-  assert.equal(afterReturn.workflowStatus, "PERLU_REVISI");
-  assert.equal(afterReturn.reviewNote, "Perjelas deskripsi praktikum.");
-
-  // Tutor revisi lalu kirim ulang & wali verifikasi
-  mutate(tutorMapel, "save", { kind: "grades", record: { id: afterReturn.id, version: afterReturn.version, studentId: st.id, subjectId: subj.id, semester: sem, score: 84, description: "Menguasai konsep dan praktikum IPA dengan baik." } });
-  mutate(tutorMapel, "submit-subject-grades", { classroomId: cls.id, subjectId: subj.id });
-  const verRes = mutate(waliOnly, "review-subject-grades", { classroomId: cls.id, subjectId: subj.id, decision: "TERVERIFIKASI" }) as { status: string };
-  assert.equal(verRes.status, "TERVERIFIKASI");
 
   // 7. Pengaturan KKTP lengkap per mapel (interval / rubrik / deskripsi) & otorisasi tutor pengampu vs tutor lain
   assert.throws(

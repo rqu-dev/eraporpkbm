@@ -1,8 +1,8 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownToLine, ArrowRight, BookMarked, Check, ClipboardCheck, FileSpreadsheet, Lock, Pencil, RotateCcw, Search, Send, Sparkles, Trash2 } from "lucide-react";
-import type { Boot, Classroom, Grade, Student, Subject } from "@/lib/types";
-import { canTeach, composeCompetencyDescription, formatPersonName, scoreDisplay } from "@/lib/domain";
+import { ArrowDownToLine, ArrowRight, BookMarked, Check, ClipboardCheck, FileSpreadsheet, Lock, Pencil, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import type { Boot, Classroom, Student, Subject } from "@/lib/types";
+import { canTeach, composeCompetencyDescription, formatPersonName, mappedSubjects, scoreDisplay } from "@/lib/domain";
 import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
@@ -24,13 +24,11 @@ export function GradesPanel({
   semester,
   activeClasses,
   activeSubjects,
-  activeGrades,
   activeReports,
   filteredStudents,
   classroomId,
   subjectId,
   selectedClass,
-  completion,
   busy,
   setClassroom,
   setSubject,
@@ -43,17 +41,15 @@ export function GradesPanel({
   semester: string;
   activeClasses: Classroom[];
   activeSubjects: Subject[];
-  activeGrades: Grade[];
   activeReports: Boot["reports"];
   filteredStudents: Student[];
   classroomId: string;
   subjectId: string;
   selectedClass?: Classroom;
-  completion: number;
   busy: boolean;
   setClassroom: (id: string) => void;
   setSubject: (id: string) => void;
-  onNavigate: (view: "objectives" | "homeroom" | "reports") => void;
+  onNavigate: (view: "objectives" | "homeroom" | "reports" | "cocurricular") => void;
   onEditGrade: (record: object) => void;
   onTriggerImport: () => void;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
@@ -69,7 +65,7 @@ export function GradesPanel({
     }
     return false;
   })();
-  const canEdit = !isPeriodLocked && ["tutor", "wali"].includes(data.user.role);
+  const canEdit = !isPeriodLocked && ["tutor", "wali", "kepala"].includes(data.user.role);
   const [tab, setTab] = useState<GradeTab>(canEdit ? "input" : "saved");
   const [tpCompact, setTpCompact] = useState(true);
   const [remedialMode, setRemedialMode] = useState(false);
@@ -87,17 +83,14 @@ export function GradesPanel({
   );
   const studentsPager = useTablePagination(sortedStudents, 25);
 
-  const availableSubjects = activeSubjects.filter(s => canTeach(data.user, s, selectedClass ?? null, data.assignments));
+  const availableSubjects = selectedClass ? mappedSubjects(activeSubjects, selectedClass, data.classMappings[selectedClass.id])
+    .filter(s => canTeach(data.user, s, selectedClass, data.assignments)) : [];
 
   const selectedSubject = availableSubjects.find(s => s.id === subjectId);
   const linkedObjectives = subjectId ? data.objectives.filter(o => o.subjectId === subjectId) : [];
 
   const isLocked = (studentId: string) => {
     if (data.reportLockedStudentIds?.includes(studentId)) return true;
-    if (subjectId) {
-      const g = data.grades.find(item => item.studentId === studentId && item.subjectId === subjectId && item.semester === semester);
-      if (g?.workflowStatus === "TERKIRIM" || g?.workflowStatus === "TERVERIFIKASI") return true;
-    }
     const reports = activeReports.filter(r => r.studentId === studentId);
     if (!reports.length) return false;
     if (reports.some(r => r.status !== "PUBLISHED")) return true;
@@ -290,46 +283,15 @@ export function GradesPanel({
     ? filteredStudents.filter(s => data.grades.some(item => item.studentId === s.id && item.subjectId === subjectId && item.semester === semester)).length
     : 0;
 
-  const subjectClassGrades = classroomId && subjectId
-    ? filteredStudents
-        .map(s => data.grades.find(item => item.studentId === s.id && item.subjectId === subjectId && item.semester === semester))
-        .filter((g): g is Grade => Boolean(g))
-    : [];
-  const workflowSummary = (() => {
-    if (!subjectClassGrades.length) return { status: "BELUM_MULAI" as const, label: "Belum Mulai", tone: "neutral", note: "" };
-    const rev = subjectClassGrades.find(g => g.workflowStatus === "PERLU_REVISI");
-    if (rev) return { status: "PERLU_REVISI" as const, label: "Perlu Revisi", tone: "amber", note: rev.reviewNote || "" };
-    if (subjectClassGrades.length === filteredStudents.length && subjectClassGrades.every(g => g.workflowStatus === "TERVERIFIKASI")) {
-      return { status: "TERVERIFIKASI" as const, label: "Terverifikasi Wali", tone: "green", note: "" };
-    }
-    if (subjectClassGrades.length === filteredStudents.length && subjectClassGrades.every(g => g.workflowStatus === "TERKIRIM" || g.workflowStatus === "TERVERIFIKASI")) {
-      return { status: "TERKIRIM" as const, label: "Terkirim ke Wali", tone: "blue", note: "" };
-    }
-    return { status: "DRAF" as const, label: "Draf", tone: "amber", note: "" };
-  })();
-
-  async function submitSubjectGrades() {
-    if (!selectedClass || !selectedSubject) return;
-    const ok = await confirmAction({
-      title: `Kirim Nilai ${selectedSubject.name} ke Wali Kelas?`,
-      description: `Seluruh ${filteredStudents.length} nilai pada rombel ${selectedClass.name} akan dikunci untuk tutor sampai diverifikasi atau dikembalikan oleh Wali Kelas.`,
-      variant: "primary",
-      icon: "info",
-      confirmText: "Kirim Nilai"
-    });
-    if (!ok) return;
-    await onAct(
-      { action: "submit-subject-grades", classroomId: selectedClass.id, subjectId: selectedSubject.id },
-      `Nilai ${selectedSubject.name} (${selectedClass.name}) berhasil dikirim ke Wali Kelas.`
-    );
-  }
+  // Nilai yang sudah disimpan langsung masuk rekap wali kelas: tidak ada tombol
+  // kirim dan tidak ada konfirmasi wali kelas sebelum rekap terisi.
 
   return (
     <section className="card">
       <div className="card-heading">
         <div>
-          <h2>Input Nilai <span className="count-pill">{completion}%</span></h2>
-          <p>{activeGrades.length} nilai terisi · urut abjad A–Z · nilai kosong berbeda dari nol</p>
+          <h2>Input Nilai {selectedSubject && <span className="count-pill">{classCompleteCount}/{filteredStudents.length} lengkap</span>}</h2>
+          <p>{selectedSubject ? `${selectedClass?.name} · ${selectedSubject.reportName || selectedSubject.name} · ${semester}` : "Pilih rombel, lalu mata pelajaran yang Anda ampu."}</p>
         </div>
         <div className="button-group">
           {canEdit && classroomId && subjectId && changedRecords.length > 0 && (
@@ -358,7 +320,7 @@ export function GradesPanel({
         </label>
         <label>
           Mata pelajaran
-          <select value={subjectId} onChange={e => setSubject(e.target.value)}>
+          <select disabled={!selectedClass} value={subjectId} onChange={e => setSubject(e.target.value)}>
             <option value="">Pilih mata pelajaran…</option>
             {availableSubjects.map(s => <option key={s.id} value={s.id}>{s.reportName || s.name} · Paket {s.program}</option>)}
           </select>
@@ -395,24 +357,17 @@ export function GradesPanel({
               <span>SKK: <strong>{selectedSubject.skk}</strong></span>
               <span>TP: <strong>{linkedObjectives.length}</strong></span>
               <span>Lengkap: <strong>{classCompleteCount}/{filteredStudents.length}</strong></span>
-              <span className={`ta-pill with-dot ${workflowSummary.tone}`}><i />{workflowSummary.label}</span>
+              <span className="ta-pill with-dot green"><i />Tersimpan otomatis</span>
             </div>
             <div className="button-group">
-              {canEdit && (workflowSummary.status === "DRAF" || workflowSummary.status === "PERLU_REVISI") && classCompleteCount === filteredStudents.length && filteredStudents.length > 0 && changedRecords.length === 0 && (
-                <button type="button" className="button tiny primary" disabled={busy} onClick={() => void submitSubjectGrades()}>
-                  <Send size={13} />Kirim ke Wali
-                </button>
-              )}
+              <span className="muted" style={{ fontSize: 11 }}>
+                Setelah disimpan, nilai langsung masuk ke rekap wali kelas.
+              </span>
               <button type="button" className="text-button" onClick={() => onNavigate("objectives")}><BookMarked size={13} />Kelola TP</button>
+              {data.empowermentSubjectIds[classroomId]?.includes(subjectId) &&
+                <button type="button" className="text-button" disabled={busy || !!changedRecords.length} onClick={() => onNavigate("cocurricular")}>Lihat rekap pemberdayaan</button>}
             </div>
           </div>
-
-          {workflowSummary.status === "PERLU_REVISI" && (
-            <div className="field-note" style={{ margin: "0 18px 12px", color: "#92400e", borderColor: "#f59e0b66", background: "#fffbeb" }}>
-              <RotateCcw size={15} />
-              <span><strong>Dikembalikan Wali Kelas (Perlu Revisi):</strong> {workflowSummary.note || "Silakan periksa kembali nilai/deskripsi lalu kirim ulang."}</span>
-            </div>
-          )}
 
           <div className="subtab-bar">
             {canEdit && (

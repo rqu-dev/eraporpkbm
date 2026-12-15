@@ -3,7 +3,8 @@ import { useState } from "react";
 import { Archive, ArrowDownToLine, ArrowRight, CheckCircle2, FileCheck2, FileText, KeyRound, Printer, RotateCcw, Search, Sparkles } from "lucide-react";
 import type { BatchJob, Boot, Classroom, Report, Student, Subject } from "@/lib/types";
 import { accountRoles } from "@/lib/access";
-import { scoreDisplay } from "@/lib/domain";
+import { mappedSubjects, scoreDisplay } from "@/lib/domain";
+import { compareSubjectOrder, orderGroup } from "@/lib/referensi";
 import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
@@ -67,37 +68,59 @@ export function ReportsPanel({
   const matrixStudents = matrixClass
     ? activeStudents.filter(s => s.classroomId === matrixClass.id).sort((a, b) => a.name.localeCompare(b.name, "id", { sensitivity: "base" }))
     : [];
+  const byClass = new Map(activeClasses.map(c => [c.id, mappedSubjects(activeSubjects, c, data.classMappings[c.id])]));
+  // Urutan yang sama persis dengan rapor/leger (lihat subjectsForReport): kelompok → nomor urut mapping → acuan kementerian.
   const matrixSubjects = matrixClass
-    ? activeSubjects.filter(s => s.program === matrixClass.program).sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || (a.reportName || a.name).localeCompare(b.reportName || b.name, "id"))
+    ? [...byClass.get(matrixClass.id)!].sort((a, b) => compareSubjectOrder(a, b, matrixClass.phase))
     : [];
+  // Rekonsiliasi dengan Mapping Tampilan Rapor: perubahan pemakaian mapel ikut terlihat di sini.
+  const mappingDigest = (c?: Classroom) => {
+    if (!c) return { used: 0, excluded: 0, stray: 0, straySubjects: 0 };
+    const mapping = data.classMappings[c.id];
+    const scoped = activeSubjects.filter(s => s.program === c.program && s.semester === c.semester);
+    const excluded = scoped.filter(s => mapping?.subjects[s.id]?.excluded);
+    const memberIds = new Set(activeStudents.filter(s => s.classroomId === c.id).map(s => s.id));
+    const stray = data.grades.filter(g =>
+      g.semester === semester &&
+      memberIds.has(g.studentId) &&
+      (g.score != null || Boolean(g.description.trim())) &&
+      excluded.some(s => s.id === g.subjectId)
+    );
+    return {
+      used: (byClass.get(c.id) || []).length,
+      excluded: excluded.length,
+      stray: stray.length,
+      straySubjects: new Set(stray.map(g => g.subjectId)).size
+    };
+  };
+  const matrixDigest = mappingDigest(matrixClass);
   // Helper kelengkapan per siswa
   const studentStatus = (s: Student) => {
     const cls = activeClasses.find(c => c.id === s.classroomId);
-    const expectedSubjs = cls ? activeSubjects.filter(m => m.program === cls.program) : [];
-    const filledGrades = expectedSubjs.filter(m => {
+    const expectedSubjs = byClass.get(s.classroomId) || [];
+    // Kelengkapan dihitung dari daftar mapel hasil Mapping Tampilan Rapor, bukan seluruh mapel di database.
+    const filledSet = new Set(expectedSubjs.filter(m => {
       const g = data.grades.find(item => item.studentId === s.id && item.subjectId === m.id && item.semester === semester);
       return g?.score != null && !!g.description.trim();
-    }).length;
+    }).map(m => m.id));
+    const missing = expectedSubjs.filter(m => !filledSet.has(m.id)).map(m => m.reportName || m.name);
     const hr = data.homeroom.find(h => h.studentId === s.id && h.semester === semester);
     const hasNote = Boolean(hr?.note?.trim());
     const latestPublished = activeReports
       .filter(r => r.studentId === s.id && r.status === "PUBLISHED")
       .sort((a, b) => b.revision - a.revision)[0];
     const revisionReason = data.revisions?.[s.id];
-    const readyToGenerate = expectedSubjs.length > 0 && filledGrades === expectedSubjs.length && hasNote && Boolean(s.nisn) && (!latestPublished || Boolean(revisionReason));
-    return { cls, expectedCount: expectedSubjs.length, filledGrades, hasNote, latestPublished, revisionReason, readyToGenerate };
+    const readyToGenerate = expectedSubjs.length > 0 && filledSet.size === expectedSubjs.length && hasNote && Boolean(s.nisn) && (!latestPublished || Boolean(revisionReason));
+    return { cls, expectedCount: expectedSubjs.length, filledGrades: filledSet.size, missing, hasNote, latestPublished, revisionReason, readyToGenerate };
   };
 
   // 1. Progres per Jenjang Paket
   const packageRows = programs.map(p => {
     const classes = activeClasses.filter(c => c.program === p);
     const students = activeStudents.filter(s => classes.some(c => c.id === s.classroomId));
-    const subjs = activeSubjects.filter(m => m.program === p);
-    const expected = students.length * subjs.length;
-    const filled = expected ? students.reduce((sum, s) => sum + subjs.filter(m => {
-      const g = data.grades.find(x => x.studentId === s.id && x.subjectId === m.id && x.semester === semester);
-      return g?.score != null && !!g.description.trim();
-    }).length, 0) : 0;
+    const statuses = students.map(studentStatus);
+    const expected = statuses.reduce((sum, s) => sum + s.expectedCount, 0);
+    const filled = statuses.reduce((sum, s) => sum + s.filledGrades, 0);
     const noted = students.filter(s => data.homeroom.some(h => h.studentId === s.id && h.semester === semester && h.note.trim())).length;
     const pub = students.filter(s => activeReports.some(r => r.studentId === s.id && r.status === "PUBLISHED")).length;
     return {
@@ -114,7 +137,7 @@ export function ReportsPanel({
   // 2. Progres per Kelas
   const classRows = filteredClasses.map(c => {
     const members = activeStudents.filter(s => s.classroomId === c.id);
-    const subjs = activeSubjects.filter(m => m.program === c.program);
+    const subjs = byClass.get(c.id) || [];
     const expected = members.length * subjs.length;
     const filled = expected ? members.reduce((sum, s) => sum + subjs.filter(m => {
       const g = data.grades.find(x => x.studentId === s.id && x.subjectId === m.id && x.semester === semester);
@@ -138,7 +161,7 @@ export function ReportsPanel({
     .map(u => {
       const pairs: { classroom: Classroom; subject: Subject }[] = [];
       for (const c of filteredClasses) {
-        for (const s of activeSubjects.filter(m => m.program === c.program)) {
+        for (const s of byClass.get(c.id) || []) {
           const explicit = data.assignments.find(a => a.classroomId === c.id && a.subjectId === s.id);
           const ownerId = explicit?.userId || s.teacherId;
           if (ownerId === u.id) pairs.push({ classroom: c, subject: s });
@@ -257,13 +280,34 @@ export function ReportsPanel({
               </div>
             </div>
 
-            {matrixClass && matrixSubjects.length > 0 ? (
+            {matrixClass && (
+              <div className="grade-context-bar" style={{ margin: 0 }}>
+                <div className="grade-context-meta">
+                  <span>Mapel dipakai: <strong>{matrixDigest.used}</strong></span>
+                  <span>Dikecualikan dari rapor: <strong>{matrixDigest.excluded}</strong></span>
+                  <span>Nilai di luar mapping: <strong>{matrixDigest.stray}</strong></span>
+                  <span>Urutan &amp; nama: <strong>mengikuti Mapping Tampilan Rapor</strong></span>
+                </div>
+                <span className="muted" style={{ fontSize: 11 }}>
+                  {matrixDigest.excluded > 0
+                    ? `${matrixDigest.excluded} mapel tidak ikut tercetak.${matrixDigest.stray > 0
+                        ? ` ${matrixDigest.stray} nilai pada ${matrixDigest.straySubjects} mapel tersebut tidak dihitung di sini.`
+                        : " Tidak ada nilai tersimpan di luar mapping."}`
+                    : "Seluruh mapel rombel ini ikut tercetak pada rapor."}
+                </span>
+              </div>
+            )}
+
+            {matrixClass && matrixSubjects.length > 0 && matrixStudents.length > 0 ? (
               <>
                 <div>
                   <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap", marginBottom: 10 }}>
                     <div>
                       <strong style={{ display: "block", fontSize: 14, marginBottom: 4 }}>Status Penilaian Oleh Guru Mapel</strong>
-                      <p className="muted" style={{ margin: 0, fontSize: 12 }}>Pantau jumlah nilai rapor dan deskripsi yang sudah diisi per mata pelajaran pada rombel terpilih.</p>
+                      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
+                        Nama, urutan, kelompok dan SKK diambil dari Mapping Tampilan Rapor, sehingga daftar ini sama persis
+                        dengan yang akan tercetak pada rapor.
+                      </p>
                     </div>
                     {matrixClass && <span className="badge neutral">{matrixClass.name}</span>}
                   </div>
@@ -273,7 +317,8 @@ export function ReportsPanel({
                         <tr>
                           <th style={{ width: 56 }}>No</th>
                           <th>Nama Mapel</th>
-                          <th>Rombel</th>
+                          <th style={{ textAlign: "center", minWidth: 86 }} title="Nomor urut pada rapor">Posisi</th>
+                          <th style={{ minWidth: 150 }}>Kelompok · SKK</th>
                           <th style={{ textAlign: "center", minWidth: 140 }}>Nilai Rapor</th>
                           <th style={{ textAlign: "center", minWidth: 140 }}>Deskripsi</th>
                         </tr>
@@ -293,8 +338,24 @@ export function ReportsPanel({
                           return (
                             <tr key={subj.id}>
                               <td data-label="No" className="ta-no-cell">{i + 1}</td>
-                              <td data-label="Nama Mapel"><strong>{subj.reportName || subj.name}</strong></td>
-                              <td data-label="Rombel">{matrixClass?.name || "—"}</td>
+                              <td data-label="Nama Mapel">
+                                <strong>{subj.reportName || subj.name}</strong>
+                                <small className="cell-sub">
+                                  {[
+                                    subj.reportName && subj.reportName !== subj.name ? `Nama sumber: ${subj.name}` : "",
+                                    subj.source === "dapodik" ? "Dapodik" : "Penambahan lokal",
+                                    subj.code ? `Kode ${subj.code}` : ""
+                                  ].filter(Boolean).join(" · ")}
+                                </small>
+                              </td>
+                              <td data-label="Posisi" style={{ textAlign: "center" }}>
+                                <strong style={{ fontSize: 14 }}>{i + 1}</strong>
+                                <small className="cell-sub">{subj.order ? `urut mapping #${subj.order}` : "urut acuan kementerian"}</small>
+                              </td>
+                              <td data-label="Kelompok">
+                                <span className="badge neutral">{orderGroup(subj)}</span>
+                                <small className="cell-sub">SKK {subj.skk}</small>
+                              </td>
                               <td data-label="Nilai Rapor" style={{ textAlign: "center" }}>
                                 <div style={{ display: "grid", gap: 4, justifyItems: "center" }}>
                                   <span className={`badge ${nilaiDone ? "green" : "red"}`} style={!nilaiDone ? { background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" } : undefined}>{nilaiCount}/{total}</span>
@@ -349,8 +410,18 @@ export function ReportsPanel({
             ) : (
               <div className="empty">
                 <div className="empty-icon"><FileText size={26} strokeWidth={1.5} /></div>
-                <h3>Belum ada data rombel atau mata pelajaran</h3>
-                <p>Pilih rombel untuk melihat kelengkapan dan nilai siswa.</p>
+                <h3>
+                  {!matrixClass ? "Belum ada data rombel atau mata pelajaran"
+                    : !matrixSubjects.length ? "Rombel ini tidak memakai mata pelajaran apa pun"
+                    : "Rombel ini belum memiliki warga belajar"}
+                </h3>
+                <p>
+                  {!matrixClass
+                    ? "Pilih rombel untuk melihat kelengkapan, urutan mapel, dan nilai siswa."
+                    : !matrixSubjects.length
+                      ? "Seluruh mata pelajaran rombel ini sedang dikecualikan dari rapor. Buka menu Mapping Tampilan Rapor untuk mengembalikan mapel yang dibutuhkan."
+                      : "Tambahkan warga belajar pada rombel ini agar status penilaian dan progres rapornya bisa dihitung."}
+                </p>
               </div>
             )}
           </div>
@@ -534,12 +605,20 @@ export function ReportsPanel({
                         </td>
                         <td data-label="Rombel">{className(s.classroomId)}</td>
                         <td data-label="Kelengkapan">
-                          <span className={`badge ${st.filledGrades === st.expectedCount && st.expectedCount > 0 ? "green" : "amber"}`}>
+                          <span
+                            className={`badge ${st.filledGrades === st.expectedCount && st.expectedCount > 0 ? "green" : "amber"}`}
+                            title={st.missing.length ? `Belum lengkap: ${st.missing.join(", ")}` : "Seluruh mapel pada mapping sudah lengkap"}
+                          >
                             Mapel {st.filledGrades}/{st.expectedCount}
                           </span>{" "}
                           <span className={`badge ${st.hasNote ? "green" : "neutral"}`}>
                             {st.hasNote ? "Wali siap" : "Wali kosong"}
                           </span>
+                          {!!st.missing.length && (
+                            <small className="cell-sub">
+                              Belum: {st.missing.slice(0, 3).join(", ")}{st.missing.length > 3 ? ` +${st.missing.length - 3} mapel lagi` : ""}
+                            </small>
+                          )}
                         </td>
                         <td data-label="Status">
                           <span className={`badge ${st.revisionReason ? "amber" : st.latestPublished ? "green" : st.readyToGenerate ? "blue" : "neutral"}`}>
