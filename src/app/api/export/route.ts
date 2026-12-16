@@ -114,7 +114,15 @@ export async function GET(req: NextRequest) {
     };
     const sanitizedRows = rows.map(r => r.map(safeCell));
     const headerRow = headers.map(value => ({ value, fontWeight: "bold" as const, backgroundColor: "#3267E3", textColor: "#FFFFFF", height: 25 }));
+    const semester = data.institution.semester || "";
+    const year = semester.match(/(\d{4})/)?.[1] || new Date().getFullYear().toString();
+    const semCode = `${year}${/genap|2/i.test(semester) ? "2" : "1"}`;
+    const cls = classroom ? data.classrooms.find(c => c.id === classroom) : undefined;
+    const subj = subjectId ? data.subjects.find(s => s.id === subjectId) : undefined;
+    const labelMap: Record<string,string> = { template: "template-nilai", "nis-template": "template-nis", gtk: "template-gtk", attendance: "rekap-kehadiran", leger: "leger", "leger-detail": "leger-detail" };
+    const parts = [labelMap[type] || type, cls ? `paket-${cls.program}` : "pkbm", cls?.name, subj?.name, semCode];
+    const fileName = parts.filter(Boolean).join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") + ".xlsx";
     const buffer = await writeExcelFile([headerRow, ...sanitizedRows], { sheet: type === "template" ? "Nilai" : type === "attendance" ? "Kehadiran" : type === "gtk" ? "GTK" : "Leger", stickyRowsCount: 1, columns: headers.map(h => ({ width: ["DESKRIPSI", "CATATAN"].includes(h) ? 65 : h.includes("ID_") ? 42 : 24 })), orientation: "landscape" }).toBuffer();
-    return new NextResponse(new Uint8Array(buffer), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${type}-pkbm.xlsx"`, "Cache-Control": "no-store" } });
+    return new NextResponse(new Uint8Array(buffer), { headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${fileName}"`, "Cache-Control": "no-store" } });
   } catch (e) { return NextResponse.json({ error: errorMessage(e) }, { status: 400 }); }
 }

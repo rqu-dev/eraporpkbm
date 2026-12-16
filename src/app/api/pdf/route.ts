@@ -41,8 +41,18 @@ export async function GET(req: NextRequest) {
         margin: { top: `${opts.marginTop ?? 20}mm`, right: `${opts.marginRight ?? 20}mm`, bottom: `${opts.marginBottom ?? 7}mm`, left: `${opts.marginLeft ?? 20}mm` },
         printBackground: true, preferCSSPageSize: true
       });
+      const first = reports[0]?.snapshot;
+      const semester = first?.institution?.semester || "";
+      const year = semester.match(/(\d{4})/)?.[1] || new Date().getFullYear().toString();
+      const semCode = `${year}${/genap|2/i.test(semester) ? "2" : "1"}`;
+      const clsName = reports.length === 1 ? (first?.classroom?.name || "") : ([...new Set(reports.map(r => r.snapshot.classroom.name))].length === 1 ? reports[0].snapshot.classroom.name : "");
+      const pkg = reports.length === 1 ? (first?.classroom?.program || "") : ([...new Set(reports.map(r => r.snapshot.classroom.program))].length === 1 ? reports[0].snapshot.classroom.program : "");
+      const studentName = reports.length === 1 ? (first?.student?.name || "") : "";
+      const label = type === "transcript" ? "transkrip" : type === "leger" ? "leger" : type === "cover" ? "pelengkap-rapor" : type === "receipt" ? "tanda-terima" : type === "complete" ? "rapor-lengkap" : "rapor";
+      const parts = [label, pkg ? `paket-${pkg}` : "", clsName, studentName, semCode, paper];
+      const fileName = parts.filter(Boolean).join("-").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") + ".pdf";
       audit(user.name, req.nextUrl.searchParams.get("display") === "preview" ? "Pratinjau PDF" : "Unduh PDF", `${type === "transcript" ? "Transkrip " : ""}${reports.length} rapor (${paper.toUpperCase()})`);
-      return new NextResponse(new Uint8Array(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${type}-${paper}-pkbm.pdf"`, "Cache-Control": "no-store" } });
+      return new NextResponse(new Uint8Array(pdf), { headers: { "Content-Type": "application/pdf", "Content-Disposition": `attachment; filename="${fileName}"`, "Cache-Control": "no-store" } });
     } finally { await browser.close(); }
   } catch (e) {
     const message = errorMessage(e);
