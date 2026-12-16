@@ -61,6 +61,16 @@ export function ReportsPanel({
   const [search, setSearch] = useState("");
   const [programFilter, setProgramFilter] = useState("");
   const canGenerate = ["admin", "wali", "kepala"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
+  const canRevise = ["admin", "kepala", "tutor", "wali"].includes(data.user.role);
+  async function openRevisionClass(classroomIdTarget: string, classroomName: string) {
+    const reason = window.prompt(`Alasan buka revisi untuk seluruh rapor terbit di ${classroomName}:`, "Perbaikan nilai/deskripsi rapor.");
+    if (reason === null) return;
+    if (!reason.trim()) {
+      await confirmAction({ title: "Alasan revisi wajib diisi", description: "Tuliskan alasan revisi agar perubahan tercatat.", variant: "warning", confirmText: "Mengerti" });
+      return;
+    }
+    await onAct({ action: "open-revision-class", classroomId: classroomIdTarget, semester, reason: reason.trim() }, `Revisi rapor kelas ${classroomName} dibuka. Nilai yang terkunci sekarang bisa diedit.`);
+  }
   const packageClasses = activeClasses.filter(c => !programFilter || c.program === programFilter);
   const selectedClass = packageClasses.find(c => c.id === classroomId);
   const filteredClasses = packageClasses.filter(c => !classroomId || c.id === classroomId);
@@ -239,6 +249,16 @@ export function ReportsPanel({
                 }}
               >
                 <CheckCircle2 size={15} />Generate Rapor Rombel
+              </button>
+            )}
+            {canRevise && selectedClass && (
+              <button
+                type="button"
+                className="button secondary"
+                disabled={busy}
+                onClick={() => void openRevisionClass(selectedClass.id, selectedClass.name)}
+              >
+                <RotateCcw size={15} />Buka Revisi Kelas
               </button>
             )}
             <button type="button" className="button secondary" onClick={() => onNavigatePrint(classroomId)}>
@@ -511,6 +531,16 @@ export function ReportsPanel({
                             Generate
                           </button>
                         )}
+                        {canRevise && r.pubCount > 0 && (
+                          <button
+                            type="button"
+                            className="button tiny secondary"
+                            disabled={busy}
+                            onClick={() => void openRevisionClass(r.classroom.id, r.classroom.name)}
+                          >
+                            <RotateCcw size={13} />Buka Revisi Kelas
+                          </button>
+                        )}
                         <button type="button" className="button tiny secondary" onClick={() => { setClassroom(r.classroom.id); setTab("students"); }}>
                           Detail siswa
                         </button>
@@ -649,11 +679,7 @@ export function ReportsPanel({
                                 <a className="button tiny secondary" target="_blank" href={`/cetak?student=${s.id}&type=transcript`}>
                                   Transkrip
                                 </a>
-                                {["admin", "kepala", "tutor", "wali"].includes(data.user.role) && !st.revisionReason && (
-                                  <button type="button" className="button tiny secondary" disabled={busy} onClick={() => onReportAction(st.latestPublished!, "revise")}>
-                                    Buka Revisi
-                                  </button>
-                                )}
+
                               </>
                             )}
                             {data.user.role === "admin" && (

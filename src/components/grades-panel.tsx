@@ -52,15 +52,6 @@ export function GradesPanel({
 }) {
   const isAdmin = data.user.role === "admin";
   const canRevise = ["admin", "kepala", "tutor", "wali"].includes(data.user.role);
-  async function openRevision(studentId: string) {
-    const reason = window.prompt("Alasan revisi rapor (wajib diisi):", "Perbaikan nilai/deskripsi rapor.");
-    if (reason === null) return;
-    if (!reason.trim()) {
-      await confirmAction({ title: "Alasan revisi wajib diisi", description: "Tuliskan alasan revisi agar perubahan tercatat.", variant: "warning", confirmText: "Mengerti" });
-      return;
-    }
-    await onAct({ action: "open-revision", studentId, semester, reason: reason.trim() }, "Revisi rapor dibuka. Nilai dapat diperbaiki lalu rapor diterbitkan ulang.");
-  }
   async function openRevisionClass() {
     if (!selectedClass) return;
     const reason = window.prompt("Alasan buka revisi untuk seluruh siswa terkunci di kelas ini:", "Perbaikan nilai/deskripsi rapor.");
@@ -571,7 +562,7 @@ export function GradesPanel({
                               <div className="stack" style={{ gap: 6, alignItems: 'flex-start' }}>
                                 <span className="badge neutral"><Lock size={11} />Terkunci rapor</span>
                                 {canRevise && !data.revisions?.[s.id] ? (
-                                  <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void openRevision(s.id)}>Buka Revisi</button>
+                                  <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void openRevisionClass()}>Buka Revisi Kelas</button>
                                 ) : !data.revisions?.[s.id] ? (
                                   <small className="muted">Minta admin buka revisi</small>
                                 ) : null}
@@ -642,7 +633,7 @@ export function GradesPanel({
                           {locked ? (
                             <div className="stack" style={{ gap: 6, alignItems: 'flex-start' }}>
                               <span className="badge neutral"><Lock size={11} />Terkunci rapor</span>
-                              {canRevise && !data.revisions?.[s.id] && <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void openRevision(s.id)}>Buka Revisi</button>}
+                              {canRevise && !data.revisions?.[s.id] && <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void openRevisionClass()}>Buka Revisi Kelas</button>}
                             </div>
                           ) : data.revisions?.[s.id] ? (
                             <span className="badge purple">Revisi dibuka</span>
@@ -731,7 +722,7 @@ export function GradesPanel({
                               )}
                             </div>
                           ) : locked && canRevise && !data.revisions?.[s.id] ? (
-                            <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void openRevision(s.id)}>Buka Revisi</button>
+                            <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void openRevisionClass()}>Buka Revisi Kelas</button>
                           ) : locked ? (
                             <span className="muted">Minta admin buka revisi</span>
                           ) : null}
