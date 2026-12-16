@@ -125,7 +125,50 @@ export function PrintCenterPanel({
       const noNote = classStudents.filter(s => !data.homeroom.some(h => h.studentId === s.id && h.semester === semester && h.note.trim())).length;
       if (noNote > 0) prePrintIssues.push(`${noNote} siswa catatan wali kelas masih kosong`);
     }
-    if (mode === "supplement") {
+    if (mode === "receipt") {
+    return (
+      <div className="stack">
+        <section className="card">
+          <div className="card-heading">
+            <div>
+              <h2 style={{ letterSpacing: "0.02em", textTransform: "uppercase", fontSize: "14px" }}>Cetak Tanda Terima Rapor</h2>
+              <p>Pilih kelas lalu unduh atau cetak tanda terima rapor.</p>
+            </div>
+          </div>
+          <div className="form-panel">
+            <div className="supplement-class-row">
+              <label style={{ flex: "1 1 280px" }}>
+                Pilih Kelas
+                <select value={effectiveClassId} onChange={e => { setClassroom(e.target.value); setSearch(""); }}>
+                  {activeClasses.map(c => (
+                    <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
+                  ))}
+                  {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
+                </select>
+              </label>
+              <div className="button-group" style={{ alignSelf: "flex-end" }}>
+                {hasRoster && (
+                  <>
+                    <a className="button primary" href={`/api/pdf?${buildParams({ type: "receipt", classroom: effectiveClassId })}`}>
+                      <Download size={15} />Unduh PDF Tanda Terima
+                    </a>
+                    <a className="button secondary" target="_blank" href={`/cetak?${buildParams({ type: "receipt", classroom: effectiveClassId })}`}>
+                      <Printer size={15} />Cetak / Pratinjau
+                    </a>
+                  </>
+                )}
+              </div>
+            </div>
+            <div className="field-note" style={{ marginTop: 10 }}>
+              <strong>{selectedClass?.name || "-"}</strong> · {classStudents.length} siswa · {publishedInClass.length} rapor terbit.
+            </div>
+          </div>
+        </section>
+      </div>
+    );
+  }
+
+  if (mode === "supplement") {
       const noPhoto = classStudents.filter(s => !s.photo).length;
       if (noPhoto > 0) prePrintIssues.push(`${noPhoto} siswa belum memiliki pas foto 3×4 (akan dicetak kotak kosong)`);
     }
