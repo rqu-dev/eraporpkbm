@@ -822,7 +822,33 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           const pub = members.filter(s => activeReports.some(r => r.studentId === s.id && r.status === "PUBLISHED")).length;
           return { classroom: c, members: members.length, gradePct: exp ? Math.round((filled / exp) * 100) : 0, noted, pub };
         });
-        return <>
+        const nextActions = [
+          { title: "Profil PKBM", sub: "Identitas & penandatangan", done: !!data.institution.npsn && !!data.institution.head, to: "settings" as View },
+          { title: "Data akademik", sub: "Rombel, warga, mapel", done: !!activeStudents.length && mappedSubjectCount > 0, to: "classrooms" as View },
+          { title: "Input nilai", sub: "Nilai & capaian lengkap", done: activeGrades.length === expectedCount && expectedCount > 0, to: (isAdmin ? "reports" : "grades") as View },
+          { title: "Terbitkan rapor", sub: "Generate & cetak", done: published > 0 && published === activeStudents.length, to: "reports" as View }
+        ];
+        const doneActions = nextActions.filter(a => a.done).length;
+        const attention = classProgressRows.filter(r => r.gradePct < 100 || r.pub < r.members).length;
+        return <div className="dashboard-clean">
+
+          <section className="dash-hero card">
+            <div className="dash-hero-main">
+              <div className="dash-hero-badge"><span className="live-dot" />Ringkasan semester</div>
+              <h2>Dashboard Ruang Rapor</h2>
+              <p>Pantau progres nilai, kelengkapan data, dan penerbitan rapor dalam satu tampilan yang rapi.</p>
+              <div className="dash-hero-chips">
+                <span className="dash-chip"><strong>{activeClasses.length}</strong> rombel</span>
+                <span className="dash-chip"><strong>{activeStudents.length}</strong> warga belajar</span>
+                <span className="dash-chip"><strong>{completion}%</strong> nilai terisi</span>
+                <span className="dash-chip"><strong>{published}</strong> rapor terbit</span>
+              </div>
+            </div>
+            <div className="dash-hero-actions">
+              <button type="button" className="button primary" onClick={() => navigate("reports")}><FileCheck2 size={15} />Status Penilaian</button>
+              <button type="button" className="button secondary" onClick={() => navigate(isAdmin ? "students" : "grades")}><ArrowRight size={15} />{isAdmin ? "Kelola Data" : "Input Nilai"}</button>
+            </div>
+          </section>
 
           <section className="metrics">
             <Metric icon={Users} label="Warga belajar" value={activeStudents.length} subtitle={`${activeClasses.length} rombel · ${maleCount} L / ${femaleCount} P`} color="blue" />
@@ -834,37 +860,45 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           <div className="dashboard-columns">
             <section className="card">
               <div className="card-heading">
-                <div><h2>Progres per Kelas</h2><p>Ringkas kelengkapan nilai dan rapor terbit.</p></div>
+                <div>
+                  <h2>Progres per Kelas</h2>
+                  <p>{attention > 0 ? `${attention} rombel masih perlu perhatian.` : "Semua rombel sudah lengkap."}</p>
+                </div>
                 <button className="text-button" onClick={() => navigate("reports")}>Lihat detail <ArrowRight size={14} /></button>
               </div>
               {classProgressRows.length ? (<>
-                <div className="table-scroll">
-                  <table className="responsive-table">
-                    <thead><tr><th>Rombel</th><th>Nilai</th><th>Catatan Wali</th><th>Rapor Terbit</th><th /></tr></thead>
-                    <tbody>
-                      {classProgressRows.slice((Math.min(dashClassPage, Math.max(1, Math.ceil(classProgressRows.length / dashClassPageSize))) - 1) * dashClassPageSize, Math.min(dashClassPage, Math.max(1, Math.ceil(classProgressRows.length / dashClassPageSize))) * dashClassPageSize).map(r => (
-                        <tr key={r.classroom.id}>
-                          <td data-label="Rombel"><strong>{r.classroom.name}</strong><small className="cell-sub">Paket {r.classroom.program} · {r.members} warga</small></td>
-                          <td data-label="Nilai" style={{ minWidth: 140 }}>
-                            <div style={{ display: "grid", gap: 4 }}>
-                              <strong style={{ fontSize: 12 }}>{r.gradePct}%</strong>
-                              <div className="progress-track"><span style={{ width: `${r.gradePct}%`, background: r.gradePct >= 100 ? "var(--primary)" : r.gradePct > 0 ? "var(--amber)" : "var(--border)" }} /></div>
-                            </div>
-                          </td>
-                          <td data-label="Catatan Wali">{r.noted}/{r.members}</td>
-                          <td data-label="Rapor Terbit"><Badge color={r.pub === r.members && r.members > 0 ? "blue" : "amber"}>{r.pub}/{r.members}</Badge></td>
-                          <td data-label="Aksi"><button type="button" className="text-button" onClick={() => { navigate("reports"); setClassroom(r.classroom.id); }}>Buka</button></td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                <div className="dash-class-list">
+                  {classProgressRows.slice((Math.min(dashClassPage, Math.max(1, Math.ceil(classProgressRows.length / dashClassPageSize))) - 1) * dashClassPageSize, Math.min(dashClassPage, Math.max(1, Math.ceil(classProgressRows.length / dashClassPageSize))) * dashClassPageSize).map(r => (
+                    <button type="button" key={r.classroom.id} className="dash-class-row" onClick={() => { navigate("reports"); setClassroom(r.classroom.id); }}>
+                      <div className="dash-class-main">
+                        <div className="dash-class-title">
+                          <strong>{r.classroom.name}</strong>
+                          <span className="muted">Paket {r.classroom.program} · {r.members} warga</span>
+                        </div>
+                        <div className="dash-class-meta">
+                          <span className={`dash-pill ${r.pub === r.members && r.members > 0 ? "ok" : "warn"}`}>Rapor {r.pub}/{r.members}</span>
+                          <span className="dash-pill">Catatan wali {r.noted}/{r.members}</span>
+                        </div>
+                      </div>
+                      <div className="dash-class-progress">
+                        <div className="dash-class-progress-head"><span>Nilai lengkap</span><strong>{r.gradePct}%</strong></div>
+                        <div className="progress-track"><span style={{ width: `${r.gradePct}%`, background: r.gradePct >= 100 ? "var(--primary)" : r.gradePct > 0 ? "var(--amber)" : "var(--border)" }} /></div>
+                      </div>
+                      <ChevronRight size={16} className="dash-class-arrow" />
+                    </button>
+                  ))}
                 </div>
               <TablePaginationBar total={classProgressRows.length} page={Math.min(dashClassPage, Math.max(1, Math.ceil(classProgressRows.length / dashClassPageSize)))} pageSize={dashClassPageSize} onPageChange={setDashClassPage} onPageSizeChange={n => { setDashClassPageSize(n); setDashClassPage(1); }} label="rombel" /></>) : <p className="muted padded">Belum ada rombongan belajar aktif.</p>}
             </section>
 
             <section className="card checklist-card">
-              <div className="card-heading"><div><h2>Langkah Berikutnya</h2><p>Cek cepat hal yang perlu diselesaikan.</p></div></div>
-              <div className="checklist compact-checklist">{[{ title: "Profil PKBM", sub: "Identitas & penandatangan", done: !!data.institution.npsn && !!data.institution.head, to: "settings" }, { title: "Data akademik", sub: "Rombel, warga, mapel", done: !!activeStudents.length && mappedSubjectCount > 0, to: "classrooms" }, { title: "Input nilai", sub: "Nilai & capaian lengkap", done: activeGrades.length === expectedCount && expectedCount > 0, to: isAdmin ? "reports" : "grades" }, { title: "Terbitkan rapor", sub: "Generate & cetak", done: published > 0 && published === activeStudents.length, to: "reports" }].map((item, i) => <button className="checklist-item" onClick={() => navigate(item.to as View)} key={item.title}><span className={`step-circle ${item.done ? "done" : ""}`}>{item.done ? <Check size={13} /> : i + 1}</span><span><strong>{item.title}</strong><small>{item.sub}</small></span><ChevronRight size={14} /></button>)}</div>
+              <div className="card-heading">
+                <div>
+                  <h2>Langkah Berikutnya</h2>
+                  <p>{doneActions}/{nextActions.length} langkah selesai.</p>
+                </div>
+              </div>
+              <div className="checklist compact-checklist">{nextActions.map((item, i) => <button className="checklist-item" onClick={() => navigate(item.to)} key={item.title}><span className={`step-circle ${item.done ? "done" : ""}`}>{item.done ? <Check size={13} /> : i + 1}</span><span><strong>{item.title}</strong><small>{item.sub}</small></span><ChevronRight size={14} /></button>)}</div>
               <div className="checklist-footer"><ShieldCheck size={15} /><button className="text-button" onClick={() => navigate("reports")}>Buka Status Penilaian <ArrowRight size={13} /></button></div>
             </section>
           </div>
@@ -880,7 +914,8 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
               <div className="card-heading"><div><h2>Aktivitas Terbaru</h2><p>Perubahan terakhir di sistem.</p></div><button className="text-button" onClick={() => navigate("profile")}>Semua <ArrowRight size={14} /></button></div>
               <div className="activity-list">{data.audit.slice(0, 5).map((a, i) => <div className="activity-item" key={a.id}><span className={`activity-dot dot-${i % 3}`} /><div><strong>{a.action}</strong><p>{a.actor} <span>·</span> {a.detail}</p></div><time suppressHydrationWarning>{new Date(a.at).toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", timeZone: "Asia/Jakarta" })}</time></div>)}{!data.audit.length && <p className="muted padded">Belum ada aktivitas.</p>}</div>
             </section>
-          </div>        </>;
+          </div>
+        </div>;
       })())}
 
       {view === "students" && <section className="card"><input ref={batchPhotoInput} type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={e => { void uploadBatchPhotos(e.target.files); e.target.value = ""; }} /><input ref={nisInput} type="file" hidden accept=".xlsx,.xls,.csv" onChange={e => { void previewNisImport(e.target.files?.[0]); e.target.value = ""; }} /><div className="card-heading"><div><h2>Daftar warga belajar <span className="count-pill">{activeStudents.length}</span></h2><p>Data pada semester aktif · urut abjad A–Z · pas foto 3×4 otomatis tampil pada Pelengkap Rapor</p></div>{isAdmin && <div className="button-group"><a className="button secondary" href="/api/export?type=nis-template"><FileSpreadsheet size={15} />Template NIS</a><button type="button" className="button secondary" disabled={busy} onClick={() => nisInput.current?.click()}><Upload size={15} />Impor Update NIS</button><button type="button" className="button secondary" disabled={busy} onClick={() => batchPhotoInput.current?.click()} title="Nama file foto sesuai NISN/NIS, misal 0143776310.jpg"><Plus size={15} />Foto Massal (NISN)</button>{addButton("students", "Tambah lokal")}</div>}</div>{filters()}<div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th style={{ width: 58 }}>NO</th><th>Nama warga belajar</th><th>NISN / NIS</th><th>Paket</th><th>Rombel</th><th>Sumber</th><th /></tr></thead><tbody>{pagedStudents.map((s, idx) => <tr key={s.id}><td data-label="No" className="ta-no-cell">{studentStartIdx + idx + 1}</td><td data-label="Warga belajar"><div className="table-person">{s.photo ? <img src={s.photo} alt="" style={{ width: 34, height: 42, objectFit: "cover", borderRadius: 7, border: "1px solid var(--border)", flexShrink: 0 }} /> : <span className={`person-avatar ${s.gender === "P" ? "pink" : ""}`}>{s.name.slice(0, 2).toUpperCase()}</span>}<div><strong>{s.name}</strong><small>{s.gender === "L" ? "Laki-laki" : "Perempuan"}{s.photo ? " · Foto siap" : ""}</small></div></div></td><td data-label="NISN / NIS">{s.nisn || "Belum diisi"}<small className="cell-sub">{s.nis || "—"}</small></td><td data-label="Paket"><Badge color="blue">Paket {data.classrooms.find(c => c.id === s.classroomId)?.program}</Badge></td><td data-label="Rombel">{className(s.classroomId)}</td><td data-label="Sumber"><Badge color={s.source === "dapodik" ? "green" : "neutral"}>{s.source === "dapodik" ? "Dapodik" : "Input lokal"}</Badge></td><td data-label="Aksi">{isAdmin && <div className="row-actions"><label className="button tiny secondary" style={{ cursor: "pointer", margin: 0 }} title="Unggah pas foto 3×4 (maks 350 KB)">Foto<input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e => { void uploadSinglePhoto(s, e.target.files?.[0]); e.target.value = ""; }} /></label>{editButton("students", s)}{s.source !== "dapodik" && <button type="button" className="icon-button danger-icon" title="Hapus warga belajar lokal" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("students", s.id, `Hapus Warga Belajar ${s.name}?`, "Data warga belajar lokal yang belum memiliki catatan nilai atau rapor akan dihapus permanen.", `${s.name} · ${className(s.classroomId)}`, "Warga belajar lokal dihapus.")}><Trash2 size={15} /></button>}</div>}</td></tr>)}</tbody></table></div>{!filteredStudents.length && <Empty icon={Users} title="Belum ada warga belajar" description="Sinkronkan Dapodik atau tambahkan data lokal untuk memulai. Data lokal tidak dianggap sebagai hasil sinkronisasi." />}<TablePaginationBar total={filteredStudents.length} page={safeStudentPage} pageSize={studentPageSize} onPageChange={setStudentPage} onPageSizeChange={n => { setStudentPageSize(n); setStudentPage(1); }} label="warga belajar" />
