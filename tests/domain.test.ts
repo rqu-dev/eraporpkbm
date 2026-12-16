@@ -497,7 +497,7 @@ test("versi referensi kurikulum, rubrik kokurikuler, revisi, portal, dan verifik
   assert.equal(resubmitted.status, "PUBLISHED");
   const latest = get<Report>("reports", resubmitted.id)!;
   assert.match(reportHtml(latest), /Keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa/);
-  assert.match(reportHtml(latest), /QR verifikasi rapor/);
+  assert.match(reportHtml(latest, { qrCode: true }), /QR verifikasi rapor/);
   for (const group of ["Pemberdayaan", "Keterampilan"] as const) {
     const sample = structuredClone(latest);
     const grade = sample.snapshot.grades[0];
@@ -772,7 +772,8 @@ test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per k
   assert.match(rHtmlWithNip, /NIP 198501012010011009/);
 
   const lHtml = legerHtml([sample], { waliNames: { [sample.snapshot.classroom.waliId]: "Hj. Wali Uji, S.Pd." } });
-  assert.match(lHtml, /LEGER NILAI FINAL PER ROMBEL/);
+  assert.match(lHtml, /LEGER NILAI/);
+  assert.doesNotMatch(lHtml, />Keputusan</);
   assert.match(lHtml, /Admin Uji/); // snapshot terbit stabil
   assert.doesNotMatch(lHtml, /\bNIP\b/);
   assert.match(lHtml, /Rata-rata Kelas/);
@@ -785,7 +786,7 @@ test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per k
   assert.match(customHtml, /class="signatures"/);
   assert.ok(!customHtml.includes("sig-img"));
   assert.ok(!customHtml.includes(sample.snapshot.waliName));
-  assert.match(customHtml, /Halaman 3/);
+  assert.match(customHtml, /Hal\. 3/);
   assert.match(customHtml, /e-Rapor PKBM v/);
   assert.doesNotMatch(customHtml, /SHA-256 snapshot/);
 });

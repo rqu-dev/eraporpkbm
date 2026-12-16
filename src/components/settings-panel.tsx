@@ -1,5 +1,5 @@
 "use client";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, Award, Building2, Check, CheckCircle2, Database, GraduationCap, HardDriveDownload, Lock, Plus, RotateCcw, ShieldCheck, Sparkles, Trash2, Upload } from "lucide-react";
 import type { Boot } from "@/lib/types";
 import { AiSettingsCard } from "./ai-settings-card";
@@ -30,6 +30,12 @@ export function SettingsPanel({
   const [lockDate, setLockDate] = useState(data.gradingLock?.lockDate || "");
   const [lockNote, setLockNote] = useState(data.gradingLock?.note || "");
   const [lockedClassIds, setLockedClassIds] = useState<string[]>(data.gradingLock?.lockedClassIds || []);
+  useEffect(() => {
+    setLockGlobal(Boolean(data.gradingLock?.locked));
+    setLockDate(data.gradingLock?.lockDate || "");
+    setLockNote(data.gradingLock?.note || "");
+    setLockedClassIds(data.gradingLock?.lockedClassIds || []);
+  }, [data.gradingLock?.locked, data.gradingLock?.lockDate, data.gradingLock?.note, JSON.stringify(data.gradingLock?.lockedClassIds || [])]);
   const ekskulList = data.extracurricularCatalog || [];
   const ekskulAssignments = data.extracurricularAssignments || [];
   const [coachUserId, setCoachUserId] = useState("");

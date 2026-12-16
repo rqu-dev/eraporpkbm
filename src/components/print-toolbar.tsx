@@ -17,6 +17,7 @@ export function PrintToolbar({ query, count, isTranscript }: { query: string; co
   const docType = params.get("type") || "report";
   const nipMode = params.get("nipMode") || "hide";
   const sigMode = params.get("sigMode") || "none";
+  const qrCode = params.get("qr") === "1" ? "1" : "0";
   const ksPos = params.get("ksPos") || "bawah-tengah";
   const ml = params.get("ml") || "20";
   const mr = params.get("mr") || "20";
@@ -130,6 +131,13 @@ export function PrintToolbar({ query, count, isTranscript }: { query: string; co
             <select value={sigMode} onChange={e => update("sigMode", e.target.value)}>
               <option value="none">Tanpa Gambar TTD</option>
               <option value="image">Tampilkan Gambar TTD</option>
+            </select>
+          </label>
+          <label>
+            <span>QR Verifikasi</span>
+            <select value={qrCode} onChange={e => update("qr", e.target.value)}>
+              <option value="0">Sembunyikan (default)</option>
+              <option value="1">Tampilkan QR</option>
             </select>
           </label>
           {(docType === "report" || docType === "complete") && (

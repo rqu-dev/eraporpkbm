@@ -292,7 +292,8 @@ function studentClass(id: string) {
   if (!student || !classroom) throw new Error("Warga belajar/rombel tidak ditemukan.");
   return { student, classroom };
 }
-export function assertEditable(studentId: string, semester: string) {
+export function assertEditable(studentId: string, semester: string, user?: Account) {
+  if (user?.role === "admin") return;
   const reports = all<Report>("reports").filter(r => r.studentId === studentId && r.semester === semester);
   if (!reports.length) return;
   const hasPublished = reports.some(r => r.status === "PUBLISHED");
@@ -361,14 +362,14 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
     if (key === "assessments") {
       if (assessment.objectiveId && get<Objective>("objectives", assessment.objectiveId)?.subjectId !== assessment.subjectId) throw new Error("Tujuan pembelajaran tidak sesuai mapel.");
       if (previous && (previous.classroomId !== assessment.classroomId || previous.subjectId !== assessment.subjectId)) throw new Error("Rombel dan mapel asesmen tidak dapat dipindah. Buat asesmen baru.");
-      for (const s of all<Student>("students").filter(s => s.classroomId === classroom.id)) assertEditable(s.id, classroom.semester);
+      for (const s of all<Student>("students").filter(s => s.classroomId === classroom.id)) assertEditable(s.id, classroom.semester, user);
     } else {
       const value = parsed as AssessmentScore;
       if (get<Student>("students", value.studentId)?.classroomId !== classroom.id) throw new Error("Warga belajar bukan anggota rombel asesmen.");
       if (previous && (previous.studentId !== value.studentId || previous.assessmentId !== value.assessmentId)) throw new Error("Identitas hasil asesmen tidak dapat diubah.");
       const match = all<AssessmentScore>("assessmentScores").find(s => s.assessmentId === value.assessmentId && s.studentId === value.studentId);
       if (match && match.id !== id) throw new Error("Hasil asesmen sudah ada. Muat ulang.");
-      assertEditable(value.studentId, classroom.semester);
+      assertEditable(value.studentId, classroom.semester, user);
     }
   }
   if (key === "grades" || key === "homeroom") {
@@ -435,7 +436,7 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
       if (!(user.role === "admin" || ((user.role === "wali" || user.role === "tutor" || user.role === "kepala") && (classroom.waliId === user.id || classroom.tutorId === user.id || isCoach)))) throw new Error("Tidak memiliki penugasan wali kelas/tutor pendamping/pembina ekstrakurikuler.");
     }
     if (previous && (previous.studentId !== value.studentId || previous.semester !== value.semester || (key === "grades" && previous.subjectId !== (value as Grade).subjectId))) throw new Error("Identitas nilai tidak dapat diubah.");
-    assertEditable(value.studentId, value.semester);
+    assertEditable(value.studentId, value.semester, user);
     const match = all<Grade & Homeroom>(key).find(g => g.studentId === value.studentId && g.semester === value.semester && (key !== "grades" || g.subjectId === (value as Grade).subjectId));
     if (match && match.id !== id) throw new Error("Data sudah ada. Muat ulang untuk menyunting.");
   }
@@ -1122,8 +1123,8 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
         const { classroom } = studentClass(grade.studentId);
         const subject = get<Subject>("subjects", grade.subjectId);
         if (!subject || !canTeach(user, subject, classroom, all<Assignment>("assignments"))) throw new Error("Tidak memiliki izin menghapus nilai ini.");
-        assertEditable(grade.studentId, grade.semester);
-        if (isGradingLockedForClass(classroom.id)) throw new Error("Periode input nilai ditutup; nilai tidak dapat dihapus.");
+        assertEditable(grade.studentId, grade.semester, user);
+        if (user.role !== "admin" && isGradingLockedForClass(classroom.id)) throw new Error("Periode input nilai ditutup; nilai tidak dapat dihapus.");
         db().prepare("DELETE FROM records WHERE kind='grades' AND id=?").run(recordId);
         audit(user.name, "Hapus nilai draft", `${subject.name} · ${grade.studentId}`);
         return;
@@ -1137,7 +1138,7 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
           throw new Error("Tidak memiliki izin menghapus asesmen ini.");
         }
         for (const s of all<Student>("students").filter(st => st.classroomId === classroom.id)) {
-          assertEditable(s.id, classroom.semester);
+          assertEditable(s.id, classroom.semester, user);
         }
         if (all<Grade>("grades").some(g => g.calculation?.inputs.some(inp => inp.assessmentId === recordId))) {
           throw new Error("Asesmen ini tercatat pada jejak perhitungan nilai akhir. Perbarui atau hapus nilai akhir terlebih dahulu.");

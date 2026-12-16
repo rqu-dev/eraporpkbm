@@ -54,7 +54,9 @@ export function GradesPanel({
   onTriggerImport: () => void;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
+  const isAdmin = data.user.role === "admin";
   const isPeriodLocked = (() => {
+    if (isAdmin) return false;
     const lock = data.gradingLock;
     if (!lock) return false;
     if (lock.locked) return true;
@@ -65,7 +67,7 @@ export function GradesPanel({
     }
     return false;
   })();
-  const canEdit = !isPeriodLocked && ["tutor", "wali", "kepala"].includes(data.user.role);
+  const canEdit = isAdmin || (!isPeriodLocked && ["tutor", "wali", "kepala"].includes(data.user.role));
   const lockDate = data.gradingLock?.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(data.gradingLock.lockDate) ? data.gradingLock.lockDate : "";
   const daysLeft = lockDate ? Math.ceil((new Date(lockDate + "T23:59:59+07:00").getTime() - Date.now()) / 86400000) : null;
   const deadlineLabel = lockDate
@@ -95,6 +97,7 @@ export function GradesPanel({
   const linkedObjectives = subjectId ? data.objectives.filter(o => o.subjectId === subjectId) : [];
 
   const isLocked = (studentId: string) => {
+    if (isAdmin) return false;
     if (data.reportLockedStudentIds?.includes(studentId)) return true;
     const reports = activeReports.filter(r => r.studentId === studentId);
     if (!reports.length) return false;
@@ -140,6 +143,16 @@ export function GradesPanel({
     };
   }
 
+  function normalizeScoreInput(raw: string) {
+    const mapArabic = (d: string) => String("٠١٢٣٤٥٦٧٨٩".indexOf(d));
+    const mapPersian = (d: string) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(d));
+    return raw
+      .replace(/[٠-٩]/g, mapArabic)
+      .replace(/[۰-۹]/g, mapPersian)
+      .replace(/,/g, ".")
+      .replace(/[^0-9.]/g, "")
+      .replace(/(\..*)\./g, "$1");
+  }
   function updateRemedial(studentId: string, field: "originalScore" | "remedialScore", raw: string) {
     setDrafts(prev => {
       const cur = prev[studentId] || getDraft(studentId);
@@ -172,9 +185,10 @@ export function GradesPanel({
   }
 
   function updateScore(studentId: string, score: string) {
+    const value = normalizeScoreInput(score);
     setDrafts(prev => {
       const cur = prev[studentId] || getDraft(studentId);
-      const updated: DraftValue = { ...cur, score };
+      const updated: DraftValue = { ...cur, score: value };
       if (!cur.manualDescription && (cur.achieved.length || cur.improvement.length)) {
         updated.description = autoCompose(updated);
       }
@@ -525,10 +539,8 @@ export function GradesPanel({
                                 <input
                                   aria-label={`Nilai awal ${s.name}`}
                                   className="inline-score-input"
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  step="0.01"
+                                  type="text"
+                                  inputMode="decimal"
                                   placeholder="Awal"
                                   value={draft.originalScore}
                                   onChange={e => updateRemedial(s.id, "originalScore", e.target.value)}
@@ -536,10 +548,8 @@ export function GradesPanel({
                                 <input
                                   aria-label={`Nilai remedial ${s.name}`}
                                   className="inline-score-input"
-                                  type="number"
-                                  min={0}
-                                  max={100}
-                                  step="0.01"
+                                  type="text"
+                                  inputMode="decimal"
                                   placeholder="Rem"
                                   value={draft.remedialScore}
                                   onChange={e => updateRemedial(s.id, "remedialScore", e.target.value)}
@@ -550,10 +560,8 @@ export function GradesPanel({
                               <input
                                 aria-label={`Nilai ${s.name}`}
                                 className="inline-score-input"
-                                type="number"
-                                min={0}
-                                max={100}
-                                step="0.01"
+                                type="text"
+                                inputMode="decimal"
                                 placeholder="Kosong"
                                 value={draft.score}
                                 onChange={e => updateScore(s.id, e.target.value)}
