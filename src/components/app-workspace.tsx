@@ -828,7 +828,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
             <Metric icon={Users} label="Warga belajar" value={activeStudents.length} subtitle={`${activeClasses.length} rombel · ${maleCount} L / ${femaleCount} P`} color="blue" />
             <Metric icon={GraduationCap} label="Mapel aktif" value={mappedSubjectCount} subtitle={programs.length ? programs.map(p => `Paket ${p}`).join(", ") : "Belum ada paket"} color="purple" />
             <Metric icon={ClipboardCheck} label="Kelengkapan nilai" value={`${completion}%`} subtitle={`${activeGrades.length}/${expectedCount} nilai terisi`} color="amber" />
-            <Metric icon={FileCheck2} label="Rapor terbit" value={published} subtitle={`dari ${activeStudents.length} warga belajar`} color="green" />
+            <Metric icon={FileCheck2} label="Rapor terbit" value={published} subtitle={`dari ${activeStudents.length} warga belajar`} color="blue" />
           </section>
 
           <div className="dashboard-columns">
@@ -848,11 +848,11 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
                           <td data-label="Nilai" style={{ minWidth: 140 }}>
                             <div style={{ display: "grid", gap: 4 }}>
                               <strong style={{ fontSize: 12 }}>{r.gradePct}%</strong>
-                              <div className="progress-track"><span style={{ width: `${r.gradePct}%`, background: r.gradePct >= 100 ? "#16a34a" : r.gradePct > 0 ? "#f59e0b" : "#ef4444" }} /></div>
+                              <div className="progress-track"><span style={{ width: `${r.gradePct}%`, background: r.gradePct >= 100 ? "var(--primary)" : r.gradePct > 0 ? "var(--amber)" : "var(--border)" }} /></div>
                             </div>
                           </td>
                           <td data-label="Catatan Wali">{r.noted}/{r.members}</td>
-                          <td data-label="Rapor Terbit"><Badge color={r.pub === r.members && r.members > 0 ? "green" : "amber"}>{r.pub}/{r.members}</Badge></td>
+                          <td data-label="Rapor Terbit"><Badge color={r.pub === r.members && r.members > 0 ? "blue" : "amber"}>{r.pub}/{r.members}</Badge></td>
                           <td data-label="Aksi"><button type="button" className="text-button" onClick={() => { navigate("reports"); setClassroom(r.classroom.id); }}>Buka</button></td>
                         </tr>
                       ))}

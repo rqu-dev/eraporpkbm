@@ -30,13 +30,13 @@ export function PackageComparisonChart({ items }: { items: PackageMetric[] }) {
             <rect x="0" y="1" width="320" height="6" rx="3" fill="var(--surface-alt)" stroke="var(--border)" strokeWidth="0.6" />
             <rect x="0" y="1" width={Math.max(item.gradePct ? 4 : 0, Math.round((item.gradePct / 100) * 320))} height="6" rx="3" fill="var(--primary)" />
             <rect x="0" y="11" width="320" height="6" rx="3" fill="var(--surface-alt)" stroke="var(--border)" strokeWidth="0.6" />
-            <rect x="0" y="11" width={Math.max(item.publishedPct ? 4 : 0, Math.round((item.publishedPct / 100) * 320))} height="6" rx="3" fill="var(--green)" />
+            <rect x="0" y="11" width={Math.max(item.publishedPct ? 4 : 0, Math.round((item.publishedPct / 100) * 320))} height="6" rx="3" fill="var(--blue)" />
           </svg>
         </div>
       ))}
       <div className="chart-legend-inline">
         <span><i style={{ background: "var(--primary)" }} />Kelengkapan nilai</span>
-        <span><i style={{ background: "var(--green)" }} />Rapor diterbitkan</span>
+        <span><i style={{ background: "var(--blue)" }} />Rapor diterbitkan</span>
       </div>
     </div>
   );
@@ -45,7 +45,7 @@ export function PackageComparisonChart({ items }: { items: PackageMetric[] }) {
 export function ReportStatusDonut({ counts }: { counts: { published: number; reviewed: number; submitted: number; revision: number; draft: number } }) {
   const total = counts.published + counts.reviewed + counts.submitted + counts.revision + counts.draft;
   const segments = [
-    { key: "published", label: "Terbit", value: counts.published, color: "var(--green)" },
+    { key: "published", label: "Terbit", value: counts.published, color: "var(--blue)" },
     { key: "reviewed", label: "Siap terbit (lama)", value: counts.reviewed, color: "var(--primary)" },
     { key: "submitted", label: "Diproses (lama)", value: counts.submitted, color: "var(--amber)" },
     { key: "revision", label: "Revisi", value: counts.revision, color: "var(--purple)" },
