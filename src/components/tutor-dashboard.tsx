@@ -2,7 +2,8 @@
 import { useState } from "react";
 import { AlertTriangle, ArrowRight, Award, BarChart3, BookMarked, BookOpen, CalendarCheck, CheckCircle2, ClipboardCheck, FileCheck2, FileSpreadsheet, FileText, GraduationCap, Printer, Sparkles, TrendingDown, TrendingUp } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
-import { formatPersonName, scoreDisplay } from "@/lib/domain";
+import { canTeach, formatPersonName, mappedSubjects, matchesObjectivePhase, scoreDisplay } from "@/lib/domain";
+import { compareSubjectOrder } from "@/lib/referensi";
 import { ScoreDistributionChart } from "./charts";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
@@ -30,7 +31,7 @@ export function TutorDashboard({
   activeSubjects: Subject[];
   activeReports: Boot["reports"];
   waliClasses: Classroom[];
-  onOpenObjectives: (subjectId: string) => void;
+  onOpenObjectives: (classroomId: string, subjectId: string) => void;
   onOpenGrades: (classroomId: string, subjectId: string) => void;
   onOpenAnalytics: () => void;
   onOpenHomeroom: (classroomId: string, tab: HomeroomStartTab) => void;
@@ -54,10 +55,9 @@ export function TutorDashboard({
   }[] = [];
 
   for (const c of activeClasses) {
-    for (const s of activeSubjects.filter(m => m.program === c.program)) {
-      const hasExplicit = data.assignments.some(a => a.userId === data.user.id && a.classroomId === c.id && a.subjectId === s.id);
-      const isPrimary = s.teacherId === data.user.id;
-      if (!hasExplicit && !isPrimary) continue;
+    const subjects = mappedSubjects(activeSubjects, c, data.classMappings[c.id]).sort((a, b) => compareSubjectOrder(a, b, c.phase));
+    for (const s of subjects) {
+      if (!canTeach(data.user, s, c, data.assignments)) continue;
       const members = activeStudents.filter(st => st.classroomId === c.id);
       const grades = members
         .map(st => data.grades.find(g => g.studentId === st.id && g.subjectId === s.id && g.semester === semester))
@@ -70,7 +70,7 @@ export function TutorDashboard({
         classroom: c,
         subject: s,
         students: members,
-        tpCount: data.objectives.filter(o => o.subjectId === s.id).length,
+        tpCount: data.objectives.filter(o => o.subjectId === s.id && matchesObjectivePhase(o.phase, c.phase)).length,
         sumatifCount: assessments.filter(a => a.type === "Sumatif").length,
         formatifCount: assessments.filter(a => a.type === "Formatif").length,
         filledCount,
@@ -80,11 +80,14 @@ export function TutorDashboard({
     }
   }
 
-  const totalSkk = [...new Map(teachingSlots.map(t => [t.subject.id, t.subject.skk])).values()].reduce((a, b) => a + (Number(b) || 0), 0);
+  const teachingSubjectIds = new Set(teachingSlots.map(t => t.subject.id));
+  const totalSkk = teachingSlots.reduce((total, slot) => total + slot.subject.skk, 0);
   const totalExpected = teachingSlots.reduce((n, t) => n + t.students.length, 0);
   const totalFilled = teachingSlots.reduce((n, t) => n + t.filledCount, 0);
   const overallPct = totalExpected ? Math.round((totalFilled / totalExpected) * 100) : 0;
-  const totalTp = data.objectives.filter(o => activeSubjects.some(s => s.id === o.subjectId)).length;
+  const totalTp = data.objectives.filter(o => teachingSlots.some(slot =>
+    slot.subject.id === o.subjectId && matchesObjectivePhase(o.phase, slot.classroom.phase)
+  )).length;
 
   const allScores = teachingSlots.flatMap(t =>
     t.students.map(st => data.grades.find(g => g.studentId === st.id && g.subjectId === t.subject.id && g.semester === semester)?.score ?? null)
@@ -95,7 +98,7 @@ export function TutorDashboard({
 
   // Data Pemantauan Perkembangan Wali Kelas untuk rombel perwalian terpilih
   const waliSubjects = effectiveWaliClass
-    ? activeSubjects.filter(s => s.program === effectiveWaliClass.program)
+    ? mappedSubjects(activeSubjects, effectiveWaliClass, data.classMappings[effectiveWaliClass.id])
     : [];
   const waliRoster = effectiveWaliClass
     ? activeStudents
@@ -201,7 +204,7 @@ export function TutorDashboard({
           <article className="metric card">
             <div className="metric-top"><span>Beban Mengajar</span><span className="metric-icon blue"><BookOpen size={19} /></span></div>
             <strong>{teachingSlots.length}</strong>
-            <small>{activeSubjects.length} mapel · {totalSkk} SKK</small>
+            <small>{teachingSubjectIds.size} mapel · {totalSkk} SKK</small>
           </article>
           <article className="metric card">
             <div className="metric-top"><span>Tujuan Pembelajaran</span><span className="metric-icon purple"><BookMarked size={19} /></span></div>
@@ -435,7 +438,7 @@ export function TutorDashboard({
                       <td data-label="Rerata"><span className="score-value">{slot.avgScore !== null ? scoreDisplay(slot.avgScore) : "—"}</span></td>
                       <td data-label="Aksi">
                         <div className="row-actions">
-                          <button type="button" className="button tiny secondary" onClick={() => onOpenObjectives(slot.subject.id)}>TP</button>
+                          <button type="button" className="button tiny secondary" onClick={() => onOpenObjectives(slot.classroom.id, slot.subject.id)}>TP</button>
                           <button type="button" className="button tiny primary" onClick={() => onOpenGrades(slot.classroom.id, slot.subject.id)}>
                             Input Nilai <ArrowRight size={12} />
                           </button>

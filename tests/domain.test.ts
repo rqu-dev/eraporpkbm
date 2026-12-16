@@ -983,6 +983,9 @@ test("v1.1: buka/tutup periode input nilai, pas foto siswa pada pelengkap rapor,
   assert.deepEqual(catalog, ["Pramuka", "Desain Grafis"]);
   // Buka / tutup periode input nilai memblokir tutor/wali tetapi tidak memblokir admin
   mutate(admin, "save-grading-lock", { lock: { locked: true, lockDate: "", lockedClassIds: [], note: "Input nilai ditutup sementara." } });
+  const objective = mutate(tutor, "save", { kind: "objectives", record: { subjectId: subject.id, code: "TP-OPEN", description: "Menjelaskan konsep.", criterion: "", experience: "Memahami" } }) as import("../src/lib/types").Objective;
+  const edited = mutate(tutor, "save", { kind: "objectives", record: { ...objective, description: "Menjelaskan konsep dengan contoh." } }) as typeof objective;
+  assert.equal(edited.description, "Menjelaskan konsep dengan contoh.");
   const sem = setting<typeof profile>("institution", profile).semester;
   assert.throws(
     () => mutate(tutor, "save", { kind: "grades", record: { studentId: student.id, subjectId: subject.id, semester: sem, score: 88, description: "Coba ubah saat terkunci" } }),

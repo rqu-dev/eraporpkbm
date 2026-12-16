@@ -112,6 +112,25 @@ export function PrintToolbar({ query, count, isTranscript }: { query: string; co
               <option value="letter">Letter (216 × 279 mm)</option>
             </select>
           </label>
+          <form className="print-margin-form" onSubmit={event => {
+            event.preventDefault();
+            const next = new URLSearchParams(query);
+            new FormData(event.currentTarget).forEach((value, key) => next.set(key, String(value)));
+            window.location.href = `/cetak?${next}`;
+          }}>
+            <fieldset>
+              <legend>Margin manual (mm)</legend>
+              {[
+                ["ml", "Kiri", ml], ["mr", "Kanan", mr],
+                ["mt", "Atas", mt], ["mb", "Bawah", mb]
+              ].map(([key, label, value]) => (
+                <label key={key}>{label}
+                  <input name={key} type="number" min={5} max={50} required defaultValue={value} />
+                </label>
+              ))}
+              <button className="ps-btn ps-btn-secondary" type="submit">Terapkan margin</button>
+            </fieldset>
+          </form>
           <label>
             <span>Watermark</span>
             <select value={params.get("watermark") === "none" ? "none" : "logo"} onChange={e => update("watermark", e.target.value)}>

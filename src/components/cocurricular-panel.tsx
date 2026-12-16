@@ -179,20 +179,7 @@ export function CocurricularPanel({
   const effectiveClassId = activeClasses.find(c => c.id === classroomId)?.id || activeClasses[0]?.id || "";
   const selectedClass = activeClasses.find(c => c.id === effectiveClassId);
 
-  const isPeriodLocked = (() => {
-    if (data.user.role === "admin") return false;
-    const lock = data.gradingLock;
-    if (!lock) return false;
-    if (lock.locked) return true;
-    if (effectiveClassId && lock.lockedClassIds?.includes(effectiveClassId)) return true;
-    if (lock.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(lock.lockDate)) {
-      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
-      if (today > lock.lockDate) return true;
-    }
-    return false;
-  })();
-
-  const canEdit = !isPeriodLocked && (
+  const canEdit = (
     data.user.role === "admin" ||
     ((data.user.role === "wali" || data.user.role === "tutor") && Boolean(selectedClass && selectedClass.waliId === data.user.id))
   );
@@ -972,13 +959,6 @@ export function CocurricularPanel({
             </button>
           )}
         </div>
-
-        {isPeriodLocked && (
-          <div className="field-note" style={{ margin: "0 18px 12px", color: "#92400e", borderColor: "#f59e0b66", background: "#fffbeb" }}>
-            <Lock size={15} />
-            <span><strong>Periode input ditutup:</strong> {data.gradingLock?.note || "Administrator sedang mengunci pengisian data."}</span>
-          </div>
-        )}
 
         {/* Toolbar filter status & cari */}
         <div className="users-toolbar">

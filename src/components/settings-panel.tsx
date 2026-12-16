@@ -280,10 +280,10 @@ export function SettingsPanel({
               <div className="card-heading">
                 <div>
                   <h2>Buka / Tutup Periode Input Nilai</h2>
-                  <p>Kontrol akses pengisian nilai Tutor &amp; kelengkapan Wali Kelas. Administrator tetap dapat menyunting saat terkunci.</p>
+                  <p>Periode ini mengatur input nilai. Tujuan Pembelajaran tetap dapat disunting oleh administrator dan pengampu mapel.</p>
                 </div>
                 <span className={`badge ${lockGlobal ? "amber" : "green"}`}>
-                  {lockGlobal ? "Ditutup (Terkunci)" : lockDate ? `Batas ${lockDate}` : "Terbuka"}
+                  {lockGlobal ? "Input nilai ditutup" : lockDate ? `Batas ${lockDate}` : "Terbuka"}
                 </span>
               </div>
               <form

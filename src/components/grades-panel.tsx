@@ -1,16 +1,13 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { AlertTriangle, ArrowDownToLine, ArrowRight, BookMarked, Check, ClipboardCheck, FileSpreadsheet, Lock, Pencil, RotateCcw, Search, Sparkles, Trash2 } from "lucide-react";
+import { AlertTriangle, ArrowDownToLine, ArrowRight, BookMarked, Check, ClipboardCheck, FileSpreadsheet, Lock, Pencil, Search, Sparkles, Trash2 } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
-import { canTeach, composeCompetencyDescription, formatPersonName, mappedSubjects, scoreDisplay } from "@/lib/domain";
+import { canTeach, composeCompetencyDescription, formatPersonName, mappedSubjects, matchesObjectivePhase, scoreDisplay } from "@/lib/domain";
 import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
 interface DraftValue {
   score: string;
-  originalScore: string;
-  remedialScore: string;
-  remedialPolicy: "tertinggi" | "terbaru";
   description: string;
   achieved: string[];
   improvement: string[];
@@ -33,7 +30,6 @@ export function GradesPanel({
   setClassroom,
   setSubject,
   onNavigate,
-  onEditGrade,
   onTriggerImport,
   onAct
 }: {
@@ -50,7 +46,6 @@ export function GradesPanel({
   setClassroom: (id: string) => void;
   setSubject: (id: string) => void;
   onNavigate: (view: "objectives" | "homeroom" | "reports" | "cocurricular") => void;
-  onEditGrade: (record: object) => void;
   onTriggerImport: () => void;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
@@ -75,8 +70,12 @@ export function GradesPanel({
     : "";
   const [tab, setTab] = useState<GradeTab>(canEdit ? "input" : "saved");
   const [tpCompact, setTpCompact] = useState(true);
-  const [remedialMode, setRemedialMode] = useState(false);
-  const [remedialPolicy, setRemedialPolicy] = useState<"tertinggi" | "terbaru">("tertinggi");
+  const [focusStudentId, setFocusStudentId] = useState("");
+  useEffect(() => {
+    if (tab !== "input" || !focusStudentId) return;
+    document.getElementById(`grade-score-${focusStudentId}`)?.focus();
+    setFocusStudentId("");
+  }, [tab, focusStudentId]);
   const [drafts, setDrafts] = useState<Record<string, DraftValue>>({});
   const [studentSearch, setStudentSearch] = useState("");
 
@@ -94,7 +93,9 @@ export function GradesPanel({
     .filter(s => canTeach(data.user, s, selectedClass, data.assignments)) : [];
 
   const selectedSubject = availableSubjects.find(s => s.id === subjectId);
-  const linkedObjectives = subjectId ? data.objectives.filter(o => o.subjectId === subjectId) : [];
+  const subjectObjectives = useMemo(() => data.objectives.filter(o => o.subjectId === subjectId), [data.objectives, subjectId]);
+  const linkedObjectives = useMemo(() => subjectObjectives.filter(o => matchesObjectivePhase(o.phase, selectedClass?.phase))
+    .sort((a, b) => a.code.localeCompare(b.code, "id", { numeric: true })), [subjectObjectives, selectedClass]);
 
   const isLocked = (studentId: string) => {
     if (isAdmin) return false;
@@ -117,9 +118,6 @@ export function GradesPanel({
       const g = data.grades.find(item => item.studentId === s.id && item.subjectId === subjectId && item.semester === semester);
       next[s.id] = {
         score: g?.score === null || g?.score === undefined ? "" : String(g.score),
-        originalScore: g?.originalScore === null || g?.originalScore === undefined ? (g?.score === null || g?.score === undefined ? "" : String(g.score)) : String(g.originalScore),
-        remedialScore: g?.remedialScore === null || g?.remedialScore === undefined ? "" : String(g.remedialScore),
-        remedialPolicy: g?.remedialPolicy || "tertinggi",
         description: g?.description || "",
         achieved: g?.achievedObjectiveIds || [],
         improvement: g?.improvementObjectiveIds || [],
@@ -134,9 +132,6 @@ export function GradesPanel({
     const g = data.grades.find(item => item.studentId === studentId && item.subjectId === subjectId && item.semester === semester);
     return {
       score: g?.score === null || g?.score === undefined ? "" : String(g.score),
-      originalScore: g?.originalScore === null || g?.originalScore === undefined ? (g?.score === null || g?.score === undefined ? "" : String(g.score)) : String(g.originalScore),
-      remedialScore: g?.remedialScore === null || g?.remedialScore === undefined ? "" : String(g.remedialScore),
-      remedialPolicy: g?.remedialPolicy || "tertinggi",
       description: g?.description || "",
       achieved: g?.achievedObjectiveIds || [],
       improvement: g?.improvementObjectiveIds || []
@@ -153,33 +148,15 @@ export function GradesPanel({
       .replace(/[^0-9.]/g, "")
       .replace(/(\..*)\./g, "$1");
   }
-  function updateRemedial(studentId: string, field: "originalScore" | "remedialScore", raw: string) {
-    setDrafts(prev => {
-      const cur = prev[studentId] || getDraft(studentId);
-      const next = { ...cur, [field]: raw, remedialPolicy };
-      const origNum = next.originalScore.trim() === "" ? null : Number(next.originalScore);
-      const remNum = next.remedialScore.trim() === "" ? null : Number(next.remedialScore);
-      let finalScore: number | null = origNum;
-      if (remNum !== null && !Number.isNaN(remNum)) {
-        if (origNum === null || Number.isNaN(origNum)) finalScore = remNum;
-        else finalScore = remedialPolicy === "tertinggi" ? Math.max(origNum, remNum) : remNum;
-      }
-      next.score = finalScore === null ? "" : String(finalScore);
-      if (!next.manualDescription && (next.achieved.length || next.improvement.length)) {
-        next.description = autoCompose(next);
-      }
-      return { ...prev, [studentId]: next };
-    });
-  }
 
   function autoCompose(next: DraftValue) {
     if (!selectedSubject) return next.description;
     const scoreNum = next.score.trim() === "" ? null : Number(next.score);
     const achievedTexts = next.achieved
-      .map(id => linkedObjectives.find(o => o.id === id)?.description || "")
+      .map(id => subjectObjectives.find(o => o.id === id)?.description || "")
       .filter(Boolean);
     const improvementTexts = next.improvement
-      .map(id => linkedObjectives.find(o => o.id === id)?.description || "")
+      .map(id => subjectObjectives.find(o => o.id === id)?.description || "")
       .filter(Boolean);
     return composeCompetencyDescription(selectedSubject.name, achievedTexts, improvementTexts, Number.isFinite(scoreNum) ? scoreNum : null);
   }
@@ -222,8 +199,8 @@ export function GradesPanel({
       const alreadyAll = allIds.every(id => cur.achieved.includes(id));
       const updated: DraftValue = {
         ...cur,
-        achieved: alreadyAll ? [] : allIds,
-        improvement: [],
+        achieved: [...cur.achieved.filter(id => !allIds.includes(id)), ...(alreadyAll ? [] : allIds)],
+        improvement: cur.improvement.filter(id => !allIds.includes(id)),
         manualDescription: false
       };
       updated.description = autoCompose(updated);
@@ -255,30 +232,24 @@ export function GradesPanel({
 
   const sameList = (a: string[] = [], b: string[] = []) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-  const changedRecords = canEdit && classroomId && subjectId ? filteredStudents.flatMap(s => {
+  const changedRecords = canEdit && selectedSubject && selectedClass ? filteredStudents.flatMap(s => {
     if (isLocked(s.id)) return [];
     const cur = drafts[s.id];
     if (!cur) return [];
     const old = data.grades.find(g => g.studentId === s.id && g.subjectId === subjectId && g.semester === semester);
     const nextScore = cur.score.trim() === "" ? null : Number(cur.score);
-    const nextOrig = cur.originalScore.trim() === "" ? null : Number(cur.originalScore);
-    const nextRem = cur.remedialScore.trim() === "" ? null : Number(cur.remedialScore);
     const nextDesc = cur.description.trim();
     const oldScore = old?.score ?? null;
-    const oldOrig = old?.originalScore ?? null;
-    const oldRem = old?.remedialScore ?? null;
     const oldDesc = (old?.description || "").trim();
     const oldAch = old?.achievedObjectiveIds || [];
     const oldImp = old?.improvementObjectiveIds || [];
-    const remChanged = nextRem !== oldRem || (nextRem !== null && nextOrig !== oldOrig);
-    if (nextScore === oldScore && !remChanged && nextDesc === oldDesc && sameList(cur.achieved, oldAch) && sameList(cur.improvement, oldImp)) return [];
+    if (nextScore === oldScore && nextDesc === oldDesc && sameList(cur.achieved, oldAch) && sameList(cur.improvement, oldImp)) return [];
     return [{
       ...(old ? { id: old.id, version: old.version } : {}),
       studentId: s.id,
       subjectId,
       semester,
       score: nextScore,
-      ...(nextRem !== null || oldRem !== null ? { originalScore: nextOrig ?? oldScore, remedialScore: nextRem, remedialPolicy: cur.remedialPolicy } : {}),
       description: nextDesc,
       achievedObjectiveIds: cur.achieved,
       improvementObjectiveIds: cur.improvement
@@ -315,11 +286,6 @@ export function GradesPanel({
           <p>{selectedSubject ? `${selectedClass?.name} · ${selectedSubject.reportName || selectedSubject.name} · ${semester}` : "Pilih rombel, lalu mata pelajaran yang Anda ampu."}</p>
         </div>
         <div className="button-group">
-          {canEdit && classroomId && subjectId && changedRecords.length > 0 && (
-            <button type="button" className="button primary" disabled={busy} onClick={() => void saveChanges()}>
-              <Check size={15} />Simpan ({changedRecords.length})
-            </button>
-          )}
           <a className="button secondary" href={`/api/export?type=template&classroom=${encodeURIComponent(classroomId)}&subject=${encodeURIComponent(subjectId)}`}>
             <ArrowDownToLine size={15} />Template Excel
           </a>
@@ -334,7 +300,12 @@ export function GradesPanel({
       <div className="grade-selectors">
         <label>
           Rombongan belajar
-          <select value={classroomId} onChange={e => { setClassroom(e.target.value); setSubject(""); setStudentSearch(""); }}>
+          <select value={classroomId} onChange={e => {
+            const next = activeClasses.find(c => c.id === e.target.value);
+            setClassroom(e.target.value);
+            if (!next || !mappedSubjects(activeSubjects, next, data.classMappings[next.id]).some(s => s.id === subjectId && canTeach(data.user, s, next, data.assignments))) setSubject("");
+            setStudentSearch("");
+          }}>
             <option value="">Pilih rombel…</option>
             {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
           </select>
@@ -399,13 +370,12 @@ export function GradesPanel({
               <span>SKK: <strong>{selectedSubject.skk}</strong></span>
               <span>TP: <strong>{linkedObjectives.length}</strong></span>
               <span>Lengkap: <strong>{classCompleteCount}/{filteredStudents.length}</strong></span>
-              <span className="ta-pill with-dot green"><i />Tersimpan otomatis</span>
             </div>
             <div className="button-group">
               <span className="muted" style={{ fontSize: 11 }}>
                 Setelah disimpan, nilai langsung masuk ke rekap wali kelas.
               </span>
-              <button type="button" className="text-button" onClick={() => onNavigate("objectives")}><BookMarked size={13} />Kelola TP</button>
+              <button type="button" className="text-button" disabled={busy || !!changedRecords.length} title={changedRecords.length ? "Simpan perubahan nilai terlebih dahulu" : undefined} onClick={() => onNavigate("objectives")}><BookMarked size={13} />Kelola TP</button>
               {data.empowermentSubjectIds[classroomId]?.includes(subjectId) &&
                 <button type="button" className="text-button" disabled={busy || !!changedRecords.length} onClick={() => onNavigate("cocurricular")}>Lihat rekap pemberdayaan</button>}
             </div>
@@ -415,7 +385,7 @@ export function GradesPanel({
             {canEdit && (
               <>
                 <button type="button" className={`subtab-btn ${tab === "input" ? "active" : ""}`} onClick={() => setTab("input")}>
-                  1. Input Nilai{linkedObjectives.length > 0 ? ` & TP (${linkedObjectives.length})` : ""}
+                  1. Edit Nilai &amp; Pilih TP
                 </button>
                 <button type="button" className={`subtab-btn ${tab === "descriptions" ? "active" : ""}`} onClick={() => setTab("descriptions")}>
                   2. Deskripsi Rapor
@@ -427,25 +397,6 @@ export function GradesPanel({
             </button>
             {canEdit && tab === "input" && (
               <div className="button-group" style={{ marginLeft: "auto" }}>
-                <button
-                  type="button"
-                  className={`button tiny ${remedialMode ? "primary" : "secondary"}`}
-                  onClick={() => setRemedialMode(v => !v)}
-                  title="Aktifkan input nilai remedial dengan menyimpan histori nilai awal"
-                >
-                  <RotateCcw size={12} />{remedialMode ? "Mode Remedial: Aktif" : "Remedial"}
-                </button>
-                {remedialMode && (
-                  <select
-                    aria-label="Kebijakan remedial"
-                    style={{ padding: "4px 8px", fontSize: 11.5, minHeight: 28 }}
-                    value={remedialPolicy}
-                    onChange={e => setRemedialPolicy(e.target.value as "tertinggi" | "terbaru")}
-                  >
-                    <option value="tertinggi">Ambil Tertinggi</option>
-                    <option value="terbaru">Ambil Terbaru</option>
-                  </select>
-                )}
                 {linkedObjectives.length > 0 && (
                   <>
                     <button
@@ -472,18 +423,13 @@ export function GradesPanel({
         </>
       )}
 
-      {classroomId && subjectId ? (
+      {selectedClass && selectedSubject ? (
         <>
           {canEdit && tab === "input" && (
             <>
               {linkedObjectives.length > 0 ? (
-                <div className="tp-legend-bar">
-                  <div className="tp-legend-head">
-                    <strong>Daftar Tujuan Pembelajaran ({linkedObjectives.length}):</strong>
-                    <span className="muted">
-                      Klik <span className="tp-badge-mini good">T</span> untuk Tercapai Optimal atau <span className="tp-badge-mini need">R</span> untuk Perlu Peningkatan.
-                    </span>
-                  </div>
+                <details className="tp-legend-bar">
+                  <summary>Referensi TP ({linkedObjectives.length}) · T: tercapai, R: perlu peningkatan</summary>
                   <div className="tp-legend-items">
                     {linkedObjectives.map(o => (
                       <div key={o.id} className="tp-legend-pill" title={o.description}>
@@ -492,16 +438,12 @@ export function GradesPanel({
                       </div>
                     ))}
                   </div>
-                </div>
+                </details>
               ) : (
                 <div className="field-note" style={{ margin: "12px 18px 0" }}>
                   <BookMarked size={15} />
                   <span>
-                    Mata pelajaran ini belum memiliki Tujuan Pembelajaran (TP).{" "}
-                    <button type="button" className="text-button" style={{ display: "inline" }} onClick={() => onNavigate("objectives")}>
-                      Tambah atau Generate TP AI sekarang
-                    </button>{" "}
-                    agar pilihan TP Optimal (T) &amp; Perlu Peningkatan (R) tampil di samping nilai.
+                    Belum ada TP untuk mapel dan fase ini. Gunakan Kelola TP untuk menambahkannya.
                   </span>
                 </div>
               )}
@@ -512,7 +454,7 @@ export function GradesPanel({
                     <tr>
                       <th style={{ width: 48 }}>No</th>
                       <th style={{ minWidth: 185 }}>Nama Siswa (A–Z)</th>
-                      <th style={{ width: remedialMode ? 220 : 120 }}>{remedialMode ? "Awal / Remedial / Akhir" : "Nilai (0–100)"}</th>
+                      <th style={{ width: 120 }}>Nilai akhir (0–100)</th>
                       <th>Ketercapaian Tujuan Pembelajaran (T / R)</th>
                       <th style={{ width: 115 }}>Status</th>
                     </tr>
@@ -534,30 +476,9 @@ export function GradesPanel({
                           <td data-label="Nilai">
                             {locked ? (
                               <span className="score-value">{!hasScore ? "—" : scoreDisplay(Number(draft.score))}</span>
-                            ) : remedialMode ? (
-                              <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr auto", gap: 6, alignItems: "center" }}>
-                                <input
-                                  aria-label={`Nilai awal ${s.name}`}
-                                  className="inline-score-input"
-                                  type="text"
-                                  inputMode="decimal"
-                                  placeholder="Awal"
-                                  value={draft.originalScore}
-                                  onChange={e => updateRemedial(s.id, "originalScore", e.target.value)}
-                                />
-                                <input
-                                  aria-label={`Nilai remedial ${s.name}`}
-                                  className="inline-score-input"
-                                  type="text"
-                                  inputMode="decimal"
-                                  placeholder="Rem"
-                                  value={draft.remedialScore}
-                                  onChange={e => updateRemedial(s.id, "remedialScore", e.target.value)}
-                                />
-                                <strong className="score-value" title="Nilai akhir">{hasScore ? scoreDisplay(Number(draft.score)) : "—"}</strong>
-                              </div>
                             ) : (
                               <input
+                                id={`grade-score-${s.id}`}
                                 aria-label={`Nilai ${s.name}`}
                                 className="inline-score-input"
                                 type="text"
@@ -746,8 +667,8 @@ export function GradesPanel({
                         <td data-label="Aksi">
                           {canEdit && !locked && (
                             <div className="row-actions">
-                              <button className="icon-button" title="Sunting satuan" aria-label="Sunting" onClick={() => onEditGrade(grade || { studentId: s.id, subjectId, semester })}>
-                                <Pencil size={15} />
+                              <button type="button" className="button tiny secondary" aria-label={`Edit nilai dan TP ${s.name}`} onClick={() => { setFocusStudentId(s.id); setTab("input"); }}>
+                                <Pencil size={15} />Edit nilai &amp; TP
                               </button>
                               {grade && (
                                 <button

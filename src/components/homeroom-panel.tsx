@@ -43,19 +43,7 @@ export function HomeroomPanel({
   onNavigateCocurricular?: () => void; onNavigateReports: () => void;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
-  const isPeriodLocked = (() => {
-    if (data.user.role === "admin") return false;
-    const lock = data.gradingLock;
-    if (!lock) return false;
-    if (lock.locked) return true;
-    if (classroomId && lock.lockedClassIds?.includes(classroomId)) return true;
-    if (lock.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(lock.lockDate)) {
-      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
-      if (today > lock.lockDate) return true;
-    }
-    return false;
-  })();
-  const canEdit = !isPeriodLocked && (["admin", "wali"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id)));
+  const canEdit = ["admin", "wali"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
 
   const [tab, setTab] = useState<HomeroomTab>(() => focus !== "all" ? (focus as HomeroomTab) : normalizeTab(initialTab));
   const [search, setSearch] = useState("");
@@ -75,8 +63,6 @@ export function HomeroomPanel({
   const inputPager = useTablePagination(sortedStudents, 25);
 
   const isLocked = (studentId: string) => {
-    const studentClassId = filteredStudents.find(s => s.id === studentId)?.classroomId;
-    if (data.user.role !== "admin" && studentClassId && data.gradingLock?.lockedClassIds?.includes(studentClassId)) return true;
     const reports = activeReports.filter(r => r.studentId === studentId);
     if (!reports.length) return false;
     if (reports.some(r => r.status !== "PUBLISHED")) return true;
@@ -142,7 +128,7 @@ export function HomeroomPanel({
         <div className="card-heading">
           <div>
             <h2>{titleMap[activeTab] || "Data Wali Kelas"} · Semester {semester}</h2>
-            <p>{descMap[activeTab] || "Data wali kelas per siswa."} {isPeriodLocked && <span className="badge amber" style={{ marginLeft: 8 }}>Periode terkunci</span>}</p>
+            <p>{descMap[activeTab] || "Data wali kelas per siswa."}</p>
           </div>
           <div className="button-group">
             {canEdit && changedRecords.length > 0 && <button type="button" className="button primary" disabled={busy || missingActivityName} onClick={() => void saveAll()}><Check size={15} />Simpan ({changedRecords.length})</button>}

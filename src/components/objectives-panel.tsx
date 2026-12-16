@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowRight, BookMarked, Check, LoaderCircle, Lock, Pencil, Plus, RotateCcw, Search, SlidersHorizontal, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import { ArrowRight, BookMarked, Check, LoaderCircle, Pencil, Plus, RotateCcw, Search, SlidersHorizontal, Sparkles, Trash2, Wand2, X } from "lucide-react";
+import { canTeach, mappedSubjects, matchesObjectivePhase } from "@/lib/domain";
 import type { Boot, Classroom, GeneratedTpDraft, KktpApproach, KktpConfig, KktpIntervalBand, Objective, Subject } from "@/lib/types";
 import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
@@ -79,7 +80,7 @@ export function ObjectivesPanel({
   onNavigate: (view: "grades") => void;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
-  const canEdit = ["admin", "tutor"].includes(data.user.role);
+  const canEdit = data.user.role === "admin" || activeSubjects.some(s => canTeach(data.user, s, null, data.assignments));
   const canAiTp = canEdit && Boolean(data.aiPolicy?.enabled && data.aiPolicy?.generateTp);
   const [search, setSearch] = useState("");
   const [sortKey, setSortKey] = useState<"fase" | "kode" | "mapel" | "pengalaman" | "status">("fase");
@@ -107,15 +108,16 @@ export function ObjectivesPanel({
   const [rows, setRows] = useState<QuickTpRow[]>([]);
 
   const isTutorRole = data.user.role === "tutor" || data.user.role === "wali" || (data.user.role === "kepala" && (data.assignments.some(a => a.userId === data.user.id) || activeSubjects.some(s => s.teacherId === data.user.id)));
+  const subjectsByClass = useMemo(() => new Map(activeClasses.map(c => [
+    c.id, mappedSubjects(activeSubjects, c, data.classMappings[c.id])
+      .filter(s => !isTutorRole || canTeach(data.user, s, c, data.assignments))
+  ])), [activeClasses, activeSubjects, data.classMappings, data.assignments, data.user, isTutorRole]);
   const taughtClasses = useMemo(() => {
     const base = !isTutorRole
       ? activeClasses
-      : activeClasses.filter(c =>
-          data.assignments.some(a => a.userId === data.user.id && a.classroomId === c.id) ||
-          activeSubjects.some(s => s.teacherId === data.user.id && s.program === c.program)
-        );
+      : activeClasses.filter(c => subjectsByClass.get(c.id)?.length);
     return [...base].sort((a, b) => a.program.localeCompare(b.program) || a.name.localeCompare(b.name, "id", { numeric: true }));
-  }, [activeClasses, activeSubjects, data.assignments, data.user.id, isTutorRole]);
+  }, [activeClasses, subjectsByClass, isTutorRole]);
 
   const programs = useMemo(
     () => Array.from(new Set(taughtClasses.map(c => c.program))).sort(),
@@ -128,40 +130,26 @@ export function ObjectivesPanel({
   );
 
   const selectedClass = filteredClasses.find(c => c.id === classroomId);
-  const subjectMap = useMemo(() => new Map(activeSubjects.map(s => [s.id, s])), [activeSubjects]);
-
-  const scopedSubjects = useMemo(() => {
-    const list = activeSubjects.filter(s => {
-      if (programFilter && s.program !== programFilter) return false;
-      if (selectedClass) {
-        if (s.program !== selectedClass.program) return false;
-        if (isTutorRole) {
-          const explicit = data.assignments.some(a => a.userId === data.user.id && a.classroomId === selectedClass.id && a.subjectId === s.id);
-          if (!explicit && s.teacherId !== data.user.id) return false;
-        }
-      } else if (isTutorRole) {
-        const hasAny = taughtClasses.some(c =>
-          c.program === s.program && (
-            s.teacherId === data.user.id ||
-            data.assignments.some(a => a.userId === data.user.id && a.classroomId === c.id && a.subjectId === s.id)
-          )
-        );
-        if (!hasAny) return false;
-      }
-      return true;
-    });
-    return list.sort((a, b) => a.program.localeCompare(b.program) || (a.reportName || a.name).localeCompare(b.reportName || b.name, "id"));
-  }, [activeSubjects, data.assignments, data.user.id, isTutorRole, programFilter, selectedClass, taughtClasses]);
+  const subjectMap = useMemo(() => {
+    const map = new Map<string, Subject>();
+    for (const c of selectedClass ? [selectedClass] : filteredClasses) {
+      for (const s of subjectsByClass.get(c.id) || []) if (!map.has(s.id)) map.set(s.id, s);
+    }
+    return map;
+  }, [filteredClasses, selectedClass, subjectsByClass]);
+  const scopedSubjects = useMemo(() => [...subjectMap.values()].sort((a, b) =>
+    a.program.localeCompare(b.program) || (a.reportName || a.name).localeCompare(b.reportName || b.name, "id")
+  ), [subjectMap]);
 
   const scopedSubjectIds = useMemo(() => new Set(scopedSubjects.map(s => s.id)), [scopedSubjects]);
 
   const tpCountBySubject = useMemo(() => {
     const map = new Map<string, number>();
-    for (const o of data.objectives) {
+    for (const o of data.objectives.filter(o => matchesObjectivePhase(o.phase, selectedClass?.phase))) {
       map.set(o.subjectId, (map.get(o.subjectId) || 0) + 1);
     }
     return map;
-  }, [data.objectives]);
+  }, [data.objectives, selectedClass]);
 
   const missingTpSubjects = useMemo(
     () => scopedSubjects.filter(s => (tpCountBySubject.get(s.id) || 0) === 0),
@@ -176,10 +164,11 @@ export function ObjectivesPanel({
   const allScopedObjectives = useMemo(
     () => data.objectives.filter(o => {
       if (!scopedSubjectIds.has(o.subjectId)) return false;
+      if (!matchesObjectivePhase(o.phase, selectedClass?.phase)) return false;
       if (subjectId && o.subjectId !== subjectId) return false;
       return true;
     }),
-    [data.objectives, scopedSubjectIds, subjectId]
+    [data.objectives, scopedSubjectIds, subjectId, selectedClass]
   );
 
   const expSummary = useMemo(() => {
@@ -227,7 +216,15 @@ export function ObjectivesPanel({
   }, [allScopedObjectives, expFilter, phaseFilter, search, selectedClass, sortDir, sortKey, statusFilter, subjectMap, usedObjectiveIds]);
 
   const pager = useTablePagination(visibleObjectives, 15);
-  const selectedSubject = activeSubjects.find(s => s.id === subjectId);
+  const selectedSubject = subjectMap.get(subjectId);
+  useEffect(() => {
+    if (subjectId && !subjectMap.has(subjectId)) {
+      setSubject("");
+      setQuickOpen(false);
+      setAiOpen(false);
+      setKktpOpen(false);
+    }
+  }, [subjectId, subjectMap, setSubject]);
   const hasActiveFilters = Boolean(programFilter || phaseFilter || classroomId || subjectId || expFilter || statusFilter || search.trim());
 
   function resetAllFilters() {
@@ -243,22 +240,21 @@ export function ObjectivesPanel({
   }
 
   function openQuickAdd(forSubjectId?: string) {
-    const targetSubjectId = forSubjectId || subjectId || missingTpSubjects[0]?.id || scopedSubjects[0]?.id || activeSubjects[0]?.id || "";
+    const targetSubjectId = forSubjectId || selectedSubject?.id || missingTpSubjects[0]?.id || scopedSubjects[0]?.id || "";
     if (!targetSubjectId) return;
     if (subjectId !== targetSubjectId) setSubject(targetSubjectId);
     const existingCount = tpCountBySubject.get(targetSubjectId) || 0;
     setRows([
-      { code: `TP-${existingCount + 1}`, description: "", criterion: "", experience: "Memahami" },
-      { code: `TP-${existingCount + 2}`, description: "", criterion: "", experience: "Mengaplikasi" },
-      { code: `TP-${existingCount + 3}`, description: "", criterion: "", experience: "Merefleksi" }
+      { code: `TP-${existingCount + 1}`, description: "", criterion: "", experience: "Memahami", phase: phaseFromClassroom(selectedClass, subjectMap.get(targetSubjectId)?.program) }
     ]);
     setAiProviderUsed("");
     setAiOpen(false);
+    setKktpOpen(false);
     setQuickOpen(true);
   }
 
   function openAiGenerator(forSubject?: Subject) {
-    const targetSubject = forSubject || selectedSubject || missingTpSubjects[0] || scopedSubjects[0] || activeSubjects[0];
+    const targetSubject = forSubject || selectedSubject || missingTpSubjects[0] || scopedSubjects[0];
     if (!targetSubject) return;
     if (subjectId !== targetSubject.id) setSubject(targetSubject.id);
     setAiPhase(phaseFromClassroom(selectedClass, targetSubject.program));
@@ -266,6 +262,7 @@ export function ObjectivesPanel({
     setAiError("");
     setAiProviderUsed("");
     setQuickOpen(false);
+    setKktpOpen(false);
     setAiOpen(true);
   }
 
@@ -293,6 +290,7 @@ export function ObjectivesPanel({
       const drafts = result.drafts || [];
       setRows(drafts.map(d => ({
         code: d.code,
+        phase: aiPhase,
         description: d.description,
         criterion: d.criterion,
         experience: d.experience,
@@ -398,14 +396,13 @@ export function ObjectivesPanel({
       <section className="card">
         <div className="card-heading">
           <div>
-            <h2>Perencanaan CP, TP &amp; KKTP <span className="count-pill">{visibleObjectives.length}</span></h2>
+            <h2>Daftar TP <span className="count-pill">{visibleObjectives.length}</span></h2>
             <p>
-              {expSummary.subjectsCovered} dari {scopedSubjects.length} mapel memiliki TP · KKTP mendukung kriteria kualitatif/interval (bukan KKM 75 kaku)
-              {selectedSubject ? ` · Fokus: ${selectedSubject.reportName || selectedSubject.name} (Paket ${selectedSubject.program}${selectedClass?.phase ? ` · Fase ${selectedClass.phase}` : ""})` : ""}
+              {expSummary.subjectsCovered} dari {scopedSubjects.length} mapel memiliki TP.
             </p>
           </div>
           <div className="button-group">
-            {canEdit && activeSubjects.length > 0 && (
+            {canEdit && scopedSubjects.length > 0 && (
               <button
                 type="button"
                 className={`button secondary ${kktpOpen ? "is-open" : ""}`}
@@ -415,19 +412,19 @@ export function ObjectivesPanel({
                 <SlidersHorizontal size={15} />Pengaturan KKTP
               </button>
             )}
-            {canAiTp && activeSubjects.length > 0 && (
-              <button type="button" className="button primary" disabled={busy || aiBusy} onClick={() => openAiGenerator()}>
+            {canAiTp && scopedSubjects.length > 0 && (
+              <button type="button" className="button secondary" disabled={busy || aiBusy} onClick={() => openAiGenerator()}>
                 <Wand2 size={15} />Generate TP AI
               </button>
             )}
-            {canEdit && activeSubjects.length > 0 && (
-              <button type="button" className="button secondary" disabled={busy} onClick={() => openQuickAdd()}>
+            {canEdit && scopedSubjects.length > 0 && (
+              <button type="button" className="button primary" disabled={busy || aiBusy} onClick={() => openQuickAdd()}>
                 <Plus size={15} />Tambah TP
               </button>
             )}
-            <button type="button" className="button secondary" onClick={() => onNavigate("grades")}>
+            {isTutorRole && <button type="button" className="text-button" onClick={() => onNavigate("grades")}>
               Input Nilai <ArrowRight size={15} />
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -444,11 +441,6 @@ export function ObjectivesPanel({
                     : `Deskripsi Kriteria Kualitatif${activeKktp.criteriaText ? ` — ${activeKktp.criteriaText.slice(0, 80)}` : ""}`
                 : "Belum dikonfigurasi (klik Pengaturan KKTP untuk mengatur pendekatan Deskripsi / Rubrik / Interval)"}
             </span>
-            {canEdit && (
-              <button type="button" className="text-button" onClick={() => setKktpOpen(v => !v)}>
-                {kktpOpen ? "Tutup Pengaturan KKTP" : "Atur KKTP"}
-              </button>
-            )}
           </div>
         )}
 
@@ -600,8 +592,8 @@ export function ObjectivesPanel({
         )}
 
         {/* Baris filter terstruktur dengan label jelas */}
-        <div style={{ padding: "14px 18px", borderBottom: "1px solid var(--border)", background: "var(--surface-alt)", display: "grid", gap: 12 }}>
-          <div style={{ display: "grid", gap: 10, gridTemplateColumns: "repeat(auto-fit, minmax(175px, 1fr))", alignItems: "end" }}>
+        <fieldset className="tp-filters" disabled={aiBusy} aria-label="Filter tujuan pembelajaran">
+          <div className="tp-filter-grid">
             {programs.length > 1 && (
               <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
                 Jenjang Paket
@@ -611,6 +603,7 @@ export function ObjectivesPanel({
                   onChange={e => {
                     const nextProg = e.target.value as "" | "A" | "B" | "C";
                     setProgramFilter(nextProg);
+                    setPhaseFilter("");
                     if (nextProg) {
                       if (selectedClass && selectedClass.program !== nextProg) setClassroom("");
                       if (selectedSubject && selectedSubject.program !== nextProg) {
@@ -635,6 +628,7 @@ export function ObjectivesPanel({
                 onChange={e => {
                   const nextClassId = e.target.value;
                   setClassroom(nextClassId);
+                  setPhaseFilter("");
                   const nextCls = taughtClasses.find(c => c.id === nextClassId);
                   if (nextCls) {
                     setProgramFilter(nextCls.program);
@@ -693,7 +687,7 @@ export function ObjectivesPanel({
                 onChange={e => setPhaseFilter(e.target.value as "" | "A" | "B" | "C" | "D" | "E" | "F")}
               >
                 <option value="">Semua Fase</option>
-                {PHASES.filter(p => !programFilter || p.program === programFilter).map(p => (
+                {PHASES.filter(p => (!programFilter || p.program === programFilter) && matchesObjectivePhase(p.value, selectedClass?.phase)).map(p => (
                   <option key={p.value} value={p.value}>{p.label}</option>
                 ))}
               </select>
@@ -713,79 +707,28 @@ export function ObjectivesPanel({
             </label>
           </div>
 
-          {/* Chip filter pengalaman belajar & status yang ringkas dan dapat diklik */}
-          <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-              <button
-                type="button"
-                className={`button tiny ${expFilter === "" ? "primary" : "secondary"}`}
-                onClick={() => setExpFilter("")}
-              >
-                Semua ({allScopedObjectives.length})
-              </button>
-              <button
-                type="button"
-                className={`button tiny ${expFilter === "Memahami" ? "primary" : "secondary"}`}
-                onClick={() => setExpFilter(expFilter === "Memahami" ? "" : "Memahami")}
-              >
-                Memahami ({expSummary.memahami})
-              </button>
-              <button
-                type="button"
-                className={`button tiny ${expFilter === "Mengaplikasi" ? "primary" : "secondary"}`}
-                onClick={() => setExpFilter(expFilter === "Mengaplikasi" ? "" : "Mengaplikasi")}
-              >
-                Mengaplikasi ({expSummary.mengaplikasi})
-              </button>
-              <button
-                type="button"
-                className={`button tiny ${expFilter === "Merefleksi" ? "primary" : "secondary"}`}
-                onClick={() => setExpFilter(expFilter === "Merefleksi" ? "" : "Merefleksi")}
-              >
-                Merefleksi ({expSummary.merefleksi})
-              </button>
+          {hasActiveFilters && <button type="button" className="text-button" style={{ justifySelf: "start" }} onClick={resetAllFilters}><RotateCcw size={13} />Reset filter</button>}
+          <details className="tp-extra-filters">
+            <summary>Filter lainnya{expFilter || statusFilter ? " (aktif)" : ""}</summary>
+            <div className="tp-filter-grid">
+              <label>Pengalaman belajar
+                <select value={expFilter} onChange={e => setExpFilter(e.target.value as typeof expFilter)}>
+                  <option value="">Semua pengalaman</option>
+                  <option value="Memahami">Memahami ({expSummary.memahami})</option>
+                  <option value="Mengaplikasi">Mengaplikasi ({expSummary.mengaplikasi})</option>
+                  <option value="Merefleksi">Merefleksi ({expSummary.merefleksi})</option>
+                </select>
+              </label>
+              <label>Status pemakaian
+                <select aria-label="Filter status pemakaian TP" value={statusFilter} onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}>
+                  <option value="">Semua status</option>
+                  <option value="used">Sudah dipakai</option>
+                  <option value="unused">Siap pakai</option>
+                </select>
+              </label>
             </div>
-
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-              <select
-                aria-label="Filter status pemakaian TP"
-                value={statusFilter}
-                onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}
-                style={{ width: "auto", minWidth: 135, padding: "5px 28px 5px 10px", fontSize: 12.5, height: 32 }}
-              >
-                <option value="">Semua Status</option>
-                <option value="used">Sudah Dipakai</option>
-                <option value="unused">Siap Pakai</option>
-              </select>
-              {hasActiveFilters && (
-                <button type="button" className="button tiny secondary" onClick={resetAllFilters}>
-                  <RotateCcw size={13} />Reset
-                </button>
-              )}
-            </div>
-          </div>
-
-          {/* Pintasan cepat untuk mapel yang belum punya TP */}
-          {canEdit && !subjectId && missingTpSubjects.length > 0 && (
-            <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 6, paddingTop: 6, borderTop: "1px dashed var(--border)", fontSize: 12 }}>
-              <span style={{ fontWeight: 600, color: "#b45309" }}>Belum ada TP ({missingTpSubjects.length}):</span>
-              {missingTpSubjects.slice(0, 6).map(s => (
-                <button
-                  key={s.id}
-                  type="button"
-                  className="button tiny secondary"
-                  style={{ padding: "3px 9px", fontSize: 11.5 }}
-                  onClick={() => (canAiTp ? openAiGenerator(s) : openQuickAdd(s.id))}
-                >
-                  <Plus size={12} />{s.reportName || s.name} ({s.program})
-                </button>
-              ))}
-              {missingTpSubjects.length > 6 && (
-                <span className="muted">+{missingTpSubjects.length - 6} mapel lainnya</span>
-              )}
-            </div>
-          )}
-        </div>
+          </details>
+        </fieldset>
 
         {/* Panel AI Generator TP */}
         {aiOpen && subjectId && selectedSubject && (
@@ -1033,7 +976,6 @@ export function ObjectivesPanel({
                       const phaseRow = showPhaseHeader ? (
                         <tr key={`phase-${phase || "none"}-${o.id}`} className="tp-phase-row">
                           <td colSpan={canEdit ? 6 : 5} style={{ background: "var(--surface-alt)", fontWeight: 700, fontSize: 12, color: "var(--text)", padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
-                            <span className="badge blue" style={{ marginRight: 8 }}>Fase {phase || "?"}</span>
                             {phaseLabel}
                           </td>
                         </tr>
@@ -1084,11 +1026,7 @@ export function ObjectivesPanel({
                                 <button type="button" className="icon-button" title="Sunting TP" aria-label={`Sunting ${o.code}`} onClick={() => onEdit(o)}>
                                   <Pencil size={15} />
                                 </button>
-                                {isUsed ? (
-                                  <button type="button" className="icon-button" disabled title="TP sedang dipakai pada nilai sehingga tidak dapat dihapus" aria-label="TP sedang dipakai">
-                                    <Lock size={14} />
-                                  </button>
-                                ) : (
+                                {!isUsed && (
                                   <button
                                     type="button"
                                     className="icon-button danger-icon"
@@ -1140,18 +1078,6 @@ export function ObjectivesPanel({
                 ? "Ubah kata kunci pencarian atau klik Reset untuk menampilkan seluruh TP."
                 : "Tambahkan TP secara manual atau gunakan Generate TP AI sesuai fase untuk mengaktifkan checklist capaian di Input Nilai."}
             </p>
-            {canEdit && !allScopedObjectives.length && activeSubjects.length > 0 && (
-              <div className="button-group" style={{ justifyContent: "center", marginTop: 12 }}>
-                {canAiTp && (
-                  <button type="button" className="button primary" disabled={busy || aiBusy} onClick={() => openAiGenerator()}>
-                    <Wand2 size={15} />Generate TP AI
-                  </button>
-                )}
-                <button type="button" className="button secondary" disabled={busy} onClick={() => openQuickAdd()}>
-                  <Plus size={15} />Tambah TP
-                </button>
-              </div>
-            )}
           </div>
         )}
       </section>

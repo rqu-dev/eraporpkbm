@@ -4,6 +4,9 @@ export function mappedSubjects(subjects: Subject[], classroom: Classroom, mappin
   return subjects.filter(s => s.program === classroom.program && s.semester === classroom.semester && !mapping?.subjects[s.id]?.excluded)
     .map(s => ({ ...s, ...mapping?.subjects[s.id] }));
 }
+export function matchesObjectivePhase(phase?: string, classroomPhase?: string) {
+  return !phase || !classroomPhase || phase === classroomPhase.trim().toUpperCase();
+}
 export function weightedScore(items: { type: string; weight: number; score: number | null }[]) {
   const included = items.filter(i => i.type === "Sumatif");
   if (!included.length) throw new Error("Belum ada asesmen sumatif.");

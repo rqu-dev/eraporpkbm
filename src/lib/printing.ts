@@ -146,6 +146,9 @@ thead{display:table-header-group}tr{break-inside:avoid}
   .ps-icon-btn{width:24px;height:24px;border-radius:6px;border:0;background:transparent;color:#475569;display:inline-flex;align-items:center;justify-content:center;cursor:pointer}.ps-icon-btn:hover{background:#e2e8f0;color:#0f172a}
   .print-studio-drawer{max-width:1180px;margin:0 auto;padding:10px 18px 14px;border-top:1px solid #e2e8f0;display:grid;grid-template-columns:repeat(auto-fit,minmax(175px,1fr));gap:10px;background:#f8fafc}
   .print-studio-drawer label{display:flex;flex-direction:column;gap:4px;font-size:11px;font-weight:600;color:#475569}
+  .print-margin-form{grid-column:1/-1;grid-row:auto;order:1}
+  .print-margin-form fieldset{display:flex;flex-wrap:wrap;align-items:end;gap:10px;margin:0;padding:8px 12px;border:1px solid #cbd5e1;border-radius:7px}
+  .print-margin-form input{width:6em;padding:6px;border:1px solid #cbd5e1;border-radius:6px}
   .print-studio-drawer select{padding:7px 9px;border-radius:7px;border:1px solid #cbd5e1;background:#fff;color:#0f172a;font-size:12px;font-family:inherit}
   .print-studio-hint{max-width:1180px;margin:0 auto;padding:6px 18px 8px;font-size:11px;color:#475569;border-top:1px solid #f1f5f9;background:#f8fafc}
   .paper-preview{padding:24px 14px 40px;transition:transform .15s ease}
@@ -349,12 +352,12 @@ function supplementHtml(r: Report, opts?: PrintOptions, allPages = false) {
       <tr><td>4</td><td>Sebab-sebab keluar atau atas permintaan (tertulis)</td><td colspan="2"></td></tr>
       <tr><td></td><td style="padding-top:2mm">Tanggal keluar</td><td colspan="2" style="padding-top:2mm"></td></tr>
       <tr>
-        <td colspan="2" style="height:28mm;vertical-align:top;padding-top:3mm">
+        <td colspan="2" class="move-sign-cell">
           Mengetahui,<br>${headTitle}
           <span class="move-sign-name">........................................</span>
           ${nipTag}
         </td>
-        <td colspan="2" style="height:28mm;vertical-align:top;padding-top:3mm">
+        <td colspan="2" class="move-sign-cell">
           ${cityDate}<br>Orang Tua/Wali,
           <span class="move-sign-name">........................................</span>
         </td>
@@ -370,8 +373,8 @@ function supplementHtml(r: Report, opts?: PrintOptions, allPages = false) {
       <tr><td></td><td class="indent">b. Di Kelas</td><td></td></tr>
       <tr><td>5</td><td>Tahun Pelajaran</td><td></td></tr>
       <tr>
-        <td colspan="2" style="height:28mm;vertical-align:top;padding-top:3mm"></td>
-        <td style="height:28mm;vertical-align:top;padding-top:3mm">
+        <td colspan="2" class="move-sign-cell"></td>
+        <td class="move-sign-cell">
           ${cityDate}<br>${headTitle}
           <span class="move-sign-name">........................................</span>
           ${nipTag}
@@ -747,12 +750,12 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
   .transfer-name{margin:0 0 5mm;font-size:10.5pt;line-height:1.6}
   .move{margin-top:0;margin-bottom:4mm;width:100%;table-layout:fixed;border-collapse:collapse}
   .move th{text-align:center;background:#f8fafc;padding:1.8mm 2mm;font-weight:700}
-  .move td,.move th{font-size:9.5pt;padding:1.4mm 2mm;vertical-align:top;line-height:1.45;border:1px solid #334155}
+  .move td,.move th{font-size:9pt;padding:.6mm 2mm;vertical-align:top;line-height:1.2;border:1px solid #334155}
   .move td{height:auto}
   .move .indent{padding-left:8mm}
-  .move-sign-cell{height:22mm;vertical-align:top;line-height:1.6;padding-top:2mm}
+  .move td.move-sign-cell{height:22mm;vertical-align:top;padding-top:1mm}
   .move-nip{display:block;margin-top:1mm}
-  .move-sign-name{display:block;margin-top:14mm}
+  .move-sign-name{display:block;margin-top:7mm}
   .write-line{display:block;border-bottom:1px dotted #555;margin-top:8mm;min-width:42mm}
   .move-note{font-size:9pt;color:#334155;margin:0 0 3mm;line-height:1.5}
   .report-sheet{display:flex;flex-direction:column}
@@ -831,5 +834,3 @@ export function printableHtml(reports: Report[], type = "report", opts?: PrintOp
 }
 
 export function htmlDocument(body: string, paperOrOpts?: string | PrintOptions | null) { return `<!doctype html><html lang="id"><head><meta charset="utf-8"><title>Laporan Hasil Belajar</title><style>${printStyles}\n${paperCss(paperOrOpts)}</style></head><body>${body}</body></html>`; }
-
-

@@ -5,7 +5,7 @@ import { accountRoles, buildCleanUsername, initialPassword, staffRoles, dimensio
 import { z } from "zod";
 import { activityText } from "./extracurricular";
 import type { CurriculumVersion, DapodikLesson, GradeCalculation, StageDiffItem, StageDiffSummary } from "./types";
-import { canAccessClass, canTeach, formatPersonName, KM_REPORT_TEMPLATE, validateReport, weightedScore } from "./domain";
+import { canAccessClass, canTeach, formatPersonName, KM_REPORT_TEMPLATE, matchesObjectivePhase, validateReport, weightedScore } from "./domain";
 import { listJobs } from "./jobs";
 import { getAiConfig, getRoleAiPolicy } from "./ai";
 import { classMappingInput, gtkRecordSchema, institutionSchema, rasterDataUri, schemas } from "./validation";
@@ -340,6 +340,11 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
   }
   if (key === "objectives") {
     const objective = parsed as Objective;
+    if (previous && previous.subjectId !== objective.subjectId) {
+      const oldSubject = get<Subject>("subjects", String(previous.subjectId));
+      if (!oldSubject || !canTeach(user, oldSubject, null, all<Assignment>("assignments"))) throw new Error("Tidak memiliki penugasan mata pelajaran asal.");
+      if (all<Assessment>("assessments").some(a => a.objectiveId === previous.id) || all<Grade>("grades").some(g => g.achievedObjectiveIds?.includes(previous.id) || g.improvementObjectiveIds?.includes(previous.id))) throw new Error("TP yang sudah dipakai tetap dapat disunting, tetapi tidak dapat dipindahkan ke mapel lain.");
+    }
     const ref = z.string().max(80).parse(raw.curriculumVersionId ?? previous?.curriculumVersionId ?? "");
     if (ref) {
       const selected = setting<CurriculumVersion[]>("curriculumVersions",[]).find(v => v.id === ref);
@@ -386,7 +391,7 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
     const value = parsed as Grade | Homeroom;
     const { classroom } = studentClass(value.studentId);
     if (classroom.semester !== value.semester) throw new Error("Semester tidak sesuai dengan rombel.");
-    if (user.role !== "admin" && isGradingLockedForClass(classroom.id)) {
+    if (key === "grades" && user.role !== "admin" && isGradingLockedForClass(classroom.id)) {
       const lock = currentGradingLock();
       throw new Error(lock.note?.trim() || "Periode input nilai sedang ditutup oleh Administrator.");
     }
@@ -417,9 +422,11 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
       const achieved = grade.achievedObjectiveIds ?? (previous?.achievedObjectiveIds as string[] | undefined);
       const improvement = grade.improvementObjectiveIds ?? (previous?.improvementObjectiveIds as string[] | undefined);
       if (achieved?.length || improvement?.length) {
-        const subjectObjectiveIds = new Set(all<Objective>("objectives").filter(o => o.subjectId === grade.subjectId).map(o => o.id));
+        const subjectObjectives = new Map(all<Objective>("objectives").filter(o => o.subjectId === grade.subjectId).map(o => [o.id, o]));
         for (const oid of [...(achieved || []), ...(improvement || [])]) {
-          if (!subjectObjectiveIds.has(oid)) throw new Error("Tujuan pembelajaran yang dipilih tidak sesuai mata pelajaran.");
+          const objective = subjectObjectives.get(oid);
+          if (!objective) throw new Error("Tujuan pembelajaran yang dipilih tidak sesuai mata pelajaran.");
+          if (!matchesObjectivePhase(objective.phase, classroom.phase) && !prevGrade?.achievedObjectiveIds?.includes(oid) && !prevGrade?.improvementObjectiveIds?.includes(oid)) throw new Error("Tujuan pembelajaran yang dipilih tidak sesuai fase rombel.");
         }
         const achievedSet = new Set(achieved || []);
         if ((improvement || []).some(oid => achievedSet.has(oid))) throw new Error("TP tercapai optimal dan TP perlu peningkatan tidak boleh sama.");
@@ -837,11 +844,7 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       const subjectId = z.string().min(1).parse(data.subjectId);
       const subject = get<Subject>("subjects", subjectId);
       if (!subject) throw new Error("Mata pelajaran tidak ditemukan.");
-      const isAssignedTutor = user.role === "tutor" && (
-        subject.teacherId === user.id ||
-        all<Assignment>("assignments").some(a => a.userId === user.id && a.subjectId === subject.id)
-      );
-      if (!(user.role === "admin" || isAssignedTutor)) {
+      if (!canTeach(user, subject, null, all<Assignment>("assignments"))) {
         throw new Error("Anda tidak memiliki izin mengubah pengaturan KKTP mata pelajaran ini.");
       }
       const config = z.object({

@@ -97,8 +97,39 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await page.reload();
   await expect(page.getByLabel(`Keterangan ${student.name} 2`, { exact: true })).toHaveValue("Mandiri - dalam latihan.");
   await switchTeacher(true);
+  await page.goto("/?view=dashboard");
+  const subject = subjects.find(s => s.teacherId === teacherId)!;
+  const slot = page.getByRole("row").filter({ has: page.getByRole("button", { name: "TP", exact: true }) })
+    .filter({ hasText: classroom.name }).filter({ hasText: subject.reportName || subject.name });
+  await slot.first().getByRole("button", { name: "TP", exact: true }).click();
+  await expect(page.getByLabel("Filter kelas", { exact: true })).toHaveValue(classroom.id);
+  await expect(page.getByLabel("Filter mata pelajaran")).toHaveValue(subject.id);
+  await expect(page.getByRole("button", { name: "Tambah TP", exact: true })).toHaveCount(1);
+  await page.locator("section.card").getByRole("button", { name: "Input Nilai", exact: true }).click();
+  await expect(page.getByRole("combobox", { name: "Rombongan belajar", exact: true })).toHaveValue(classroom.id);
+  await expect(page.getByRole("combobox", { name: "Mata pelajaran", exact: true })).toHaveValue(subject.id);
+  await page.getByRole("button", { name: "Kelola TP" }).click();
+  await expect(page.getByLabel("Filter kelas", { exact: true })).toHaveValue(classroom.id);
+  await expect(page.getByLabel("Filter mata pelajaran")).toHaveValue(subject.id);
   expect((await page.request.get("/api/export?type=akun")).status()).toBe(403);
   for (const subject of subjects) data = await post({ action: "save", kind: "grades", record: { studentId: student.id, subjectId: subject.id, semester, score: 85, description: "Mampu memahami konsep dan menerapkannya dalam kehidupan sehari-hari. Terus tingkatkan kemampuan merefleksi proses belajar." } });
+  data = await post({ action: "batch-objectives", records: [{ subjectId: subject.id, code: "TP-EDIT", description: "menjelaskan konsep dasar", criterion: "Menjelaskan satu konsep", experience: "Memahami" }] });
+  await page.locator("section.card").getByRole("button", { name: "Input Nilai", exact: true }).click();
+  await page.reload();
+  await page.getByRole("combobox", { name: "Rombongan belajar", exact: true }).selectOption(classroom.id);
+  await page.getByRole("combobox", { name: "Mata pelajaran", exact: true }).selectOption(subject.id);
+  await page.getByRole("button", { name: /Nilai Tersimpan/ }).click();
+  await page.getByRole("button", { name: `Edit nilai dan TP ${student.name}`, exact: true }).click();
+  const scoreInput = page.getByLabel(`Nilai ${student.name}`, { exact: true });
+  await expect(scoreInput).toBeFocused();
+  await scoreInput.fill("80");
+  await page.getByRole("row").filter({ has: scoreInput }).getByTitle("Tandai TP-EDIT Tercapai Optimal (T)", { exact: true }).click();
+  await page.getByRole("button", { name: "Simpan 1 perubahan" }).click();
+  await expect.poll(async () => {
+    const current: Boot = await (await page.request.get("/api/app")).json();
+    const grade = current.grades.find(g => g.studentId === student.id && g.subjectId === subject.id);
+    return [grade?.score, grade?.achievedObjectiveIds];
+  }).toEqual([80, [data.objectives.find(o => o.code === "TP-EDIT")!.id]]);
   const templateResponse = await page.request.get(`/api/export?type=template&classroom=${classroom.id}&subject=${subjects[0].id}`);
   expect(templateResponse.ok()).toBeTruthy();
   const workbook = await readSheet(Buffer.from(await templateResponse.body()));
@@ -153,6 +184,15 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await watermark.selectOption("none");
   await expect(page.getByRole("link", { name: "Unduh PDF" })).toHaveAttribute("href", /watermark=none/);
   await expect(page.locator(".print-watermark")).toHaveCount(0);
+  await page.getByRole("button", { name: "Opsi Cetak" }).click();
+  const margins = page.getByRole("group", { name: "Margin manual (mm)" });
+  await margins.getByLabel("Kiri").fill("15");
+  await margins.getByLabel("Bawah").fill("12");
+  await margins.getByRole("button", { name: "Terapkan margin" }).click();
+  const pdfLink = page.getByRole("link", { name: "Unduh PDF" });
+  await expect(pdfLink).toHaveAttribute("href", /ml=15/);
+  await expect(pdfLink).toHaveAttribute("href", /mb=12/);
+  await expect(pdfLink).toHaveAttribute("href", /watermark=none/);
   await page.goto(`/cetak?id=${report.id}&type=cover`);
   await expect(page.locator(".pdf-paper")).toHaveCount(5);
   const sheets = page.locator(".sheet.supplement");
@@ -224,11 +264,11 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await gradePanel.locator("label", { hasText: "Mata pelajaran" }).locator("select").selectOption({ label: `${subjects[0].name} · Paket ${subjects[0].program}` });
   await expect(gradePanel.getByRole("row").filter({ hasText: student.name }).getByText("88", { exact: true })).toBeVisible();
   // Mode input cepat massal + isi draf deskripsi + simpan batch untuk siswa kedua yang belum terkunci.
-  await gradePanel.getByRole("button", { name: /1\. Input Nilai/ }).click();
+  await gradePanel.getByRole("button", { name: /1\. Edit Nilai/ }).click();
   await gradePanel.getByLabel("Nilai Bima Pratama A").fill("91");
   await gradePanel.getByRole("button", { name: /2\. Deskripsi Rapor/ }).click();
   await gradePanel.getByRole("button", { name: "Susun deskripsi otomatis" }).click();
-  await gradePanel.getByRole("button", { name: /Simpan \(1\)/ }).click();
+  await gradePanel.getByRole("button", { name: "Simpan 1 perubahan" }).click();
   await gradePanel.getByRole("button", { name: /Nilai Tersimpan/ }).click();
   await expect(gradePanel.getByText("91", { exact: true }).first()).toBeVisible();
   await page.getByRole("button", { name: "Pemberdayaan & Kokurikuler" }).click();
@@ -237,7 +277,7 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await gradePanel.getByLabel("Nilai Bima Pratama C", { exact: true }).fill("0");
   await gradePanel.getByRole("button", { name: /2\. Deskripsi Rapor/ }).click();
   await gradePanel.getByLabel("Deskripsi Bima Pratama C").fill("Masih memerlukan pendampingan.");
-  await gradePanel.getByRole("button", { name: /Simpan \(1\)/ }).click();
+  await gradePanel.getByRole("button", { name: "Simpan 1 perubahan" }).click();
   await gradePanel.getByRole("button", { name: "Lihat rekap pemberdayaan" }).click();
   const empowermentRow = page.getByRole("row").filter({ hasText: "Bima Pratama C" });
   await expect(empowermentRow.getByRole("cell", { name: "0", exact: true })).toBeVisible();

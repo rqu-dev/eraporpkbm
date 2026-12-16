@@ -79,6 +79,7 @@ const navigation: { group: string; items: NavItem[] }[] = [
     { id: "students", label: "Data Warga Belajar", icon: Users },
     { id: "classrooms", label: "Data Rombel", icon: GraduationCap },
     { id: "subjects", label: "Data Mata Pelajaran", icon: BookOpen },
+    { id: "objectives", label: "Tujuan Pembelajaran", icon: BookMarked, roles: ["admin"] },
     { id: "cocurricular", label: "Pemberdayaan & Kokurikuler", icon: Sparkles }
   ] },
   { group: "PENILAIAN & RAPOR", items: [
@@ -361,9 +362,10 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     activeClasses.map(c => [c.id, new Set(mappedSubjects(activeSubjects, c, data.classMappings[c.id]).map(s => s.id))])
   );
   const emptySubjectIds = new Set<string>();
+  const mappedSubjectCount = new Set([...mappedIdsByClass.values()].flatMap(ids => [...ids])).size;
   const mappedIdsFor = (classroomId: string) => mappedIdsByClass.get(classroomId) || emptySubjectIds;
   const classroomOfStudent = new Map(activeStudents.map(s => [s.id, s.classroomId]));
-  const activeGrades = data.grades.filter(g => g.semester === semester && g.score !== null && mappedIdsFor(classroomOfStudent.get(g.studentId) || "").has(g.subjectId));
+  const activeGrades = data.grades.filter(g => g.semester === semester && g.score !== null && g.description.trim() && mappedIdsFor(classroomOfStudent.get(g.studentId) || "").has(g.subjectId));
   const expectedCount = activeStudents.reduce((n, s) => n + mappedIdsFor(s.classroomId).size, 0);
   const completion = expectedCount ? Math.min(100, Math.round(activeGrades.length / expectedCount * 100)) : 0;
   useEffect(() => { if (!toast || toast.error) return; const id = setTimeout(() => setToast(null), 5000); return () => clearTimeout(id); }, [toast]);
@@ -499,9 +501,6 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     } else if (kind === "assessmentScores") {
       title = "hasil asesmen"; record = { assessmentId, studentId: "", score: null, feedback: "" };
       fields = [{ key: "score", label: "Nilai asesmen (0–100)", type: "score" }, { key: "feedback", label: "Umpan balik pembelajaran", type: "textarea", hint: "Catat bukti capaian, kebutuhan pendampingan, dan refleksi warga belajar." }];
-    } else if (kind === "grades") {
-      title = "nilai akhir"; record = { studentId: "", subjectId, semester, score: null, description: "" };
-      fields = [{ key: "score", label: "Nilai akhir (0–100)", type: "score", hint: "Kosong berarti belum dinilai. Nilai 0 tetap dihitung sebagai nilai." }, { key: "description", label: "Deskripsi capaian kompetensi", type: "textarea", hint: "Tuliskan kompetensi yang sudah dikuasai dan yang perlu dikembangkan." }];
     } else if (kind === "homeroom") {
       title = "catatan wali kelas"; record = { studentId: "", semester, sick: 0, permitted: 0, absent: 0, note: "", extracurricular: "", cocurricular: "", achievement: "", decision: "" };
       fields = [{ key: "sick", label: "Sakit (hari)", type: "number" }, { key: "permitted", label: "Izin (hari)", type: "number" }, { key: "absent", label: "Tanpa keterangan (hari)", type: "number" }, { key: "cocurricular", label: "Kokurikuler & dimensi profil lulusan", type: "textarea" }, { key: "extracurricular", label: "Ekstrakurikuler", type: "textarea" }, { key: "achievement", label: "Prestasi", type: "textarea" }, { key: "note", label: "Catatan wali kelas", type: "textarea", required: true }, { key: "decision", label: "Keputusan kenaikan / kelulusan", hint: "Hanya diisi pada semester yang relevan." }];
@@ -767,7 +766,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           activeSubjects={activeSubjects}
           activeReports={activeReports}
           waliClasses={waliClasses}
-          onOpenObjectives={sid => { navigate("objectives"); setSubject(sid); }}
+          onOpenObjectives={(cid, sid) => { navigate("objectives"); setClassroom(cid); setSubject(sid); }}
           onOpenGrades={(cid, sid) => { navigate("grades"); setClassroom(cid); setSubject(sid); }}
           onOpenAnalytics={() => { setAnalyticsSubTab("ai"); navigate("analytics"); }}
           onOpenHomeroom={(cid, tab) => {
@@ -817,7 +816,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           const members = activeStudents.filter(s => s.classroomId === c.id);
           const subjs = mappedIdsFor(c.id);
           const exp = members.length * subjs.size;
-          const filled = exp ? members.reduce((sum, s) => sum + [...subjs].filter(id => { const g = data.grades.find(x => x.studentId === s.id && x.subjectId === id && x.semester === semester); return g?.score != null && !!g.description.trim(); }).length, 0) : 0;
+          const filled = activeGrades.filter(g => classroomOfStudent.get(g.studentId) === c.id).length;
           const noted = members.filter(s => data.homeroom.some(h => h.studentId === s.id && h.semester === semester && h.note.trim())).length;
           const pub = members.filter(s => activeReports.some(r => r.studentId === s.id && r.status === "PUBLISHED")).length;
           return { classroom: c, members: members.length, gradePct: exp ? Math.round((filled / exp) * 100) : 0, noted, pub };
@@ -826,7 +825,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
 
           <section className="metrics">
             <Metric icon={Users} label="Warga belajar" value={activeStudents.length} subtitle={`${activeClasses.length} rombel · ${maleCount} L / ${femaleCount} P`} color="blue" />
-            <Metric icon={GraduationCap} label="Mapel aktif" value={activeSubjects.length} subtitle={programs.length ? programs.map(p => `Paket ${p}`).join(", ") : "Belum ada paket"} color="purple" />
+            <Metric icon={GraduationCap} label="Mapel aktif" value={mappedSubjectCount} subtitle={programs.length ? programs.map(p => `Paket ${p}`).join(", ") : "Belum ada paket"} color="purple" />
             <Metric icon={ClipboardCheck} label="Kelengkapan nilai" value={`${completion}%`} subtitle={`${activeGrades.length}/${expectedCount} nilai terisi`} color="amber" />
             <Metric icon={FileCheck2} label="Rapor terbit" value={published} subtitle={`dari ${activeStudents.length} warga belajar`} color="green" />
           </section>
@@ -864,7 +863,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
 
             <section className="card checklist-card">
               <div className="card-heading"><div><h2>Langkah Berikutnya</h2><p>Cek cepat hal yang perlu diselesaikan.</p></div></div>
-              <div className="checklist compact-checklist">{[{ title: "Profil PKBM", sub: "Identitas & penandatangan", done: !!data.institution.npsn && !!data.institution.head, to: "settings" }, { title: "Data akademik", sub: "Rombel, warga, mapel", done: !!activeStudents.length && !!activeSubjects.length, to: "classrooms" }, { title: "Input nilai", sub: "Nilai & capaian lengkap", done: completion === 100 && expectedCount > 0, to: isAdmin ? "reports" : "grades" }, { title: "Terbitkan rapor", sub: "Generate & cetak", done: published > 0 && published === activeStudents.length, to: "reports" }].map((item, i) => <button className="checklist-item" onClick={() => navigate(item.to as View)} key={item.title}><span className={`step-circle ${item.done ? "done" : ""}`}>{item.done ? <Check size={13} /> : i + 1}</span><span><strong>{item.title}</strong><small>{item.sub}</small></span><ChevronRight size={14} /></button>)}</div>
+              <div className="checklist compact-checklist">{[{ title: "Profil PKBM", sub: "Identitas & penandatangan", done: !!data.institution.npsn && !!data.institution.head, to: "settings" }, { title: "Data akademik", sub: "Rombel, warga, mapel", done: !!activeStudents.length && mappedSubjectCount > 0, to: "classrooms" }, { title: "Input nilai", sub: "Nilai & capaian lengkap", done: activeGrades.length === expectedCount && expectedCount > 0, to: isAdmin ? "reports" : "grades" }, { title: "Terbitkan rapor", sub: "Generate & cetak", done: published > 0 && published === activeStudents.length, to: "reports" }].map((item, i) => <button className="checklist-item" onClick={() => navigate(item.to as View)} key={item.title}><span className={`step-circle ${item.done ? "done" : ""}`}>{item.done ? <Check size={13} /> : i + 1}</span><span><strong>{item.title}</strong><small>{item.sub}</small></span><ChevronRight size={14} /></button>)}</div>
               <div className="checklist-footer"><ShieldCheck size={15} /><button className="text-button" onClick={() => navigate("reports")}>Buka Status Penilaian <ArrowRight size={13} /></button></div>
             </section>
           </div>
@@ -1123,7 +1122,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           classroomId={classroomId}
           setClassroom={setClassroom}
           data={data}
-          activeSubjects={activeSubjects}
+          activeSubjects={tutorGradeSubjects}
           subjectId={subjectId}
           busy={busy}
           setSubject={setSubject}
@@ -1150,7 +1149,6 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           setClassroom={setClassroom}
           setSubject={setSubject}
           onNavigate={target => { navigate(target, { keepClass: true }); if (target === "objectives") setSubject(subjectId); }}
-          onEditGrade={record => openEditor("grades", record)}
           onTriggerImport={() => importInput.current?.click()}
           onAct={act}
         />
@@ -1219,7 +1217,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
               className={className}
               onOpenGrades={(cid, sid) => { navigate("grades"); setClassroom(cid); setSubject(sid); }}
               onOpenHomeroom={(cid) => { navigate("homeroom"); setClassroom(cid); }}
-              onOpenObjectives={(sid) => { navigate("objectives"); if (sid) setSubject(sid); }}
+              onOpenObjectives={(sid, cid) => { navigate("objectives"); if (sid) setSubject(sid); if (cid) setClassroom(cid); }}
             />
           ) : (
             <ProgressPanel

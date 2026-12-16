@@ -45,7 +45,7 @@ export function AnalyticsPanel({
   className: (id: string) => string;
   onOpenGrades: (cid: string, sid: string) => void;
   onOpenHomeroom: (cid: string) => void;
-  onOpenObjectives: (subjectId?: string) => void;
+  onOpenObjectives: (subjectId?: string, classroomId?: string) => void;
 }) {
   const canAiAnalyze = Boolean(data.aiPolicy?.enabled && data.aiPolicy?.analyzeLearning);
   const [tab, setTab] = useState<AnalyticsTab>("subjects");
@@ -382,7 +382,7 @@ export function AnalyticsPanel({
                         onClick={() => {
                           if (action.kind === "grade") onOpenGrades(action.classroomId || "", action.subjectId || "");
                           else if (action.kind === "homeroom") onOpenHomeroom(action.classroomId || "");
-                          else if (action.kind === "objective") onOpenObjectives(action.subjectId);
+                          else if (action.kind === "objective") onOpenObjectives(action.subjectId, action.classroomId || classroomId);
                         }}
                       >
                         Selesaikan <ArrowRight size={13} />
