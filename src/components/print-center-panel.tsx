@@ -143,18 +143,7 @@ export function PrintCenterPanel({
               </h2>
               <p>Pengaturan Hasil Cetak · Sampul, Identitas PKBM, Identitas Peserta Didik, Pindah Keluar &amp; Pindah Masuk</p>
             </div>
-            {hasRoster && (
-              <div className="button-group">
-                <a className="button tiny secondary" target="_blank" href={`/cetak?${receiptQuery}`}>
-                  <Printer size={13} />Tanda Terima
-                </a>
-                {classStudents.length <= 100 && (
-                  <a className="button tiny secondary" href={`/api/pdf?${receiptQuery}`}>
-                    <Download size={13} />PDF Tanda Terima
-                  </a>
-                )}
-              </div>
-            )}
+
           </div>
 
           <div className="form-panel">
