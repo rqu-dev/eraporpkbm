@@ -52,6 +52,8 @@ export function PrintCenterPanel({
   const [reportTab, setReportTab] = useState<"print" | "calendar">("print");
   const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "published" | "draft">("all");
   const [showPrintSettings, setShowPrintSettings] = useState(false);
+  const [showSupplementSettings, setShowSupplementSettings] = useState(false);
+  const [showPrePrintChecklist, setShowPrePrintChecklist] = useState(false);
   const canGenerate = ["admin", "wali", "kepala"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
   const canEditReportDate = data.user.role === "admin";
   const activeSubjectIds = new Set(activeSubjects.map(s => s.id));
@@ -156,40 +158,6 @@ export function PrintCenterPanel({
           </div>
 
           <div className="form-panel">
-            <div className="supplement-settings-row">
-              <label>
-                Ukuran Kertas:
-                <select value={paper} onChange={e => setPaper(e.target.value as "a4" | "f4" | "letter")}>
-                  <option value="a4">A4</option>
-                  <option value="f4">F4 / Folio</option>
-                  <option value="letter">Letter</option>
-                </select>
-              </label>
-              <label>
-                Margin Kiri (mm):
-                <input type="number" min={5} max={50} value={ml} onChange={e => setMl(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
-              </label>
-              <label>
-                Margin Kanan (mm):
-                <input type="number" min={5} max={50} value={mr} onChange={e => setMr(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
-              </label>
-              <label>
-                Margin Atas (mm):
-                <input type="number" min={5} max={50} value={mt} onChange={e => setMt(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
-              </label>
-              <label>
-                Margin Bawah (mm):
-                <input type="number" min={5} max={50} value={mb} onChange={e => setMb(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
-              </label>
-              <label>
-                Isi Tanda Tangan:
-                <select value={sigMode} onChange={e => setSigMode(e.target.value as "none" | "image")}>
-                  <option value="none">Tanpa Tanda Tangan</option>
-                  <option value="image">Isi Tanda Tangan (TTD Kepala)</option>
-                </select>
-              </label>
-            </div>
-
             <div className="supplement-class-row">
               <label style={{ flex: "1 1 280px" }}>
                 Pilih Kelas :
@@ -200,87 +168,134 @@ export function PrintCenterPanel({
                   {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
                 </select>
               </label>
-              <label style={{ flex: "0 1 220px" }}>
-                Lembar Pelengkap:
-                <select value={part} onChange={e => setPart(e.target.value)}>
-                  <option value="all">Semua (5 halaman)</option>
-                  <option value="front">1 · Sampul</option>
-                  <option value="institution">2 · Identitas PKBM</option>
-                  <option value="student">3 · Identitas Peserta Didik</option>
-                  <option value="out">4 · Pindah Keluar</option>
-                  <option value="in">5 · Pindah Masuk</option>
-                </select>
-              </label>
-              <label style={{ flex: "0 1 170px" }}>
-                Tampil NIP:
-                <select value={nipMode} onChange={e => setNipMode(e.target.value as "hide" | "show")}>
-                  <option value="hide">Tanpa NIP</option>
-                  <option value="show">Tampilkan NIP</option>
-                </select>
-              </label>
-              <label style={{ flex: "0 1 180px" }}>
-                Footer PDF:
-                <select value={footer ? "1" : "0"} onChange={e => setFooter(e.target.value === "1")}>
-                  <option value="1">Nomor halaman</option>
-                  <option value="0">Tanpa footer</option>
-                </select>
-              </label>
+              <div className="button-group" style={{ alignSelf: "flex-end" }}>
+                {hasRoster && classStudents.length <= 100 ? (
+                  <a className="button primary" href={`/api/pdf?${buildParams({ type: "cover", classroom: effectiveClassId })}`}>
+                    <FileText size={15} />Cetak PDF Kelas Ini
+                  </a>
+                ) : hasRoster ? (
+                  <a className="button primary" target="_blank" href={`/cetak?${buildParams({ type: "cover", classroom: effectiveClassId })}`}>
+                    <Printer size={15} />Cetak Kelas Ini
+                  </a>
+                ) : null}
+                {hasRoster && (
+                  <a className="button secondary" target="_blank" href={`/cetak?${buildParams({ type: "cover", classroom: effectiveClassId })}`}>
+                    <Printer size={15} />Pratinjau
+                  </a>
+                )}
+                <button type="button" className="button secondary" onClick={() => setShowSupplementSettings(v => !v)}>
+                  {showSupplementSettings ? "Sembunyikan Pengaturan" : "Pengaturan Cetak"}
+                </button>
+                {prePrintIssues.length > 0 && (
+                  <button type="button" className="button secondary" onClick={() => setShowPrePrintChecklist(v => !v)}>
+                    {showPrePrintChecklist ? "Sembunyikan Checklist" : `Checklist Pra-Cetak (${prePrintIssues.length})`}
+                  </button>
+                )}
+              </div>
             </div>
 
-            {sigMode === "image" && !data.institution.headSignature && (
-              <div className="field-note" style={{ marginTop: 12 }}>
-                Gambar tanda tangan Kepala PKBM belum diunggah di menu Pengaturan. Cetakan akan memakai ruang kosong sampai gambar TTD diunggah.
-              </div>
+            {showSupplementSettings && (
+              <>
+                <div className="supplement-settings-row" style={{ marginTop: 12 }}>
+                  <label>
+                    Ukuran Kertas:
+                    <select value={paper} onChange={e => setPaper(e.target.value as "a4" | "f4" | "letter")}>
+                      <option value="a4">A4</option>
+                      <option value="f4">F4 / Folio</option>
+                      <option value="letter">Letter</option>
+                    </select>
+                  </label>
+                  <label>
+                    Margin Kiri (mm):
+                    <input type="number" min={5} max={50} value={ml} onChange={e => setMl(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                  </label>
+                  <label>
+                    Margin Kanan (mm):
+                    <input type="number" min={5} max={50} value={mr} onChange={e => setMr(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                  </label>
+                  <label>
+                    Margin Atas (mm):
+                    <input type="number" min={5} max={50} value={mt} onChange={e => setMt(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                  </label>
+                  <label>
+                    Margin Bawah (mm):
+                    <input type="number" min={5} max={50} value={mb} onChange={e => setMb(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                  </label>
+                  <label>
+                    Isi Tanda Tangan:
+                    <select value={sigMode} onChange={e => setSigMode(e.target.value as "none" | "image")}>
+                      <option value="none">Tanpa Tanda Tangan</option>
+                      <option value="image">Isi Tanda Tangan (TTD Kepala)</option>
+                    </select>
+                  </label>
+                  <label>
+                    Lembar Pelengkap:
+                    <select value={part} onChange={e => setPart(e.target.value)}>
+                      <option value="all">Semua (5 halaman)</option>
+                      <option value="front">1 - Sampul</option>
+                      <option value="institution">2 - Identitas PKBM</option>
+                      <option value="student">3 - Identitas Peserta Didik</option>
+                      <option value="out">4 - Pindah Keluar</option>
+                      <option value="in">5 - Pindah Masuk</option>
+                    </select>
+                  </label>
+                  <label>
+                    Tampil NIP:
+                    <select value={nipMode} onChange={e => setNipMode(e.target.value as "hide" | "show")}>
+                      <option value="hide">Tanpa NIP</option>
+                      <option value="show">Tampilkan NIP</option>
+                    </select>
+                  </label>
+                  <label>
+                    Footer PDF:
+                    <select value={footer ? "1" : "0"} onChange={e => setFooter(e.target.value === "1")}>
+                      <option value="1">Nomor halaman</option>
+                      <option value="0">Tanpa footer</option>
+                    </select>
+                  </label>
+                </div>
+                {sigMode === "image" && !data.institution.headSignature && (
+                  <div className="field-note" style={{ marginTop: 12 }}>
+                    Gambar tanda tangan Kepala PKBM belum diunggah di menu Pengaturan. Cetakan akan memakai ruang kosong sampai gambar TTD diunggah.
+                  </div>
+                )}
+              </>
             )}
-            {prePrintIssues.length > 0 && (
+
+            {showPrePrintChecklist && prePrintIssues.length > 0 && (
               <div className="field-note" style={{ marginTop: 10 }}>
                 <strong>Checklist Pra-Cetak ({selectedClass?.name}):</strong> {prePrintIssues.join(" · ")}.
               </div>
             )}
-          </div>
-        </section>
+          </div>        </section>
 
         <section className="card">
           <div className="supplement-toolbar">
-            <div className="search-field" style={{ maxWidth: 280 }}>
+            <div className="search-field" style={{ maxWidth: 320 }}>
               <Search size={15} />
               <input
                 aria-label="Cari siswa"
                 value={search}
                 onChange={e => setSearch(e.target.value)}
-                placeholder="Cari nama siswa, NISN, atau NIS…"
+                placeholder="Cari nama siswa, NISN, atau NIS..."
               />
             </div>
             <div className="button-group">
-              {hasRoster && (
-                <>
-                  {classStudents.length <= 100 ? (
-                    <a className="button primary" href={`/api/pdf?${buildParams({ type: "cover", classroom: effectiveClassId })}`}>
-                      <FileText size={15} />Generate Pelengkap Rapor Kelas ini
-                    </a>
-                  ) : (
-                    <span className="badge amber">PDF kelas maks 100 siswa</span>
+              {hasRoster && canGenerate && selectedClass && (
+                <button
+                  type="button"
+                  className="button secondary"
+                  disabled={busy}
+                  onClick={() => void onAct(
+                    { action: "toggle-supplement-visibility", classroomId: selectedClass.id, visible: visibleCount < classStudents.length },
+                    visibleCount < classStudents.length
+                      ? `Pelengkap rapor kelas ${selectedClass.name} ditampilkan pada siswa.`
+                      : `Pelengkap rapor kelas ${selectedClass.name} disembunyikan dari siswa.`
                   )}
-                  <a className="button secondary" target="_blank" href={`/cetak?${buildParams({ type: "cover", classroom: effectiveClassId })}`}>
-                    <Printer size={15} />Cetak Langsung Pelengkap Rapor
-                  </a>
-                  {canGenerate && selectedClass && (
-                    <button
-                      type="button"
-                      className="button secondary"
-                      disabled={busy}
-                      onClick={() => void onAct(
-                        { action: "toggle-supplement-visibility", classroomId: selectedClass.id, visible: visibleCount < classStudents.length },
-                        visibleCount < classStudents.length
-                          ? `Pelengkap rapor kelas ${selectedClass.name} ditampilkan pada siswa.`
-                          : `Pelengkap rapor kelas ${selectedClass.name} disembunyikan dari siswa.`
-                      )}
-                    >
-                      {visibleCount < classStudents.length ? <Eye size={15} /> : <EyeOff size={15} />}
-                      {visibleCount < classStudents.length ? "Tampilkan Semua" : "Sembunyikan Semua"}
-                    </button>
-                  )}
-                </>
+                >
+                  {visibleCount < classStudents.length ? <Eye size={15} /> : <EyeOff size={15} />}
+                  {visibleCount < classStudents.length ? "Tampilkan Semua" : "Sembunyikan Semua"}
+                </button>
               )}
             </div>
           </div>
@@ -293,8 +308,7 @@ export function PrintCenterPanel({
                     <tr>
                       <th style={{ width: 52 }}>No</th>
                       <th>Nama Siswa</th>
-                      <th>NISN</th>
-                      <th>NIS</th>
+                      <th>NISN / NIS</th>
                       <th>Rombel</th>
                       <th>File Pelengkap Rapor</th>
                       <th style={{ width: 130 }}>Cetak Ulang Pdf</th>
@@ -318,8 +332,7 @@ export function PrintCenterPanel({
                         <tr key={st.id}>
                           <td data-label="No" className="ta-no-cell">{rosterPagination.startIdx + idx + 1}</td>
                           <td data-label="Nama Siswa"><strong>{st.name}</strong></td>
-                          <td data-label="NISN">{st.nisn || "—"}</td>
-                          <td data-label="NIS">{st.nis || "—"}</td>
+                          <td data-label="NISN / NIS">{[st.nisn, st.nis].filter(Boolean).join(" / ") || "-"}</td>
                           <td data-label="Rombel">{selectedClass?.name || "—"}</td>
                           <td data-label="File Pelengkap Rapor">
                             <a className="supplement-file-link" target="_blank" href={previewUrl} title="Buka pratinjau & cetak pelengkap rapor">
@@ -992,7 +1005,7 @@ export function PrintCenterPanel({
                   <tr>
                     <th style={{ width: "44px" }}>No</th>
                     <th>Nama Siswa</th>
-                    <th>NISN</th>
+                    <th>NISN / NIS</th>
                     {classSubjects.map(s => (
                       <th key={s.id} style={{ textAlign: "center", minWidth: 96, maxWidth: 135, whiteSpace: "normal", lineHeight: 1.3 }} title={s.reportName || s.name}>
                         {s.reportName || s.name}
