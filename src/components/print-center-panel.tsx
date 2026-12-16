@@ -53,7 +53,6 @@ export function PrintCenterPanel({
   const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "published" | "draft">("all");
   const [showPrintSettings, setShowPrintSettings] = useState(false);
   const [showSupplementSettings, setShowSupplementSettings] = useState(false);
-  const [showPrePrintChecklist, setShowPrePrintChecklist] = useState(false);
   const canGenerate = ["admin", "wali", "kepala"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
   const canEditReportDate = data.user.role === "admin";
   const activeSubjectIds = new Set(activeSubjects.map(s => s.id));
@@ -160,11 +159,11 @@ export function PrintCenterPanel({
               <div className="button-group" style={{ alignSelf: "flex-end" }}>
                 {hasRoster && classStudents.length <= 100 ? (
                   <a className="button primary" href={`/api/pdf?${buildParams({ type: "cover", classroom: effectiveClassId })}`}>
-                    <FileText size={15} />Cetak PDF Kelas Ini
+                    <FileText size={15} />Cetak / Generate PDF
                   </a>
                 ) : hasRoster ? (
                   <a className="button primary" target="_blank" href={`/cetak?${buildParams({ type: "cover", classroom: effectiveClassId })}`}>
-                    <Printer size={15} />Cetak Kelas Ini
+                    <Printer size={15} />Cetak / Generate
                   </a>
                 ) : null}
                 {hasRoster && (
@@ -175,11 +174,6 @@ export function PrintCenterPanel({
                 <button type="button" className="button secondary" onClick={() => setShowSupplementSettings(v => !v)}>
                   {showSupplementSettings ? "Sembunyikan Pengaturan" : "Pengaturan Cetak"}
                 </button>
-                {prePrintIssues.length > 0 && (
-                  <button type="button" className="button secondary" onClick={() => setShowPrePrintChecklist(v => !v)}>
-                    {showPrePrintChecklist ? "Sembunyikan Checklist" : `Checklist Pra-Cetak (${prePrintIssues.length})`}
-                  </button>
-                )}
               </div>
             </div>
 
@@ -249,12 +243,6 @@ export function PrintCenterPanel({
                   </div>
                 )}
               </>
-            )}
-
-            {showPrePrintChecklist && prePrintIssues.length > 0 && (
-              <div className="field-note" style={{ marginTop: 10 }}>
-                <strong>Checklist Pra-Cetak ({selectedClass?.name}):</strong> {prePrintIssues.join(" · ")}.
-              </div>
             )}
           </div>        </section>
 
