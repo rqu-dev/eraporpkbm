@@ -933,7 +933,7 @@ export function CocurricularPanel({
                       <Wand2 size={15} />Generate ke Seluruh Kelas ({editableStudentsCount})
                     </button>
                     {lockedStudentsCount > 0 && (
-                      <small className="muted">{lockedStudentsCount} siswa terkunci (rapor terbit) tidak diubah.</small>
+                      <small className="muted">{lockedStudentsCount} siswa terkunci rapor (perlu buka revisi) tidak diubah.</small>
                     )}
                   </div>
                 )}
@@ -1030,7 +1030,7 @@ export function CocurricularPanel({
                       </div>
                       <div className="cocur-student-actions">
                         {locked ? (
-                          <span className="ta-pill with-dot neutral"><Lock size={11} />Terkunci</span>
+                          <span className="ta-pill with-dot neutral"><Lock size={11} />Terkunci rapor</span>
                         ) : dirty ? (
                           <span className="ta-pill with-dot amber"><i />Belum disimpan</span>
                         ) : filled ? (

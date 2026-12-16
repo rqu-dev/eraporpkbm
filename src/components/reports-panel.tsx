@@ -649,9 +649,9 @@ export function ReportsPanel({
                                 <a className="button tiny secondary" target="_blank" href={`/cetak?student=${s.id}&type=transcript`}>
                                   Transkrip
                                 </a>
-                                {["admin", "kepala"].includes(data.user.role) && !st.revisionReason && (
+                                {["admin", "kepala", "tutor", "wali"].includes(data.user.role) && !st.revisionReason && (
                                   <button type="button" className="button tiny secondary" disabled={busy} onClick={() => onReportAction(st.latestPublished!, "revise")}>
-                                    Revisi
+                                    Buka Revisi
                                   </button>
                                 )}
                               </>

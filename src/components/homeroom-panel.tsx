@@ -44,6 +44,14 @@ export function HomeroomPanel({
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
   const canEdit = ["admin", "wali"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
+  const canRevise = ["admin", "kepala", "tutor", "wali"].includes(data.user.role);
+  async function openRevision(studentId: string) {
+    const report = [...activeReports].filter(r => r.studentId === studentId && r.status === "PUBLISHED").sort((a,b)=> b.revision - a.revision)[0];
+    if (!report) return;
+    const reason = window.prompt("Alasan revisi rapor (wajib diisi):", "Perbaikan data rapor.");
+    if (reason === null || !reason.trim()) return;
+    await onAct({ action: "report", id: report.id, transition: "revise", reason: reason.trim() }, "Revisi rapor dibuka. Data dapat diperbaiki lalu rapor diterbitkan ulang.");
+  }
 
   const [tab, setTab] = useState<HomeroomTab>(() => focus !== "all" ? (focus as HomeroomTab) : normalizeTab(initialTab));
   const [search, setSearch] = useState("");
@@ -168,7 +176,7 @@ export function HomeroomPanel({
                     <td data-label="Sakit">{canEdit && !locked ? <input className="inline-score-input" type="number" min={0} max={366} value={d.sick} onChange={e => patchDraft(s.id, { sick: Math.max(0, Number(e.target.value) || 0) })} /> : d.sick}</td>
                     <td data-label="Izin">{canEdit && !locked ? <input className="inline-score-input" type="number" min={0} max={366} value={d.permitted} onChange={e => patchDraft(s.id, { permitted: Math.max(0, Number(e.target.value) || 0) })} /> : d.permitted}</td>
                     <td data-label="Alpha">{canEdit && !locked ? <input className="inline-score-input" type="number" min={0} max={366} value={d.absent} onChange={e => patchDraft(s.id, { absent: Math.max(0, Number(e.target.value) || 0) })} /> : d.absent}</td>
-                    <td data-label="Status">{locked ? <span className="ta-pill with-dot neutral"><Lock size={11} />Terkunci</span> : dirty ? <span className="ta-pill with-dot amber"><i />Belum disimpan</span> : <span className="ta-pill with-dot green"><i />Tersimpan</span>}</td>
+                    <td data-label="Status">{locked ? <span className="ta-pill with-dot neutral"><Lock size={11} />Terkunci rapor</span> : dirty ? <span className="ta-pill with-dot amber"><i />Belum disimpan</span> : <span className="ta-pill with-dot green"><i />Tersimpan</span>}</td>
                     <td data-label="Aksi">{canEdit && !locked && <button className="icon-button" title="Sunting formulir tunggal" aria-label={`Sunting ${s.name}`} onClick={() => onEditSingle(h || { studentId: s.id, semester })}><Pencil size={15} /></button>}</td>
                   </tr>); })}</tbody>
               </table>

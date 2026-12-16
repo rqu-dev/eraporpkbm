@@ -587,9 +587,14 @@ export function generateReport(user: Account, studentId: string) {
   return report;
 }
 export function transitionReport(user: Account, id: string, action: string, reason: string) {
-  assertRole(user, ["admin", "kepala"]);
+  if (action === "revise") assertRole(user, ["admin", "kepala", "tutor", "wali"]);
+  else assertRole(user, ["admin", "kepala"]);
   const report = get<Report>("reports", id);
   if (!report) throw new Error("Rapor tidak ditemukan.");
+  if (action === "revise") {
+    const { classroom } = studentClass(report.studentId);
+    if (!canAccessClass(user, classroom)) throw new Error("Tidak memiliki akses ke rombel ini.");
+  }
   // Penerbitan langsung: rapor yang sudah lengkap tidak menunggu konfirmasi kepala sekolah.
   if (action === "publish" && (report.status === "SUBMITTED" || report.status === "REVIEWED")) put("reports", { ...report, status: "PUBLISHED", publishedAt: new Date().toISOString() });
   else if (action === "return" && report.status !== "PUBLISHED") {
