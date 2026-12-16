@@ -872,77 +872,8 @@ export function PrintCenterPanel({
         </div>
 
         <div className="form-panel">
-          <div className="print-settings-grid">
-            <label>Footer PDF
-              <select value={footer ? "1" : "0"} onChange={e => setFooter(e.target.value === "1")}>
-                <option value="1">Nomor halaman dan jumlah halaman</option><option value="0">Tanpa footer (untuk penjilidan)</option>
-              </select>
-            </label>
-            <label>
-              Ukuran Kertas
-              <select value={paper} onChange={e => setPaper(e.target.value as "a4" | "f4" | "letter")}>
-                <option value="a4">A4 (210 × 297 mm)</option>
-                <option value="f4">F4 / Folio (215 × 330 mm)</option>
-                <option value="letter">Letter (216 × 279 mm)</option>
-              </select>
-            </label>
-            <label>
-              Margin Kiri (mm)
-              <input type="number" min={5} max={50} value={ml} onChange={e => setMl(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
-            </label>
-            <label>
-              Margin Kanan (mm)
-              <input type="number" min={5} max={50} value={mr} onChange={e => setMr(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
-            </label>
-            <label>
-              Margin Atas (mm)
-              <input type="number" min={5} max={50} value={mt} onChange={e => setMt(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
-            </label>
-            <label>
-              Margin Bawah (mm)
-              <input type="number" min={5} max={50} value={mb} onChange={e => setMb(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
-            </label>
-            <label>
-              Halaman Pertama
-              <input type="number" min={1} max={999} value={pageStart} onChange={e => setPageStart(Math.max(1, Number(e.target.value) || 1))} />
-            </label>
-            <label>
-              Isi Tanda Tangan
-              <select value={sigMode} onChange={e => setSigMode(e.target.value as "none" | "image")}>
-                <option value="none">Tanpa Tanda Tangan</option>
-                <option value="image">Isi Tanda Tangan (TTD Kepala)</option>
-              </select>
-            </label>
-            <label>
-              Posisi Tanda Tangan KS
-              <select value={ksPos} onChange={e => setKsPos(e.target.value as "sejajar" | "bawah-tengah")}>
-                <option value="">Sesuai format rapor</option>
-                <option value="bawah-tengah">Di Bawah Tengah (Resmi 2 Baris)</option>
-                <option value="sejajar">Sejajar Wali Kelas</option>
-              </select>
-            </label>
-            <label>
-              Tampil Nama Wali
-              <select value={waliNameMode} onChange={e => setWaliNameMode(e.target.value as "show" | "blank")}>
-                <option value="show">Isi Nama Wali Kelas</option>
-                <option value="blank">Kosongkan Nama Wali</option>
-              </select>
-            </label>
-            <label>
-              Tampil NIP
-              <select value={nipMode} onChange={e => setNipMode(e.target.value as "hide" | "show")}>
-                <option value="hide">Tanpa NIP</option>
-                <option value="show">Tampilkan NIP</option>
-              </select>
-            </label>
-            <label>
-              Watermark logo PKBM
-              <select value={watermark} onChange={e => setWatermark(e.target.value as "none" | "logo")}>
-                <option value="none">Tanpa watermark</option>
-                <option value="logo">Tampilkan watermark logo</option>
-              </select>
-            </label>
-            <label>
+          <div className="supplement-class-row">
+            <label style={{ flex: "1 1 280px" }}>
               Pilih Kelas
               <select value={effectiveClassId} onChange={e => setClassroom(e.target.value)}>
                 {activeClasses.map(c => (
@@ -951,15 +882,89 @@ export function PrintCenterPanel({
                 {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
               </select>
             </label>
+            <div className="button-group" style={{ alignSelf: "flex-end" }}>
+              <button type="button" className="button secondary" onClick={() => setShowPrintSettings(v => !v)}>
+                {showPrintSettings ? "Sembunyikan Pengaturan" : "Pengaturan Cetak"}
+              </button>
+            </div>
           </div>
+
+          {showPrintSettings && (
+            <div className="print-settings-grid" style={{ marginTop: 12 }}>
+              <label>Footer PDF
+                <select value={footer ? "1" : "0"} onChange={e => setFooter(e.target.value === "1")}>
+                  <option value="1">Nomor halaman</option><option value="0">Tanpa footer</option>
+                </select>
+              </label>
+              <label>
+                Ukuran Kertas
+                <select value={paper} onChange={e => setPaper(e.target.value as "a4" | "f4" | "letter")}>
+                  <option value="a4">A4 (210 × 297 mm)</option>
+                  <option value="f4">F4 / Folio (215 × 330 mm)</option>
+                  <option value="letter">Letter (216 × 279 mm)</option>
+                </select>
+              </label>
+              <label>
+                Margin Kiri (mm)
+                <input type="number" min={5} max={50} value={ml} onChange={e => setMl(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+              </label>
+              <label>
+                Margin Kanan (mm)
+                <input type="number" min={5} max={50} value={mr} onChange={e => setMr(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+              </label>
+              <label>
+                Margin Atas (mm)
+                <input type="number" min={5} max={50} value={mt} onChange={e => setMt(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+              </label>
+              <label>
+                Margin Bawah (mm)
+                <input type="number" min={5} max={50} value={mb} onChange={e => setMb(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+              </label>
+              <label>
+                Halaman Pertama
+                <input type="number" min={1} max={999} value={pageStart} onChange={e => setPageStart(Math.max(1, Number(e.target.value) || 1))} />
+              </label>
+              <label>
+                Isi Tanda Tangan
+                <select value={sigMode} onChange={e => setSigMode(e.target.value as "none" | "image")}>
+                  <option value="none">Tanpa Tanda Tangan</option>
+                  <option value="image">Isi Tanda Tangan (TTD Kepala)</option>
+                </select>
+              </label>
+              <label>
+                Posisi Tanda Tangan KS
+                <select value={ksPos} onChange={e => setKsPos(e.target.value as "sejajar" | "bawah-tengah" | "")}>
+                  <option value="">Sesuai format rapor</option>
+                  <option value="bawah-tengah">Di Bawah Tengah (Resmi 2 Baris)</option>
+                  <option value="sejajar">Sejajar Wali Kelas</option>
+                </select>
+              </label>
+              <label>
+                Tampil Nama Wali
+                <select value={waliNameMode} onChange={e => setWaliNameMode(e.target.value as "show" | "blank")}>
+                  <option value="show">Isi Nama Wali Kelas</option>
+                  <option value="blank">Kosongkan Nama Wali</option>
+                </select>
+              </label>
+              <label>
+                Tampil NIP
+                <select value={nipMode} onChange={e => setNipMode(e.target.value as "hide" | "show")}>
+                  <option value="hide">Tanpa NIP</option>
+                  <option value="show">Tampilkan NIP</option>
+                </select>
+              </label>
+              <label>
+                Watermark logo PKBM
+                <select value={watermark} onChange={e => setWatermark(e.target.value as "none" | "logo")}>
+                  <option value="none">Tanpa watermark</option>
+                  <option value="logo">Tampilkan watermark logo</option>
+                </select>
+              </label>
+            </div>
+          )}
           {sigMode === "image" && !data.institution.headSignature && (
             <div className="field-note" style={{ marginTop: 12 }}>
               Gambar tanda tangan Kepala PKBM belum diunggah di menu Pengaturan. Cetakan akan memakai ruang kosong sampai gambar TTD diunggah.
-            </div>
-          )}
-          {prePrintIssues.length > 0 && (
-            <div className="field-note" style={{ marginTop: 10 }}>
-              <strong>Checklist Pra-Cetak ({selectedClass?.name}):</strong> {prePrintIssues.join(" · ")}.
             </div>
           )}
         </div>
