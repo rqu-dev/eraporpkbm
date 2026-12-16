@@ -768,7 +768,8 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
     html:has(.print-watermark),body:has(.print-watermark),
     .paper-preview:has(.print-watermark),.sheet:has(>.print-watermark){background:transparent!important}
     .print-watermark{display:none}
-    .sheet.report-sheet{min-height:${height - mt - mb}mm}
+    .sheet{break-inside:auto;page-break-inside:auto;min-height:auto}
+    .sheet.report-sheet{min-height:auto}
   }
   @media screen {
     .print-source{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
