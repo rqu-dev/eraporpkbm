@@ -48,10 +48,10 @@ export function parsePrintOptions(source?: URLSearchParams | Record<string, stri
     paper,
     kmFormat: get("format") === "km",
     supplementPart: supplementParts.find(part => part === get("part")) || "all",
-    marginLeft: clampNum(get("ml"), 20, 5, 50),
-    marginRight: clampNum(get("mr"), 20, 5, 50),
-    marginTop: clampNum(get("mt"), 20, 5, 50),
-    marginBottom: clampNum(get("mb"), 7, 5, 50),
+    marginLeft: clampNum(get("ml"), 15, 5, 50),
+    marginRight: clampNum(get("mr"), 15, 5, 50),
+    marginTop: clampNum(get("mt"), 15, 5, 50),
+    marginBottom: clampNum(get("mb"), 10, 5, 50),
     pageStart: clampNum(get("pageStart"), 1, 1, 999),
     footer: get("footer") !== "0",
     ...(sigMode ? { sigMode } : {}),
@@ -716,9 +716,9 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
     : paper === "letter" ? (landscape ? "Letter landscape" : "Letter")
       : (landscape ? "A4 landscape" : "A4");
   const mt = opts.marginTop ?? 15;
-  const mr = opts.marginRight ?? 13;
-  const mb = opts.marginBottom ?? 7;
-  const ml = opts.marginLeft ?? 13;
+  const mr = opts.marginRight ?? 15;
+  const mb = opts.marginBottom ?? 10;
+  const ml = opts.marginLeft ?? 15;
   return `@page{size:${size};margin:${mt}mm ${mr}mm ${mb}mm ${ml}mm}
   ${opts.footer === false ? "" : `@page{
     @bottom-left{content:"e-Rapor PKBM v${APP_VERSION}";font:8px Arial,sans-serif;color:#64748b}
