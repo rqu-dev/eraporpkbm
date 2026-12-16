@@ -824,14 +824,15 @@ export function printableHtml(reports: Report[], type = "report", opts?: PrintOp
       ? receiptHtml(reports, opts)
       : type === "leger"
         ? legerHtml(reports, opts)
-        : reports.map((r) => {
+        : reports.map((r, idx) => {
             const start = (opts?.pageStart ?? 1) - 1;
             const inner = type === "cover"
               ? supplementHtml(r, { ...opts, pageStart: 1 })
               : type === "complete"
                 ? supplementHtml(r, { ...opts, pageStart: 1 }, true) + reportHtml(r, { ...opts, pageStart: 1 + (usesKmFormat(r, opts) ? 3 : supplementParts.length) }, 0)
                 : reportHtml(r, { ...opts, pageStart: 1 }, 0);
-            return `<div class="student-print-group" style="counter-reset:page ${start}">${inner}</div>`;
+            const br = idx === 0 ? "" : "break-before:page;page-break-before:always;";
+            return `<div class="student-print-group" style="counter-reset:page ${start};${br}">${inner}</div>`;
           }).join("");
   return (opts?.watermarkLogo === false ? "" : watermarkStyles(reports)) + body;
 }
