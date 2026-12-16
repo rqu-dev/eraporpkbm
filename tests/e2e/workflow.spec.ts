@@ -352,7 +352,7 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   await portalDialog.getByRole("button", { name: "Tutup", exact: true }).last().click();
   const verifyPage = await page.context().newPage();
   await verifyPage.goto(`/verifikasi?id=${report.id}&sum=${report.checksum}`);
-  await expect(verifyPage.getByRole("heading", { name: "Rapor terbit terverifikasi" })).toBeVisible();
+  await expect(verifyPage.getByRole("heading", { name: "DOKUMEN TERVERIFIKASI", exact: true })).toBeVisible();
   await verifyPage.goto("/portal");
   await verifyPage.getByLabel("Kode akses dari PKBM").fill(portalKeyText);
   await verifyPage.getByRole("button", { name: "Buka portal rapor" }).click();
