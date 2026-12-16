@@ -352,6 +352,14 @@ export function GradesPanel({
           <span><strong>Periode input nilai ditutup:</strong> {periodLockMessage}</span>
         </div>
       )}
+      {!isPeriodLocked && filteredStudents.some(s => data.revisions?.[s.id]) && (
+        <div className="field-note" style={{ margin: "0 18px 12px", color: "#6d28d9", borderColor: "#c4b5fd", background: "#f5f3ff" }}>
+          <Pencil size={15} />
+          <span>
+            <strong>Revisi rapor sedang dibuka</strong> untuk sebagian siswa. Perbaiki nilai/TP lalu simpan. Setelah itu buka <button type="button" className="text-button" style={{ display: "inline", padding: 0 }} onClick={() => onNavigate("reports")}>Rapor &amp; Cetak</button> dan klik <strong>Generate Revisi</strong> agar perubahan masuk ke rapor wali kelas.
+          </span>
+        </div>
+      )}
 
       {!isPeriodLocked && canEdit && closeDate && daysLeft !== null && (
         <div
