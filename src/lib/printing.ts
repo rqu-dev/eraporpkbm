@@ -722,8 +722,7 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
   return `@page{size:${size};margin:${mt}mm ${mr}mm ${mb}mm ${ml}mm}
   ${opts.footer === false ? "" : `@page{
     @bottom-left{content:"e-Rapor PKBM v${APP_VERSION}";font:8px Arial,sans-serif;color:#64748b}
-    @bottom-right{content:"Halaman " counter(page)${(opts.pageStart ?? 1) === 1 ? ' " / " counter(pages)' : ""};font:8px Arial,sans-serif;color:#64748b}
-  }@page:first{counter-increment:page ${opts.pageStart ?? 1}}`}
+  }`}
   @page{background-repeat:no-repeat;background-size:${Math.min(width,height)}mm ${Math.min(width,height)}mm;background-position:${-ml}mm ${(height - Math.min(width,height)) / 2 - mt}mm}
   .leger-sheet{page:leger}
   @page leger{size:${paper === "f4" ? "330mm 215mm" : paper === "letter" ? "Letter landscape" : "A4 landscape"};margin:${mt}mm ${mr}mm ${mb}mm ${ml}mm}
@@ -765,7 +764,7 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
     .sheet .print-version,.sheet .doc-id{display:none}
     .sheet .doc-footer,.sheet .doc-id-standalone{border-top:0}
     .sheet .doc-footer{justify-content:flex-end}
-    .sheet .doc-footer:not(:has(.doc-qr)){display:none}
+    .sheet .doc-footer:not(:has(.doc-qr)):not(:has(.doc-page)){display:none}
     html:has(.print-watermark),body:has(.print-watermark),
     .paper-preview:has(.print-watermark),.sheet:has(>.print-watermark){background:transparent!important}
     .print-watermark{display:none}
@@ -824,12 +823,15 @@ export function printableHtml(reports: Report[], type = "report", opts?: PrintOp
       ? receiptHtml(reports, opts)
       : type === "leger"
         ? legerHtml(reports, opts)
-        : reports.map((r, idx) => type === "cover"
-          ? supplementHtml(r, opts)
-          : type === "complete"
-            ? supplementHtml(r, opts, true) + reportHtml(r, opts, idx)
-            : reportHtml(r, opts, idx)
-        ).join("");
+        : reports.map((r) => {
+            const start = (opts?.pageStart ?? 1) - 1;
+            const inner = type === "cover"
+              ? supplementHtml(r, { ...opts, pageStart: 1 })
+              : type === "complete"
+                ? supplementHtml(r, { ...opts, pageStart: 1 }, true) + reportHtml(r, { ...opts, pageStart: 1 + (usesKmFormat(r, opts) ? 3 : supplementParts.length) }, 0)
+                : reportHtml(r, { ...opts, pageStart: 1 }, 0);
+            return `<div class="student-print-group" style="counter-reset:page ${start}">${inner}</div>`;
+          }).join("");
   return (opts?.watermarkLogo === false ? "" : watermarkStyles(reports)) + body;
 }
 
