@@ -159,11 +159,11 @@ export function PrintCenterPanel({
               <div className="button-group" style={{ alignSelf: "flex-end" }}>
                 {hasRoster && classStudents.length <= 100 ? (
                   <a className="button primary" href={`/api/pdf?${buildParams({ type: "cover", classroom: effectiveClassId })}`}>
-                    <FileText size={15} />Cetak / Generate PDF
+                    <FileText size={15} />{publishedInClass.length > 0 ? "Cetak PDF" : "Buat PDF"}
                   </a>
                 ) : hasRoster ? (
                   <a className="button primary" target="_blank" href={`/cetak?${buildParams({ type: "cover", classroom: effectiveClassId })}`}>
-                    <Printer size={15} />Cetak / Generate
+                    <Printer size={15} />{publishedInClass.length > 0 ? "Cetak" : "Buat"}
                   </a>
                 ) : null}
                 {hasRoster && (
