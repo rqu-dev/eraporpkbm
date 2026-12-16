@@ -36,10 +36,10 @@ export function PrintCenterPanel({
 }) {
   const [paper, setPaper] = useState<"a4" | "f4" | "letter">("f4");
   const [format, setFormat] = useState("archive");
-  const [ml, setMl] = useState(20);
-  const [mr, setMr] = useState(20);
-  const [mt, setMt] = useState(20);
-  const [mb, setMb] = useState(7);
+  const [ml, setMl] = useState(15);
+  const [mr, setMr] = useState(15);
+  const [mt, setMt] = useState(15);
+  const [mb, setMb] = useState(10);
   const [pageStart, setPageStart] = useState(1);
   const [part, setPart] = useState("all");
   const [footer, setFooter] = useState(true);

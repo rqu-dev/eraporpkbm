@@ -19,10 +19,10 @@ export function PrintToolbar({ query, count, isTranscript }: { query: string; co
   const sigMode = params.get("sigMode") || "none";
   const qrCode = params.get("qr") === "1" ? "1" : "0";
   const ksPos = params.get("ksPos") || "bawah-tengah";
-  const ml = params.get("ml") || "20";
-  const mr = params.get("mr") || "20";
-  const mt = params.get("mt") || "20";
-  const mb = params.get("mb") || "7";
+  const ml = params.get("ml") || "15";
+  const mr = params.get("mr") || "15";
+  const mt = params.get("mt") || "15";
+  const mb = params.get("mb") || "10";
   const isDraft = params.get("preview") === "1";
 
   const [zoom, setZoom] = useState<number>(100);
