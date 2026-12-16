@@ -838,6 +838,48 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       audit(user.name, "Ganti semester aktif", `${cur.semester} → ${chosenSemester}`);
       return next;
     }
+    if (action === "open-revision") {
+      assertRole(user, ["admin", "kepala", "tutor", "wali"]);
+      const studentId = z.string().min(1).max(150).parse(data.studentId);
+      const semester = z.string().min(1).max(20).parse(data.semester);
+      const reason = z.string().trim().max(500).parse(data.reason ?? "Perbaikan nilai/deskripsi rapor.");
+      if (!reason) throw new Error("Alasan revisi wajib diisi.");
+      const { student, classroom } = studentClass(studentId);
+      if (!canAccessClass(user, classroom)) throw new Error("Tidak memiliki akses ke rombel ini.");
+      if (classroom.semester !== semester) throw new Error("Semester tidak sesuai rombel.");
+      const reports = all<Report>("reports").filter(r => r.studentId === studentId && r.semester === semester);
+      const published = reports.filter(r => r.status === "PUBLISHED").sort((a,b)=> b.revision - a.revision)[0];
+      if (!published) throw new Error("Belum ada rapor terbit untuk dibuka revisinya.");
+      if (reports.some(r => r.studentId === studentId && r.semester === semester && r.status !== "PUBLISHED")) throw new Error("Masih ada revisi yang sedang diproses.");
+      setSetting(`revision:${studentId}:${semester}`, true);
+      setSetting(`revision-reason:${studentId}:${semester}`, reason);
+      audit(user.name, "Buka revisi rapor", `${student.name} ${semester} - ${reason}`);
+      return { studentId, semester, revision: true };
+    }
+    if (action === "open-revision-class") {
+      assertRole(user, ["admin", "kepala", "tutor", "wali"]);
+      const classroomId = z.string().min(1).max(150).parse(data.classroomId);
+      const semester = z.string().min(1).max(20).parse(data.semester);
+      const reason = z.string().trim().max(500).parse(data.reason ?? "Perbaikan nilai/deskripsi rapor.");
+      if (!reason) throw new Error("Alasan revisi wajib diisi.");
+      const classroom = get<Classroom>("classrooms", classroomId);
+      if (!classroom) throw new Error("Rombel tidak ditemukan.");
+      if (!canAccessClass(user, classroom)) throw new Error("Tidak memiliki akses ke rombel ini.");
+      if (classroom.semester !== semester) throw new Error("Semester tidak sesuai rombel.");
+      let opened = 0;
+      for (const s of all<Student>("students").filter(s => s.classroomId === classroom.id)) {
+        const reports = all<Report>("reports").filter(r => r.studentId === s.id && r.semester === semester);
+        const published = reports.some(r => r.status === "PUBLISHED");
+        if (!published) continue;
+        if (reports.some(r => r.status !== "PUBLISHED")) continue;
+        if (setting(`revision:${s.id}:${semester}`, false)) continue;
+        setSetting(`revision:${s.id}:${semester}`, true);
+        setSetting(`revision-reason:${s.id}:${semester}`, reason);
+        opened++;
+      }
+      audit(user.name, "Buka revisi rapor kelas", `${classroom.name} ${semester} - ${opened} siswa - ${reason}`);
+      return { classroomId, semester, opened };
+    }
     if (action === "save") return saveRecord(user, String(data.kind), data.record as Record<string, unknown>);
     if (action === "batch-grades") {
       if (!Array.isArray(data.records) || data.records.length > 2000) throw new Error("Maksimal 2.000 nilai per impor.");

@@ -53,15 +53,23 @@ export function GradesPanel({
   const isAdmin = data.user.role === "admin";
   const canRevise = ["admin", "kepala", "tutor", "wali"].includes(data.user.role);
   async function openRevision(studentId: string) {
-    const report = [...activeReports].filter(r => r.studentId === studentId && r.status === "PUBLISHED").sort((a, b) => b.revision - a.revision)[0];
-    if (!report) return;
     const reason = window.prompt("Alasan revisi rapor (wajib diisi):", "Perbaikan nilai/deskripsi rapor.");
     if (reason === null) return;
     if (!reason.trim()) {
       await confirmAction({ title: "Alasan revisi wajib diisi", description: "Tuliskan alasan revisi agar perubahan tercatat.", variant: "warning", confirmText: "Mengerti" });
       return;
     }
-    await onAct({ action: "report", id: report.id, transition: "revise", reason: reason.trim() }, "Revisi rapor dibuka. Nilai dapat diperbaiki lalu rapor diterbitkan ulang.");
+    await onAct({ action: "open-revision", studentId, semester, reason: reason.trim() }, "Revisi rapor dibuka. Nilai dapat diperbaiki lalu rapor diterbitkan ulang.");
+  }
+  async function openRevisionClass() {
+    if (!selectedClass) return;
+    const reason = window.prompt("Alasan buka revisi untuk seluruh siswa terkunci di kelas ini:", "Perbaikan nilai/deskripsi rapor.");
+    if (reason === null) return;
+    if (!reason.trim()) {
+      await confirmAction({ title: "Alasan revisi wajib diisi", description: "Tuliskan alasan revisi agar perubahan tercatat.", variant: "warning", confirmText: "Mengerti" });
+      return;
+    }
+    await onAct({ action: "open-revision-class", classroomId: selectedClass.id, semester, reason: reason.trim() }, "Revisi rapor kelas dibuka. Nilai yang terkunci sekarang bisa diedit.");
   }
   const periodLockMessage = !isAdmin && ["tutor", "wali", "kepala"].includes(data.user.role) ? gradingLockReason(data.gradingLock, classroomId) : null;
   const isPeriodLocked = !!periodLockMessage;
@@ -380,6 +388,9 @@ export function GradesPanel({
                 Setelah disimpan, nilai langsung masuk ke rekap wali kelas.
               </span>
               <button type="button" className="text-button" disabled={busy || !!changedRecords.length} title={changedRecords.length ? "Simpan perubahan nilai terlebih dahulu" : undefined} onClick={() => onNavigate("objectives")}><BookMarked size={13} />Kelola TP</button>
+              {canRevise && selectedClass && filteredStudents.some(s => isLocked(s.id)) && (
+                <button type="button" className="text-button" disabled={busy} onClick={() => void openRevisionClass()}><Pencil size={13} />Buka Revisi Kelas</button>
+              )}
               {data.empowermentSubjectIds[classroomId]?.includes(subjectId) &&
                 <button type="button" className="text-button" disabled={busy || !!changedRecords.length} onClick={() => onNavigate("cocurricular")}>Lihat rekap pemberdayaan</button>}
             </div>
