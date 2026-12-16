@@ -594,6 +594,7 @@ export function reportHtml(r: Report, opts?: PrintOptions, pageIndex = 0) {
 }
 
 export function receiptHtml(reports: Report[], opts?: PrintOptions) {
+  if (!reports.length) return "";
   const groups = new Map<string, Report[]>();
   for (const r of reports) {
     const s = r.snapshot;
@@ -608,9 +609,8 @@ export function receiptHtml(reports: Report[], opts?: PrintOptions) {
     const waliName = resolveWaliName(first, opts);
     const rows = group.map(({ snapshot: { student } }, i) => `<tr>
       <td class="center">${i + 1}</td>
-      <td class="center">${e(student.nisn || "�")}</td>
+      <td class="center">${e([student.nisn, student.nis].filter(Boolean).join(" / "))}</td>
       <td>${e(student.name)}</td>
-      <td class="center">${e(student.nis || "�")}</td>
       <td></td>
       <td></td>
       <td></td>
@@ -619,7 +619,7 @@ export function receiptHtml(reports: Report[], opts?: PrintOptions) {
       <h1>Daftar Tanda Terima Rapor</h1>
       <div class="identity">
         <div><span>Rombel</span><b>:</b> ${e(classroom.name)}</div>
-        <div><span>Paket / Fase</span><b>:</b> Paket ${e(classroom.program)} / ${e(classroom.phase || "�")}</div>
+        <div><span>Paket / Fase</span><b>:</b> Paket ${e(classroom.program)} / ${e(classroom.phase || "-")}</div>
         <div><span>Semester</span><b>:</b> ${e(first.semester)}</div>
         <div><span>Jumlah peserta</span><b>:</b> ${group.length} orang</div>
       </div>
@@ -627,12 +627,11 @@ export function receiptHtml(reports: Report[], opts?: PrintOptions) {
         <thead>
           <tr>
             <th style="width:5%">No</th>
-            <th style="width:16%">NISN</th>
+            <th style="width:20%">NISN / NIS</th>
             <th>Nama Peserta Didik</th>
-            <th style="width:10%">NIS</th>
             <th style="width:15%">Tanggal Terima</th>
-            <th style="width:18%">Tanda Tangan</th>
-            <th style="width:14%">Keterangan</th>
+            <th style="width:16%">Tanda Tangan</th>
+            <th style="width:12%">Keterangan</th>
           </tr>
         </thead>
         <tbody>${rows}</tbody>
