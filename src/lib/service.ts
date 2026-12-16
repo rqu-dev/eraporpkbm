@@ -10,6 +10,7 @@ import { listJobs } from "./jobs";
 import { getAiConfig, getRoleAiPolicy } from "./ai";
 import { classMappingInput, gtkRecordSchema, institutionSchema, rasterDataUri, schemas } from "./validation";
 import { classMapping, saveClassMapping, subjectsForReport } from "./class-mapping";
+import { gradingLockReason as gradingLockReasonShared } from "./grading-lock";
 import type { Account, Assessment, AssessmentScore, Assignment, Audit, Base, Boot, CentralSyncConfirmation, Classroom, Connection, ExtracurricularAssignment, Grade, GradingLock, Homeroom, KktpConfig, Objective, Report, Role, Student, Subject } from "./types";
 
 export const DEFAULT_EXTRACURRICULAR_CATALOG = [
@@ -24,17 +25,15 @@ export const DEFAULT_EXTRACURRICULAR_CATALOG = [
 ];
 
 export function currentGradingLock(): GradingLock {
-  return setting<GradingLock>("gradingLock", { locked: false, lockDate: "", lockedClassIds: [], note: "" });
+  return setting<GradingLock>("gradingLock", { locked: false, openDate: "", closeDate: "", lockDate: "", lockedClassIds: [], note: "" });
+}
+
+export function gradingLockReason(classroomId: string, lock = currentGradingLock()): string | null {
+  return gradingLockReasonShared(lock, classroomId);
 }
 
 export function isGradingLockedForClass(classroomId: string, lock = currentGradingLock()): boolean {
-  if (lock.locked) return true;
-  if (lock.lockedClassIds?.includes(classroomId)) return true;
-  if (lock.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(lock.lockDate)) {
-    const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
-    if (today > lock.lockDate) return true;
-  }
-  return false;
+  return gradingLockReason(classroomId, lock) !== null;
 }
 
 export const adminRoles = ["admin", "operator"];
@@ -362,7 +361,10 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
     const subject = get<Subject>("subjects", assessment.subjectId);
     const classroom = get<Classroom>("classrooms", assessment.classroomId);
     if (!subject || !classroom || subject.program !== classroom.program || subject.semester !== classroom.semester) throw new Error("Rombel dan mapel asesmen tidak sesuai.");
-    if (key === "assessmentScores" && isGradingLockedForClass(classroom.id)) throw new Error("Periode input nilai sedang ditutup oleh Administrator.");
+    if (key === "assessmentScores" && user.role !== "admin") {
+      const reason = gradingLockReason(classroom.id);
+      if (reason) throw new Error(reason);
+    };
     if (!canTeach(user, subject, classroom, all<Assignment>("assignments"))) throw new Error("Tidak memiliki penugasan asesmen.");
     if (key === "assessments") {
       if (assessment.objectiveId && get<Objective>("objectives", assessment.objectiveId)?.subjectId !== assessment.subjectId) throw new Error("Tujuan pembelajaran tidak sesuai mapel.");
@@ -391,9 +393,9 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
     const value = parsed as Grade | Homeroom;
     const { classroom } = studentClass(value.studentId);
     if (classroom.semester !== value.semester) throw new Error("Semester tidak sesuai dengan rombel.");
-    if (key === "grades" && user.role !== "admin" && isGradingLockedForClass(classroom.id)) {
-      const lock = currentGradingLock();
-      throw new Error(lock.note?.trim() || "Periode input nilai sedang ditutup oleh Administrator.");
+    if (key === "grades" && user.role !== "admin") {
+      const reason = gradingLockReason(classroom.id);
+      if (reason) throw new Error(reason);
     }
     if (key === "grades") {
       assertRole(user, ["tutor", "wali", "kepala"]);
@@ -877,21 +879,30 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
     if (action === "set-global-grading-lock") {
       assertRole(user, ["admin"]);
       const locked = z.boolean().parse(data.locked);
-      const next = { ...currentGradingLock(), locked };
+      const current = currentGradingLock();
+      const next: GradingLock = locked
+        ? { ...current, locked: true }
+        : { ...current, locked: false, lockedClassIds: [], openDate: "", closeDate: "", lockDate: "" };
       setSetting("gradingLock", next);
-      audit(user.name, locked ? "Tutup input nilai" : "Buka input nilai", "Kunci global");
+      audit(user.name, locked ? "Tutup input nilai" : "Buka input nilai", locked ? "Seluruh rombel dikunci" : "Semua kunci periode dibuka");
       return next;
     }
     if (action === "save-grading-lock") {
       assertRole(user, ["admin"]);
       const next = z.object({
         locked: z.boolean(),
+        openDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Tanggal mulai harus YYYY-MM-DD atau kosong").optional().default(""),
+        closeDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Tanggal batas harus YYYY-MM-DD atau kosong").optional().default(""),
         lockDate: z.string().trim().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Tanggal batas harus YYYY-MM-DD atau kosong").optional().default(""),
         lockedClassIds: z.array(z.string().min(1).max(150)).max(200).optional().default([]),
         note: z.string().trim().max(300).optional().default("")
       }).parse(data.lock ?? data);
+      if (!next.closeDate && next.lockDate) next.closeDate = next.lockDate;
+      next.lockDate = next.closeDate || "";
+      if (next.openDate && next.closeDate && next.openDate > next.closeDate) throw new Error("Tanggal mulai tidak boleh melewati tanggal batas.");
       setSetting("gradingLock", next);
-      audit(user.name, next.locked ? "Tutup periode input nilai" : "Atur periode input nilai", next.locked ? "Seluruh rombel dikunci" : next.lockDate ? `Batas: ${next.lockDate}` : next.lockedClassIds.length ? `${next.lockedClassIds.length} rombel dikunci` : "Terbuka untuk seluruh rombel");
+      const closeDate = next.closeDate || next.lockDate;
+      audit(user.name, next.locked ? "Tutup periode input nilai" : "Atur periode input nilai", next.locked ? "Seluruh rombel dikunci" : next.openDate || closeDate ? `Jadwal: ${next.openDate || "?"} s.d. ${closeDate || "?"}` : next.lockedClassIds.length ? `${next.lockedClassIds.length} rombel dikunci` : "Terbuka untuk seluruh rombel");
       return next;
     }
     if (action === "save-student-photo") {
@@ -1127,7 +1138,10 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
         const subject = get<Subject>("subjects", grade.subjectId);
         if (!subject || !canTeach(user, subject, classroom, all<Assignment>("assignments"))) throw new Error("Tidak memiliki izin menghapus nilai ini.");
         assertEditable(grade.studentId, grade.semester, user);
-        if (user.role !== "admin" && isGradingLockedForClass(classroom.id)) throw new Error("Periode input nilai ditutup; nilai tidak dapat dihapus.");
+        if (user.role !== "admin") {
+          const reason = gradingLockReason(classroom.id);
+          if (reason) throw new Error(reason);
+        }
         db().prepare("DELETE FROM records WHERE kind='grades' AND id=?").run(recordId);
         audit(user.name, "Hapus nilai draft", `${subject.name} · ${grade.studentId}`);
         return;

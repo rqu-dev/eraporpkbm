@@ -164,6 +164,8 @@ export interface LearningAnalysisReport {
 }
 export interface GradingLock {
   locked: boolean;
+  openDate?: string;
+  closeDate?: string;
   lockDate?: string;
   lockedClassIds?: string[];
   note?: string;

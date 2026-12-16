@@ -27,15 +27,17 @@ export function SettingsPanel({
   const isAdminOnly = data.user.role === "admin";
   const activeClasses = data.classrooms.filter(c => c.semester === data.institution.semester);
   const [lockGlobal, setLockGlobal] = useState(Boolean(data.gradingLock?.locked));
-  const [lockDate, setLockDate] = useState(data.gradingLock?.lockDate || "");
+  const [openDate, setOpenDate] = useState(data.gradingLock?.openDate || "");
+  const [closeDate, setCloseDate] = useState(data.gradingLock?.closeDate || data.gradingLock?.lockDate || "");
   const [lockNote, setLockNote] = useState(data.gradingLock?.note || "");
   const [lockedClassIds, setLockedClassIds] = useState<string[]>(data.gradingLock?.lockedClassIds || []);
   useEffect(() => {
     setLockGlobal(Boolean(data.gradingLock?.locked));
-    setLockDate(data.gradingLock?.lockDate || "");
+    setOpenDate(data.gradingLock?.openDate || "");
+    setCloseDate(data.gradingLock?.closeDate || data.gradingLock?.lockDate || "");
     setLockNote(data.gradingLock?.note || "");
     setLockedClassIds(data.gradingLock?.lockedClassIds || []);
-  }, [data.gradingLock?.locked, data.gradingLock?.lockDate, data.gradingLock?.note, JSON.stringify(data.gradingLock?.lockedClassIds || [])]);
+  }, [data.gradingLock?.locked, data.gradingLock?.openDate, data.gradingLock?.closeDate, data.gradingLock?.lockDate, data.gradingLock?.note, JSON.stringify(data.gradingLock?.lockedClassIds || [])]);
   const ekskulList = data.extracurricularCatalog || [];
   const ekskulAssignments = data.extracurricularAssignments || [];
   const [coachUserId, setCoachUserId] = useState("");
@@ -280,10 +282,10 @@ export function SettingsPanel({
               <div className="card-heading">
                 <div>
                   <h2>Buka / Tutup Periode Input Nilai</h2>
-                  <p>Periode ini mengatur input nilai. Tujuan Pembelajaran tetap dapat disunting oleh administrator dan pengampu mapel.</p>
+                  <p>Periode ini mengatur input nilai, skor asesmen, impor nilai, dan hapus nilai. Tujuan Pembelajaran tetap dapat disunting oleh administrator dan pengampu mapel.</p>
                 </div>
                 <span className={`badge ${lockGlobal ? "amber" : "green"}`}>
-                  {lockGlobal ? "Input nilai ditutup" : lockDate ? `Batas ${lockDate}` : "Terbuka"}
+                  {lockGlobal ? "Input nilai ditutup" : (openDate || closeDate) ? `Jadwal ${openDate || "?"} s.d. ${closeDate || "?"}` : "Terbuka"}
                 </span>
               </div>
               <form
@@ -292,7 +294,7 @@ export function SettingsPanel({
                 onSubmit={e => {
                   e.preventDefault();
                   void onAct(
-                    { action: "save-grading-lock", lock: { locked: lockGlobal, lockDate, lockedClassIds, note: lockNote } },
+                    { action: "save-grading-lock", lock: { locked: lockGlobal, openDate, closeDate, lockDate: closeDate, lockedClassIds, note: lockNote } },
                     lockGlobal ? "Periode input nilai ditutup untuk seluruh rombel." : "Pengaturan jadwal input nilai disimpan."
                   );
                 }}
@@ -301,14 +303,19 @@ export function SettingsPanel({
                   <label>
                     Status Input Nilai Global
                     <select value={lockGlobal ? "locked" : "open"} onChange={e => setLockGlobal(e.target.value === "locked")}>
-                      <option value="open">Terbuka (Tutor &amp; Wali dapat mengisi)</option>
+                      <option value="open">Terbuka (mengikuti jadwal/rombel)</option>
                       <option value="locked">Tutup / Kunci Semua Rombel</option>
                     </select>
                   </label>
                   <label>
-                    Tanggal Batas Input Otomatis (opsional)
-                    <input type="date" value={lockDate} onChange={e => setLockDate(e.target.value)} />
-                    <small>Setelah melewati tanggal ini (WIB), input nilai otomatis terkunci untuk non-admin.</small>
+                    Mulai Buka (opsional)
+                    <input type="date" value={openDate} onChange={e => setOpenDate(e.target.value)} />
+                    <small>Sebelum tanggal ini (WIB), input nilai non-admin terkunci.</small>
+                  </label>
+                  <label>
+                    Batas Tutup (opsional)
+                    <input type="date" value={closeDate} onChange={e => setCloseDate(e.target.value)} />
+                    <small>Setelah tanggal ini (WIB), input nilai non-admin terkunci.</small>
                   </label>
                   <label className="full-width">
                     Pesan Pemberitahuan Saat Terkunci (opsional)

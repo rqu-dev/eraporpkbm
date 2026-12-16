@@ -995,6 +995,32 @@ test("v1.1: buka/tutup periode input nilai, pas foto siswa pada pelengkap rapor,
   mutate(admin, "save-grading-lock", { lock: { locked: false, lockDate: "", lockedClassIds: [], note: "" } });
   assert.equal(boot(admin).gradingLock?.locked, false);
 });
+test("periode input nilai: kunci tanggal diberlakukan server, dan buka nilai membersihkan kunci lama", () => {
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const s = put("students", { name: "Siswa Lock", nisn: "0099001100", nis: "099", gender: "L" as const, birthPlace: "", birthDate: "", classroomId: classroom.id, guardian: "" });
+  // Tanggal batas lewat => server menolak simpan nilai non-admin.
+  mutate(admin, "save-grading-lock", { lock: { locked: false, openDate: "", closeDate: "2000-01-01", lockDate: "2000-01-01", lockedClassIds: [], note: "" } });
+  assert.throws(
+    () => mutate(tutor, "save", { kind: "grades", record: { studentId: s.id, subjectId: subject.id, semester: sem, score: 77, description: "Coba saat lewat batas" } }),
+    /berakhir/
+  );
+  // Jadwal belum dibuka => server menolak.
+  mutate(admin, "save-grading-lock", { lock: { locked: false, openDate: "2999-01-01", closeDate: "", lockDate: "", lockedClassIds: [], note: "" } });
+  assert.throws(
+    () => mutate(tutor, "save", { kind: "grades", record: { studentId: s.id, subjectId: subject.id, semester: sem, score: 77, description: "Coba sebelum buka" } }),
+    /belum dibuka/
+  );
+  // Buka Nilai global membersihkan tanggal/rombel lama agar benar-benar terbuka.
+  mutate(admin, "save-grading-lock", { lock: { locked: false, openDate: "2999-01-01", closeDate: "2999-12-31", lockDate: "2999-12-31", lockedClassIds: [classroom.id], note: "jadwal" } });
+  const opened = mutate(admin, "set-global-grading-lock", { locked: false }) as { locked: boolean; openDate?: string; closeDate?: string; lockDate?: string; lockedClassIds?: string[] };
+  assert.equal(opened.locked, false);
+  assert.deepEqual(opened.lockedClassIds, []);
+  assert.equal(opened.openDate, "");
+  assert.equal(opened.closeDate || opened.lockDate, "");
+  const saved = mutate(tutor, "save", { kind: "grades", record: { studentId: s.id, subjectId: subject.id, semester: sem, score: 90, description: "Berhasil setelah dibuka." } }) as Grade;
+  assert.equal(saved.score, 90);
+});
+
 test("consolidateElectiveClassrooms menggabungkan rombel mapel pilihan (status_di_kurikulum=11) ke kelas utama", () => {
   const { consolidateElectiveClassrooms } = require("../src/lib/dapodik") as typeof import("../src/lib/dapodik");
   const sem = setting<typeof profile>("institution", profile).semester;

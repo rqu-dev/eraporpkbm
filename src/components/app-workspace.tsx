@@ -5,6 +5,7 @@ import { AlpineDialogHost, AlpineModal, alertAction, confirmAction, promptAction
 import type { LucideIcon } from "lucide-react";
 import type { Account, Audit, Base, BatchJob, Boot, Classroom, Grade, Homeroom, Report, Student, Subject } from "@/lib/types";
 import { canTeach, formatPersonName, mappedSubjects, scoreDisplay } from "@/lib/domain";
+import { isGradingLocked } from "@/lib/grading-lock";
 import { ThemeToggle } from "./theme-toggle";
 import { BrandIcon } from "./brand-mark";
 import { APP_VERSION } from "@/lib/version";
@@ -672,10 +673,10 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           ) : (
             <div className="button-group">
               <button className="button tiny primary" onClick={() => navigate(data.students.length ? "reports" : "students")}>{data.students.length ? "Status Penilaian" : "Kelola Data"}<ArrowRight size={14} /></button>
-              {data.user.role === "admin" && <button type="button" className="button tiny secondary" disabled={busy}
-                onClick={() => void act({ action: "set-global-grading-lock", locked: !data.gradingLock?.locked },
-                  data.gradingLock?.locked ? "Kunci global dibuka. Aturan tanggal dan rombel tetap berlaku." : "Input nilai ditutup.")}>
-                {data.gradingLock?.locked ? "Buka Nilai" : "Tutup Nilai"}
+              {data.user.role === "admin" && <button type="button" className={`button tiny ${isGradingLocked(data.gradingLock) ? "primary" : "secondary"}`} disabled={busy}
+                onClick={() => void act({ action: "set-global-grading-lock", locked: !isGradingLocked(data.gradingLock) },
+                  isGradingLocked(data.gradingLock) ? "Input nilai dibuka untuk semua rombel." : "Input nilai ditutup untuk semua rombel.")}>
+                {isGradingLocked(data.gradingLock) ? "Buka Nilai" : "Tutup Nilai"}
               </button>}
               <button className="button tiny secondary" onClick={() => navigate("printReports")}><Printer size={14} />Cetak</button>
             </div>

@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowDownToLine, ArrowRight, BookMarked, Check, ClipboardCheck, FileSpreadsheet, Lock, Pencil, Search, Sparkles, Trash2 } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
 import { canTeach, composeCompetencyDescription, formatPersonName, mappedSubjects, matchesObjectivePhase, scoreDisplay } from "@/lib/domain";
+import { gradingLockReason, isGradingLocked } from "@/lib/grading-lock";
 import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
@@ -50,23 +51,14 @@ export function GradesPanel({
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
 }) {
   const isAdmin = data.user.role === "admin";
-  const isPeriodLocked = (() => {
-    if (isAdmin) return false;
-    const lock = data.gradingLock;
-    if (!lock) return false;
-    if (lock.locked) return true;
-    if (classroomId && lock.lockedClassIds?.includes(classroomId)) return true;
-    if (lock.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(lock.lockDate)) {
-      const today = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
-      if (today > lock.lockDate) return true;
-    }
-    return false;
-  })();
+  const periodLockMessage = !isAdmin && ["tutor", "wali", "kepala"].includes(data.user.role) ? gradingLockReason(data.gradingLock, classroomId) : null;
+  const isPeriodLocked = !!periodLockMessage;
   const canEdit = isAdmin || (!isPeriodLocked && ["tutor", "wali", "kepala"].includes(data.user.role));
-  const lockDate = data.gradingLock?.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(data.gradingLock.lockDate) ? data.gradingLock.lockDate : "";
-  const daysLeft = lockDate ? Math.ceil((new Date(lockDate + "T23:59:59+07:00").getTime() - Date.now()) / 86400000) : null;
-  const deadlineLabel = lockDate
-    ? new Date(lockDate + "T00:00:00+07:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })
+  const closeDate = (data.gradingLock?.closeDate && /^\d{4}-\d{2}-\d{2}$/.test(data.gradingLock.closeDate) ? data.gradingLock.closeDate : "")
+    || (data.gradingLock?.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(data.gradingLock.lockDate) ? data.gradingLock.lockDate : "");
+  const daysLeft = closeDate ? Math.ceil((new Date(closeDate + "T23:59:59+07:00").getTime() - Date.now()) / 86400000) : null;
+  const deadlineLabel = closeDate
+    ? new Date(closeDate + "T00:00:00+07:00").toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric", timeZone: "Asia/Jakarta" })
     : "";
   const [tab, setTab] = useState<GradeTab>(canEdit ? "input" : "saved");
   const [tpCompact, setTpCompact] = useState(true);
@@ -337,11 +329,11 @@ export function GradesPanel({
       {isPeriodLocked && (
         <div className="field-note" style={{ margin: "0 18px 12px", color: "#92400e", borderColor: "#f59e0b66", background: "#fffbeb" }}>
           <Lock size={15} />
-          <span><strong>Periode input nilai ditutup:</strong> {data.gradingLock?.note || "Administrator sedang mengunci pengisian nilai. Hubungi Admin PKBM jika perlu perpanjangan."}</span>
+          <span><strong>Periode input nilai ditutup:</strong> {periodLockMessage}</span>
         </div>
       )}
 
-      {!isPeriodLocked && canEdit && lockDate && daysLeft !== null && (
+      {!isPeriodLocked && canEdit && closeDate && daysLeft !== null && (
         <div
           className="field-note"
           style={{
