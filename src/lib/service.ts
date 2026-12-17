@@ -966,7 +966,6 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       return saved;
     }
     if (action === "batch-student-photos") {
-      assertRole(user, adminRoles);
       const items = z.array(z.object({
         studentId: z.string().min(1).max(150),
         photo: rasterDataUri.refine(v => Boolean(v), "Foto tidak boleh kosong")
@@ -975,6 +974,10 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       for (const item of items) {
         const st = get<Student>("students", item.studentId);
         if (!st) continue;
+        const classroom = get<Classroom>("classrooms", st.classroomId);
+        if (!(adminRoles.includes(user.role) || (classroom && (user.role === "wali" || user.role === "tutor") && classroom.waliId === user.id))) {
+          throw new Error("Anda tidak memiliki izin mengubah pas foto warga belajar ini.");
+        }
         put("students", { ...st, photo: item.photo }, st.version);
         updated++;
       }
