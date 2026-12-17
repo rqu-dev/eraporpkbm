@@ -729,13 +729,13 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
   .supplement[data-draft]::before{content:attr(data-draft);display:block;text-align:right;font-size:8pt;color:#92400e;margin-bottom:2mm}
   .supplement h1{font-size:14pt;margin:0 0 8mm;letter-spacing:.4px;text-align:center;line-height:1.4}
   .front{box-sizing:border-box;text-align:center;display:flex;flex-direction:column;justify-content:flex-start;min-height:${height - mt - mb}mm;padding:10mm 6mm 0}
-  .front-main{flex:1 0 auto;display:flex;flex-direction:column;justify-content:flex-start}
+  .front-main{flex:0 0 auto;display:flex;flex-direction:column;justify-content:flex-start}
   .front-main img{height:42mm;max-width:55%;object-fit:contain;margin:2mm auto 10mm;display:block}
   .front strong{display:block;border:1.25px solid #0f172a;border-radius:2px;margin:2.5mm auto 7mm;padding:3mm 6mm;max-width:78%;font-size:12pt;letter-spacing:.2px}
   .front p{font-weight:700;letter-spacing:.3px;margin:2mm 0;font-size:10.5pt}
   .front-program{font-size:13pt;font-weight:700;margin:3mm 0 10mm;letter-spacing:.8px}
   .front-identity{margin-top:6mm}
-  .front-footer{margin-top:auto;padding-top:18mm;font-weight:700;letter-spacing:.3px;line-height:1.7;font-size:12pt}
+  .front-footer{margin-top:24mm;padding-top:0;font-weight:700;letter-spacing:.4px;line-height:1.7;font-size:15pt}
   .front .print-version{margin-top:6mm;padding-top:0;border-top:0;text-align:center;font-size:8px;color:#64748b}
   .bio,.bio td{border:0;font-size:10pt;padding:1.8mm 1.2mm;line-height:1.45;vertical-align:top}
   .bio td:first-child{width:6%}.bio td:nth-child(2){width:42%}.bio td:nth-child(3){width:3%}
