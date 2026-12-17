@@ -265,6 +265,17 @@ function column(row: Record<string, unknown>, ...keys: string[]) {
   return "";
 }
 
+function normalizeDate(raw: string) {
+  const value = raw.trim();
+  if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return value;
+  const m = value.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (m) return `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`;
+  const d = new Date(value);
+  if (!Number.isNaN(d.getTime()) && value.length >= 8) return d.toISOString().slice(0, 10);
+  return value;
+}
+
 function cleanDegree(raw: string) {
   const t = raw.trim();
   return !t || /^[-–—.]+$/.test(t) ? "" : t;
@@ -497,8 +508,8 @@ async function fetchDapodik(config: Connection, npsn: string, bearer: string, mo
       religion: column(row, "agama_id_str"), familyStatus: column(row, "status_dalam_keluarga"),
       childOrder: column(row, "anak_keberapa"), address: column(row, "alamat_jalan"),
       phone: column(row, "nomor_telepon_rumah", "nomor_telepon_seluler"),
-      originSchool: column(row, "sekolah_asal"), acceptedClass: column(row, "kelas_diterima"),
-      acceptedDate: column(row, "tanggal_masuk_sekolah"),
+      originSchool: column(row, "sekolah_asal"), acceptedClass: column(row, "kelas_diterima", "rombel_diterima", "kelas_diterima_id_str"),
+      acceptedDate: normalizeDate(column(row, "tanggal_masuk_sekolah", "tanggal_diterima", "tgl_masuk", "tanggal_masuk")),
       fatherName: column(row, "nama_ayah"), motherName: column(row, "nama_ibu"),
       fatherJob: column(row, "pekerjaan_ayah_id_str"), motherJob: column(row, "pekerjaan_ibu_id_str"),
       parentAddress: column(row, "alamat_orang_tua"), parentPhone: column(row, "telepon_orang_tua"),

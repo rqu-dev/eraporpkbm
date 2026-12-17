@@ -962,6 +962,9 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
         throw new Error("Anda tidak memiliki izin mengubah pas foto warga belajar ini.");
       }
       const saved = put("students", { ...student, photo }, student.version);
+      for (const account of all<Account>("users").filter(a => a.studentId === student.id)) {
+        put("users", { ...account, photo: photo || undefined }, account.version);
+      }
       audit(user.name, photo ? "Unggah pas foto siswa" : "Hapus pas foto siswa", `${student.name} · ${classroom.name}`);
       return saved;
     }
@@ -979,6 +982,9 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
           throw new Error("Anda tidak memiliki izin mengubah pas foto warga belajar ini.");
         }
         put("students", { ...st, photo: item.photo }, st.version);
+        for (const account of all<Account>("users").filter(a => a.studentId === st.id)) {
+          put("users", { ...account, photo: item.photo }, account.version);
+        }
         updated++;
       }
       audit(user.name, "Unggah pas foto siswa massal", `${updated} pas foto disimpan`);
@@ -1018,17 +1024,19 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       assertRole(user, adminRoles);
       const classroomId = z.string().min(1).max(150).parse(data.classroomId);
       const acceptedDate = z.string().trim().max(20).parse(data.acceptedDate ?? "");
+      const acceptedClass = z.string().trim().max(30).parse(data.acceptedClass ?? "");
       if (acceptedDate && !/^\d{4}-\d{2}-\d{2}$/.test(acceptedDate)) throw new Error("Format tanggal diterima tidak valid.");
       const classroom = get<Classroom>("classrooms", classroomId);
-      if (!classroom) throw new Error("Rombongan belajar tidak ditemukan.");
-      const students = all<Student>("students").filter(s => s.classroomId === classroomId);
+      if (!classroom) throw new Error("Rombel tidak ditemukan.");
       let updated = 0;
-      for (const st of students) {
-        if ((st.acceptedDate || "") === acceptedDate) continue;
-        put("students", { ...st, acceptedDate }, st.version);
+      for (const st of all<Student>("students").filter(s => s.classroomId === classroom.id)) {
+        const nextDate = acceptedDate !== "" ? acceptedDate : (st.acceptedDate || "");
+        const nextClass = acceptedClass !== "" ? acceptedClass : (st.acceptedClass || "");
+        if ((st.acceptedDate || "") === nextDate && (st.acceptedClass || "") === nextClass) continue;
+        put("students", { ...st, acceptedDate: nextDate, acceptedClass: nextClass }, st.version);
         updated++;
       }
-      audit(user.name, "Set tanggal diterima kelas", `${classroom.name}: ${acceptedDate || "(kosong)"} (${updated} siswa)`);
+      audit(user.name, "Set data diterima kelas", `${classroom.name}: kelas=${acceptedClass || "-"} tanggal=${acceptedDate || "-"} (${updated} siswa)`);
       return { updated };
     }
     if (action === "save-extracurricular-catalog") {

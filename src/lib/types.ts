@@ -86,7 +86,7 @@ export type HabitCode = "K1" | "K2" | "K3" | "K4" | "K5" | "K6" | "K7";
 export type HabitRating = "SB" | "B" | "MB" | "PB" | "BT";
 export interface ActivityResult { name: string; rating: string; description: string }
 export interface Homeroom extends Base { studentId: string; semester: string; sick: number; permitted: number; absent: number; note: string; extracurricular: string; activities?: ActivityResult[]; cocurricular: string; achievement: string; decision: string; rubric?: Record<string, string>; habits?: Partial<Record<HabitCode, HabitRating>> }
-export interface Account extends Base { name: string; titlePrefix?: string; titleSuffix?: string; email: string; role: Role; extraRoles?: Role[]; active: boolean; nip?: string; username?: string; mustChangePassword?: boolean; studentId?: string }
+export interface Account extends Base { name: string; titlePrefix?: string; titleSuffix?: string; email: string; role: Role; extraRoles?: Role[]; active: boolean; nip?: string; username?: string; mustChangePassword?: boolean; studentId?: string; photo?: string }
 export interface CurriculumVersion { id: string; title: string; edition: string; source: string; program: string; content: string; at: string }
 export interface Assignment extends Base { userId: string; subjectId: string; classroomId: string }
 export interface ExtracurricularAssignment extends Base { userId: string; activity: string; semester: string }

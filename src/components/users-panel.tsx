@@ -693,12 +693,18 @@ export function UsersPanel({
                           ...(waliRooms.length > 0 && !accountRoles(u).includes("wali") ? ["Wali Kelas"] : [])
                         ];
                         const displayName = formatPersonName(u);
+                        const photo = (u as any).photo || (u.studentId ? activeStudents.find(s => s.id === u.studentId)?.photo : undefined);
                         return (
                           <tr key={u.id}>
                             <td data-label="No" className="ta-no-cell">{idx + 1}</td>
                             <td data-label="Nama">
-                              <strong className="ta-user-name">{displayName}</strong>
-                              <small className="cell-sub">{u.nip ? `NIP ${u.nip}` : (cleanEmail ? cleanEmail : "?")}{waliRooms.length ? ` ? Wali: ${waliRooms.join(", ")}` : ""}{codes.length ? ` ? Mapel: ${codes.join(", ")}` : ""}</small>
+                              <div className="table-person">
+                                {photo ? <img src={photo} alt="" style={{ width: 34, height: 42, objectFit: "cover", borderRadius: 7, border: "1px solid var(--border)", flexShrink: 0 }} /> : <span className={`person-avatar ${avatarTone(u.role) === "blue" ? "blue" : avatarTone(u.role) === "amber" ? "amber" : "green"}`}>{initialsOf(displayName)}</span>}
+                                <div>
+                                  <strong className="ta-user-name">{displayName}</strong>
+                                  <small className="cell-sub">{u.nip ? `NIP ${u.nip}` : (cleanEmail ? cleanEmail : "?")}{waliRooms.length ? ` ? Wali: ${waliRooms.join(", ")}` : ""}{codes.length ? ` ? Mapel: ${codes.join(", ")}` : ""}</small>
+                                </div>
+                              </div>
                             </td>
                             <td data-label="Username">{u.username ? <span className="username-mono">@{u.username}</span> : <span className="muted">Belum ada</span>}</td>
                             <td data-label="Peran">{effectiveRoles.map(r => <span key={r} className="badge neutral" style={{ marginRight: 4, marginBottom: 2 }}>{r}</span>)}</td>
