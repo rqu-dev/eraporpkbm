@@ -733,7 +733,7 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
   .front-main img{height:42mm;max-width:55%;object-fit:contain;margin:4mm auto 14mm;display:block}
   .front strong{display:block;border:1.25px solid #0f172a;border-radius:2px;margin:4mm auto 10mm;padding:3.5mm 6mm;max-width:78%;font-size:12pt;letter-spacing:.2px}
   .front p{font-weight:700;letter-spacing:.3px;margin:4mm 0;font-size:10.5pt}
-  .front-program{font-size:24pt;font-weight:700;margin:6mm 0 18mm;letter-spacing:1px;line-height:1.3}
+  .front-program{font-size:32pt;font-weight:800;margin:8mm 0 20mm;letter-spacing:1.2px;line-height:1.2}
   .front-identity{margin-top:10mm}
   .front-footer{margin-top:44mm;padding-top:0;font-weight:700;letter-spacing:.4px;line-height:2;font-size:15pt}
   .front .print-version{margin-top:6mm;padding-top:0;border-top:0;text-align:center;font-size:8px;color:#64748b}
