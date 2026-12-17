@@ -169,12 +169,62 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   const batchPhotoInput = useRef<HTMLInputElement>(null);
   const nisInput = useRef<HTMLInputElement>(null);
   const [nisRows, setNisRows] = useState<{ nisn: string; name: string; currentNis: string; nextNis: string; studentId?: string; version?: number; status: string }[] | null>(null);
+  async function compressImageToDataUrl(file: File, maxBytes = 200 * 1024): Promise<string> {
+    const loadDataUrl = (f: Blob) => new Promise<string>((resolve, reject) => {
+      const r = new FileReader();
+      r.onload = () => resolve(String(r.result || ""));
+      r.onerror = () => reject(new Error("Gagal membaca foto."));
+      r.readAsDataURL(f);
+    });
+    const dataUrl = await loadDataUrl(file);
+    if (file.size <= maxBytes && /^data:image\/(jpeg|png|webp);base64,/i.test(dataUrl)) return dataUrl;
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new Image();
+      el.onload = () => resolve(el);
+      el.onerror = () => reject(new Error("Format foto tidak bisa dibaca."));
+      el.src = dataUrl;
+    });
+    let width = img.naturalWidth || img.width;
+    let height = img.naturalHeight || img.height;
+    const maxSide = 1200;
+    if (Math.max(width, height) > maxSide) {
+      const scale = maxSide / Math.max(width, height);
+      width = Math.round(width * scale);
+      height = Math.round(height * scale);
+    }
+    const canvas = document.createElement("canvas");
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Browser tidak mendukung kompresi foto.");
+    const encode = async (w: number, h: number, quality: number) => {
+      canvas.width = w; canvas.height = h;
+      ctx.clearRect(0, 0, w, h);
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, "image/jpeg", quality));
+      if (!blob) throw new Error("Gagal mengompresi foto.");
+      return blob;
+    };
+    let quality = 0.86;
+    let blob = await encode(width, height, quality);
+    while (blob.size > maxBytes && quality > 0.38) { quality -= 0.08; blob = await encode(width, height, quality); }
+    while (blob.size > maxBytes && Math.max(width, height) > 480) {
+      width = Math.round(width * 0.85); height = Math.round(height * 0.85);
+      quality = 0.82; blob = await encode(width, height, quality);
+      while (blob.size > maxBytes && quality > 0.38) { quality -= 0.08; blob = await encode(width, height, quality); }
+    }
+    if (blob.size > maxBytes) throw new Error("Foto masih lebih dari 200 KB setelah dikompresi. Gunakan foto dengan resolusi lebih kecil.");
+    return await loadDataUrl(blob);
+  }
+
   async function uploadSinglePhoto(student: Student, file?: File) {
     if (!file) return;
-    if (file.size > 350_000) { setToast({ message: `Pas foto ${student.name} maksimal 350 KB.`, error: true }); return; }
-    const reader = new FileReader();
-    reader.onload = () => { void act({ action: "save-student-photo", studentId: student.id, photo: String(reader.result || "") }, `Pas foto ${student.name} berhasil disimpan.`); };
-    reader.readAsDataURL(file);
+    try {
+      const photo = await compressImageToDataUrl(file, 200 * 1024);
+      await act({ action: "save-student-photo", studentId: student.id, photo }, `Pas foto ${student.name} berhasil disimpan (otomatis dikompresi).`);
+    } catch (err) {
+      setToast({ message: err instanceof Error ? err.message : "Gagal mengunggah foto.", error: true });
+    }
   }
 
   async function previewNisImport(file?: File) {
@@ -243,17 +293,22 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
       if (s.nisn) byKey.set(s.nisn.trim().toLowerCase(), s);
       if (s.nis) byKey.set(s.nis.trim().toLowerCase(), s);
     }
-    const readAsDataUrl = (f: File) => new Promise<string>((resolve, reject) => { const r = new FileReader(); r.onload = () => resolve(String(r.result || "")); r.onerror = () => reject(new Error("Gagal membaca berkas.")); r.readAsDataURL(f); });
     const records: { studentId: string; photo: string }[] = [];
     let skipped = 0;
+    let failed = 0;
     for (const file of Array.from(files).slice(0, 200)) {
       const stem = file.name.replace(/\.[^.]+$/, "").trim().toLowerCase();
       const target = byKey.get(stem);
-      if (!target || file.size > 350_000) { skipped++; continue; }
-      records.push({ studentId: target.id, photo: await readAsDataUrl(file) });
+      if (!target) { skipped++; continue; }
+      try {
+        const photo = await compressImageToDataUrl(file, 200 * 1024);
+        records.push({ studentId: target.id, photo });
+      } catch {
+        failed++;
+      }
     }
-    if (!records.length) { setToast({ message: "Tidak ada berkas foto cocok dengan NISN/NIS siswa aktif (maks 350 KB per foto).", error: true }); return; }
-    await act({ action: "batch-student-photos", records }, `${records.length} pas foto disimpan${skipped ? ` (${skipped} berkas dilewati)` : ""}.`);
+    if (!records.length) { setToast({ message: "Tidak ada berkas foto yang bisa diproses. Pastikan nama file sesuai NISN/NIS siswa aktif.", error: true }); return; }
+    await act({ action: "batch-student-photos", records }, `${records.length} pas foto disimpan (otomatis dikompresi)${skipped ? `, ${skipped} tidak cocok` : ""}${failed ? `, ${failed} gagal kompresi` : ""}.`);
   }
   const isAdmin = ["admin", "operator"].includes(data.user.role);
   const semester = data.institution.semester;
@@ -927,7 +982,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   const date = v.trim();
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { setToast({ message: "Format tanggal harus YYYY-MM-DD.", error: true }); return; }
   await act({ action: "bulk-set-accepted-date", classroomId: cls.id, acceptedDate: date }, `Tanggal diterima kelas ${cls.name} diperbarui.`);
-}}><Calendar size={15} />Tanggal Diterima Kelas</button><a className="button secondary" href="/api/export?type=nis-template"><FileSpreadsheet size={15} />Template NIS</a><button type="button" className="button secondary" disabled={busy} onClick={() => nisInput.current?.click()}><Upload size={15} />Impor Update NIS</button>{addButton("students", "Tambah lokal")}</>}</div>}</div>{filters()}<div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th style={{ width: 58 }}>NO</th><th>Nama warga belajar</th><th>NISN / NIS</th><th>Paket</th><th>Rombel</th><th>Sumber</th><th /></tr></thead><tbody>{pagedStudents.map((s, idx) => <tr key={s.id}><td data-label="No" className="ta-no-cell">{studentStartIdx + idx + 1}</td><td data-label="Warga belajar"><div className="table-person">{s.photo ? <img src={s.photo} alt="" style={{ width: 34, height: 42, objectFit: "cover", borderRadius: 7, border: "1px solid var(--border)", flexShrink: 0 }} /> : <span className={`person-avatar ${s.gender === "P" ? "pink" : ""}`}>{s.name.slice(0, 2).toUpperCase()}</span>}<div><strong>{s.name}</strong><small>{s.gender === "L" ? "Laki-laki" : "Perempuan"}{s.photo ? " · Foto siap" : ""}</small></div></div></td><td data-label="NISN / NIS">{s.nisn || "Belum diisi"}<small className="cell-sub">{s.nis || "—"}</small></td><td data-label="Paket"><Badge color="blue">Paket {data.classrooms.find(c => c.id === s.classroomId)?.program}</Badge></td><td data-label="Rombel">{className(s.classroomId)}</td><td data-label="Sumber"><Badge color={s.source === "dapodik" ? "green" : "neutral"}>{s.source === "dapodik" ? "Dapodik" : "Input lokal"}</Badge></td><td data-label="Aksi">{(isAdmin || ["operator","wali","tutor","kepala"].includes(data.user.role)) && <div className="row-actions"><label className="button tiny secondary" style={{ cursor: "pointer", margin: 0 }} title="Unggah pas foto 3×4 (maks 350 KB)">Foto<input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e => { void uploadSinglePhoto(s, e.target.files?.[0]); e.target.value = ""; }} /></label>{isAdmin && <>{editButton("students", s)}{s.source !== "dapodik" && <button type="button" className="icon-button danger-icon" title="Hapus warga belajar lokal" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("students", s.id, `Hapus Warga Belajar ${s.name}?`, "Data warga belajar lokal yang belum memiliki catatan nilai atau rapor akan dihapus permanen.", `${s.name} · ${className(s.classroomId)}`, "Warga belajar lokal dihapus.")}><Trash2 size={15} /></button>}</>}</div>}</td></tr>)}</tbody></table></div>{!filteredStudents.length && <Empty icon={Users} title="Belum ada warga belajar" description="Sinkronkan Dapodik atau tambahkan data lokal untuk memulai. Data lokal tidak dianggap sebagai hasil sinkronisasi." />}<TablePaginationBar total={filteredStudents.length} page={safeStudentPage} pageSize={studentPageSize} onPageChange={setStudentPage} onPageSizeChange={n => { setStudentPageSize(n); setStudentPage(1); }} label="warga belajar" />
+}}><Calendar size={15} />Tanggal Diterima Kelas</button><a className="button secondary" href="/api/export?type=nis-template"><FileSpreadsheet size={15} />Template NIS</a><button type="button" className="button secondary" disabled={busy} onClick={() => nisInput.current?.click()}><Upload size={15} />Impor Update NIS</button>{addButton("students", "Tambah lokal")}</>}</div>}</div>{filters()}<div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th style={{ width: 58 }}>NO</th><th>Nama warga belajar</th><th>NISN / NIS</th><th>Paket</th><th>Rombel</th><th>Sumber</th><th /></tr></thead><tbody>{pagedStudents.map((s, idx) => <tr key={s.id}><td data-label="No" className="ta-no-cell">{studentStartIdx + idx + 1}</td><td data-label="Warga belajar"><div className="table-person">{s.photo ? <img src={s.photo} alt="" style={{ width: 34, height: 42, objectFit: "cover", borderRadius: 7, border: "1px solid var(--border)", flexShrink: 0 }} /> : <span className={`person-avatar ${s.gender === "P" ? "pink" : ""}`}>{s.name.slice(0, 2).toUpperCase()}</span>}<div><strong>{s.name}</strong><small>{s.gender === "L" ? "Laki-laki" : "Perempuan"}{s.photo ? " · Foto siap" : ""}</small></div></div></td><td data-label="NISN / NIS">{s.nisn || "Belum diisi"}<small className="cell-sub">{s.nis || "—"}</small></td><td data-label="Paket"><Badge color="blue">Paket {data.classrooms.find(c => c.id === s.classroomId)?.program}</Badge></td><td data-label="Rombel">{className(s.classroomId)}</td><td data-label="Sumber"><Badge color={s.source === "dapodik" ? "green" : "neutral"}>{s.source === "dapodik" ? "Dapodik" : "Input lokal"}</Badge></td><td data-label="Aksi">{(isAdmin || ["operator","wali","tutor","kepala"].includes(data.user.role)) && <div className="row-actions"><label className="button tiny secondary" style={{ cursor: "pointer", margin: 0 }} title="Unggah pas foto (otomatis dikompresi maks 200 KB)">Foto<input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e => { void uploadSinglePhoto(s, e.target.files?.[0]); e.target.value = ""; }} /></label>{isAdmin && <>{editButton("students", s)}{s.source !== "dapodik" && <button type="button" className="icon-button danger-icon" title="Hapus warga belajar lokal" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("students", s.id, `Hapus Warga Belajar ${s.name}?`, "Data warga belajar lokal yang belum memiliki catatan nilai atau rapor akan dihapus permanen.", `${s.name} · ${className(s.classroomId)}`, "Warga belajar lokal dihapus.")}><Trash2 size={15} /></button>}</>}</div>}</td></tr>)}</tbody></table></div>{!filteredStudents.length && <Empty icon={Users} title="Belum ada warga belajar" description="Sinkronkan Dapodik atau tambahkan data lokal untuk memulai. Data lokal tidak dianggap sebagai hasil sinkronisasi." />}<TablePaginationBar total={filteredStudents.length} page={safeStudentPage} pageSize={studentPageSize} onPageChange={setStudentPage} onPageSizeChange={n => { setStudentPageSize(n); setStudentPage(1); }} label="warga belajar" />
           {nisRows && (
             <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Update NIS">
               <div className="modal" style={{ maxWidth: 920, width: "min(96vw, 920px)" }}>
