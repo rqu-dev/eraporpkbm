@@ -287,7 +287,7 @@ export function coverHtml(r: Report, opts?: PrintOptions) {
     const logo = school.logo || s.institution.logo || "";
     return `<section class="sheet supplement front">${watermark(r, opts)}<div class="front-main"><header>${logo ? `<img src="${e(logo)}" alt="Logo PKBM">` : ""}
       <h1>LAPORAN HASIL BELAJAR<br>PESERTA DIDIK</h1>
-      <p class="front-program">PROGRAM PAKET ${e(s.classroom.program)}</p></header>
+      <p class="front-program">PAKET ${e(s.classroom.program)}</p></header>
       <div class="front-identity"><p>Nama Peserta Didik</p><strong>${e(s.student.name)}</strong><p>NISN / NIS</p><strong>${e(s.student.nisn || "-")} / ${e(s.student.nis || "-")}</strong></div></div>
       <footer class="front-footer">${e(school.name || s.institution.name)}</footer></section>`;
   }
@@ -295,7 +295,7 @@ export function coverHtml(r: Report, opts?: PrintOptions) {
   return `<section class="sheet supplement front">${watermark(r, opts)}<div class="front-main">
     <header>${logo ? `<img src="${e(logo)}" alt="Logo PKBM">` : ""}
     <h1>LAPORAN HASIL BELAJAR<br>PESERTA DIDIK</h1>
-    <p class="front-program">PROGRAM PAKET ${e(s.classroom.program)}</p></header>
+    <p class="front-program">PAKET ${e(s.classroom.program)}</p></header>
     <div class="front-identity"><p>Nama Peserta Didik</p><strong>${e(s.student.name)}</strong>
     <p>NISN / NIS</p><strong>${e(s.student.nisn || "-")} / ${e(s.student.nis || "-")}</strong></div></div>
     <footer class="front-footer">${e(school.name || s.institution.name)}</footer></section>`;
@@ -730,12 +730,12 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
   .supplement h1{font-size:14pt;margin:0 0 8mm;letter-spacing:.4px;text-align:center;line-height:1.4}
   .front{box-sizing:border-box;text-align:center;display:flex;flex-direction:column;justify-content:flex-start;min-height:${height - mt - mb}mm;padding:10mm 6mm 0}
   .front-main{flex:0 0 auto;display:flex;flex-direction:column;justify-content:flex-start}
-  .front-main img{height:42mm;max-width:55%;object-fit:contain;margin:2mm auto 10mm;display:block}
-  .front strong{display:block;border:1.25px solid #0f172a;border-radius:2px;margin:2.5mm auto 7mm;padding:3mm 6mm;max-width:78%;font-size:12pt;letter-spacing:.2px}
-  .front p{font-weight:700;letter-spacing:.3px;margin:2mm 0;font-size:10.5pt}
-  .front-program{font-size:13pt;font-weight:700;margin:3mm 0 10mm;letter-spacing:.8px}
-  .front-identity{margin-top:6mm}
-  .front-footer{margin-top:24mm;padding-top:0;font-weight:700;letter-spacing:.4px;line-height:1.7;font-size:15pt}
+  .front-main img{height:42mm;max-width:55%;object-fit:contain;margin:4mm auto 14mm;display:block}
+  .front strong{display:block;border:1.25px solid #0f172a;border-radius:2px;margin:4mm auto 10mm;padding:3.5mm 6mm;max-width:78%;font-size:12pt;letter-spacing:.2px}
+  .front p{font-weight:700;letter-spacing:.3px;margin:4mm 0;font-size:10.5pt}
+  .front-program{font-size:14pt;font-weight:700;margin:4mm 0 16mm;letter-spacing:.8px}
+  .front-identity{margin-top:10mm}
+  .front-footer{margin-top:44mm;padding-top:0;font-weight:700;letter-spacing:.4px;line-height:2;font-size:15pt}
   .front .print-version{margin-top:6mm;padding-top:0;border-top:0;text-align:center;font-size:8px;color:#64748b}
   .bio,.bio td{border:0;font-size:10pt;padding:1.8mm 1.2mm;line-height:1.45;vertical-align:top}
   .bio td:first-child{width:6%}.bio td:nth-child(2){width:42%}.bio td:nth-child(3){width:3%}
