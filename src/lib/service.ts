@@ -1009,6 +1009,23 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       audit(user.name, "Perbarui NIS siswa", `${updated} data diperbarui${changed.length ? ` · ${changed.join("; ")}` : ""}`);
       return { updated };
     }
+    if (action === "bulk-set-accepted-date") {
+      assertRole(user, adminRoles);
+      const classroomId = z.string().min(1).max(150).parse(data.classroomId);
+      const acceptedDate = z.string().trim().max(20).parse(data.acceptedDate ?? "");
+      if (acceptedDate && !/^\d{4}-\d{2}-\d{2}$/.test(acceptedDate)) throw new Error("Format tanggal diterima tidak valid.");
+      const classroom = get<Classroom>("classrooms", classroomId);
+      if (!classroom) throw new Error("Rombongan belajar tidak ditemukan.");
+      const students = all<Student>("students").filter(s => s.classroomId === classroomId);
+      let updated = 0;
+      for (const st of students) {
+        if ((st.acceptedDate || "") === acceptedDate) continue;
+        put("students", { ...st, acceptedDate }, st.version);
+        updated++;
+      }
+      audit(user.name, "Set tanggal diterima kelas", `${classroom.name}: ${acceptedDate || "(kosong)"} (${updated} siswa)`);
+      return { updated };
+    }
     if (action === "save-extracurricular-catalog") {
       assertRole(user, adminRoles);
       const list = z.array(z.string().trim().min(1).max(100)).max(50).parse(data.items);
