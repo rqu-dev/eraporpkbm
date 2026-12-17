@@ -733,9 +733,9 @@ export function paperCss(paperOrOpts?: string | PrintOptions | null) {
   .front-main img{height:42mm;max-width:55%;object-fit:contain;margin:2mm auto 10mm;display:block}
   .front strong{display:block;border:1.25px solid #0f172a;border-radius:2px;margin:2.5mm auto 7mm;padding:3mm 6mm;max-width:78%;font-size:12pt;letter-spacing:.2px}
   .front p{font-weight:700;letter-spacing:.3px;margin:2mm 0;font-size:10.5pt}
-  .front-program{font-size:13pt;font-weight:700;margin:3mm 0 14mm;letter-spacing:.8px}
-  .front-identity{margin-top:10mm}
-  .front-footer{margin-top:auto;padding-top:12mm;font-weight:600;letter-spacing:.2px;line-height:1.9;font-size:10.5pt}
+  .front-program{font-size:13pt;font-weight:700;margin:3mm 0 10mm;letter-spacing:.8px}
+  .front-identity{margin-top:6mm}
+  .front-footer{margin-top:auto;padding-top:8mm;font-weight:600;letter-spacing:.2px;line-height:1.7;font-size:10pt}
   .front .print-version{margin-top:6mm;padding-top:0;border-top:0;text-align:center;font-size:8px;color:#64748b}
   .bio,.bio td{border:0;font-size:10pt;padding:1.8mm 1.2mm;line-height:1.45;vertical-align:top}
   .bio td:first-child{width:6%}.bio td:nth-child(2){width:42%}.bio td:nth-child(3){width:3%}
