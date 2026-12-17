@@ -159,6 +159,7 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [capsLock, setCapsLock] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -171,6 +172,7 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
 
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError("");
     try {
@@ -178,26 +180,28 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
       const response = await fetch("/api/auth", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        credentials: "same-origin",
+        cache: "no-store",
         body: JSON.stringify({ ...form, action: setup ? "setup" : "login" })
       });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Tidak dapat masuk. Periksa data Anda.");
       try { sessionStorage.setItem("erapor-welcome", "1"); } catch {}
       window.location.href = result.redirect || "/";
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Tidak dapat masuk.");
+      setError(err instanceof Error ? err.message : "Tidak dapat masuk. Coba lagi.");
     } finally {
       setBusy(false);
     }
   }
 
-  const title = setup ? "Aktivasi e-Rapor" : "Masuk";
+  const title = setup ? "Aktivasi Aplikasi" : "Masuk ke Akun";
   const subtitle = setup
-    ? "Daftarkan PKBM dan akun administrator untuk mulai menggunakan aplikasi."
-    : "Silahkan Masuk Untuk Memulai Aplikasi";
+    ? "Buat profil PKBM dan akun administrator untuk mulai menggunakan Ruang Rapor."
+    : "Gunakan akun resmi PKBM Anda untuk melanjutkan.";
 
   return (
-    <main className="login-shell login-editorial">
+    <main className="login-shell login-editorial login-redesign">
       <header className="login-topbar">
         <a href="/" className="brand login-brand" aria-label="Beranda e-Rapor">
           <BrandIcon size={38} />
@@ -211,22 +215,9 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
 
       <div className="login-center">
         <div className="login-card">
-          <aside className="login-showcase" aria-label="Informasi aplikasi">
-            <div className="login-showcase-copy">
-              <h1 className="login-mission login-mission-brand">
-                <span className="login-brand-title">PKBM</span>
-                <span className="login-brand-sub">Pendidikan Kesetaraan</span>
-                <em>Setara, bermutu, dan bermartabat.</em>
-                <span className="login-brand-version">Versi {APP_VERSION}</span>
-              </h1>
-              <LoginHeroGraphic />
-            </div>
-          </aside>
-
           <section className="login-panel" aria-labelledby="login-title">
             <div className="login-heading">
-              {setup && <span className="section-tag"><ShieldCheck size={14} /> PENGGUNAAN PERTAMA</span>}
-              <p className="login-panel-kicker">{setup ? "Mulai" : "Akses akun"}</p>
+              {setup ? <span className="section-tag"><ShieldCheck size={14} /> PENGGUNAAN PERTAMA</span> : <span className="login-panel-kicker">Akses aman</span>}
               <h2 id="login-title">{title}</h2>
               <p>{subtitle}</p>
             </div>
@@ -268,37 +259,43 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
                     name={setup ? "email" : "identifier"}
                     type={setup ? "email" : "text"}
                     defaultValue={setup ? "administrator@pkbm.sch.id" : undefined}
-                    placeholder={setup ? "nama@pkbm.sch.id" : "Isi dengan pengguna"}
+                    placeholder={setup ? "nama@pkbm.sch.id" : "Masukkan username"}
                     required
                     maxLength={254}
                     autoComplete="username"
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    spellCheck={false}
                   />
                 </div>
               </label>
 
               <label className="login-field">
-                <span>{setup ? "Kata Sandi" : "Password"}</span>
+                <span>{setup ? "Kata Sandi" : "Kata sandi"}</span>
                 <div className="login-input-wrap has-toggle">
                   <Lock size={15} strokeWidth={1.75} className="login-input-icon" />
                   <input
                     name="password"
                     type={showPassword ? "text" : "password"}
-                    placeholder={setup ? "Minimal 10 karakter" : "Ketikkan Kata Sandi"}
+                    placeholder={setup ? "Minimal 10 karakter" : "Masukkan kata sandi"}
                     minLength={10}
                     maxLength={128}
                     required
                     autoComplete={setup ? "new-password" : "current-password"}
+                    onKeyUp={(e) => setCapsLock(e.getModifierState("CapsLock"))}
+                    onBlur={() => setCapsLock(false)}
                   />
-                  <button type="button" className="login-eye-btn" aria-label={showPassword ? "Sembunyikan kata sandi" : "Lihat kata sandi"} onClick={() => setShowPassword(v => !v)}>
+                  <button type="button" className="login-eye-btn" aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"} onClick={() => setShowPassword(v => !v)}>
                     {showPassword ? <EyeOff size={16} strokeWidth={1.75} /> : <Eye size={16} strokeWidth={1.75} />}
                   </button>
                 </div>
+                {capsLock && <small className="login-caps-hint">Caps Lock aktif.</small>}
               </label>
 
               {!setup && (
-                <>
+                <div className="login-form-grid login-form-grid-compact">
                   <label className="login-field">
-                    <span>PKBM :</span>
+                    <span>PKBM</span>
                     <div className="login-input-wrap">
                       <Building2 size={15} className="login-input-icon" />
                       <select name="pkbm" defaultValue={institutionName || ""} required>
@@ -312,35 +309,48 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
                     <div className="login-input-wrap">
                       <CalendarRange size={15} className="login-input-icon" />
                       <select name="semester" defaultValue={semester || ""} required>
-                        <option value="" disabled>Pilih Semester</option>
+                        <option value="" disabled>Pilih semester</option>
                         {semesters.map(value => <option key={value} value={value}>{value}</option>)}
                       </select>
                     </div>
                   </label>
-                </>
+                </div>
               )}
 
               {error && <div role="alert" className="alert error login-alert">{error}</div>}
 
-              {!setup && (
-                <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", marginTop: -4 }}>
-                  <span className="muted" style={{ fontSize: 12 }}>Isi User &amp; Password dengan benar</span>
-                  <span className="muted" style={{ fontSize: 12 }}>Lupa Password ?</span>
-                </div>
-              )}
-
               <button type="submit" className="button primary login-submit" disabled={busy}>
-                <span>{busy ? (setup ? "Mengaktifkan e-Rapor…" : "Memverifikasi…") : setup ? "Aktifkan e-Rapor" : "Masuk"}</span>
+                <span>{busy ? (setup ? "Mengaktifkan..." : "Memverifikasi...") : setup ? "Aktifkan e-Rapor" : "Masuk"}</span>
                 {busy ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} strokeWidth={2} />}
               </button>
-            </form>
 
-            {!setup && (
-              <div className="login-support">
-                <p>Kendala akun? Hubungi administrator PKBM Anda.</p>
-              </div>
-            )}
+              {!setup && (
+                <p className="login-security-note">
+                  <ShieldCheck size={14} aria-hidden="true" />
+                  <span>Lupa kata sandi? Hubungi administrator PKBM. Jangan bagikan akun Anda.</span>
+                </p>
+              )}
+            </form>
           </section>
+
+          <aside className="login-showcase" aria-label="Informasi aplikasi">
+            <div className="login-showcase-copy">
+              <p className="login-showcase-kicker">Ruang Rapor PKBM</p>
+              <h1 className="login-mission login-mission-brand">
+                <span className="login-brand-title">PKBM</span>
+                <span className="login-brand-sub">Pendidikan Kesetaraan</span>
+                <em>Setara, bermutu, dan bermartabat.</em>
+              </h1>
+              <p className="login-showcase-desc">Kelola nilai, rapor, dan dokumen pembelajaran dengan alur yang rapi, aman, dan mudah dipantau.</p>
+              <div className="login-showcase-points">
+                <span><ShieldCheck size={14} /> Akses per peran</span>
+                <span><Lock size={14} /> Sesi aman</span>
+                <span><Building2 size={14} /> Satu PKBM</span>
+              </div>
+              <LoginHeroGraphic />
+              <p className="login-brand-version">Versi {APP_VERSION}</p>
+            </div>
+          </aside>
         </div>
       </div>
 
