@@ -845,7 +845,8 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       const reason = z.string().trim().max(500).parse(data.reason ?? "Perbaikan nilai/deskripsi rapor.");
       if (!reason) throw new Error("Alasan revisi wajib diisi.");
       const { student, classroom } = studentClass(studentId);
-      if (!canAccessClass(user, classroom)) throw new Error("Tidak memiliki akses ke rombel ini.");
+      const hasClassAssignment = ["tutor","wali","kepala"].includes(user.role) && all<Assignment>("assignments").some(a => a.classroomId === classroom.id && a.userId === user.id);
+      if (!canAccessClass(user, classroom) && !hasClassAssignment) throw new Error("Tidak memiliki akses ke rombel ini.");
       if (classroom.semester !== semester) throw new Error("Semester tidak sesuai rombel.");
       const reports = all<Report>("reports").filter(r => r.studentId === studentId && r.semester === semester);
       const published = reports.filter(r => r.status === "PUBLISHED").sort((a,b)=> b.revision - a.revision)[0];
@@ -864,7 +865,8 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       if (!reason) throw new Error("Alasan revisi wajib diisi.");
       const classroom = get<Classroom>("classrooms", classroomId);
       if (!classroom) throw new Error("Rombel tidak ditemukan.");
-      if (!canAccessClass(user, classroom)) throw new Error("Tidak memiliki akses ke rombel ini.");
+      const hasClassAssignment = ["tutor","wali","kepala"].includes(user.role) && all<Assignment>("assignments").some(a => a.classroomId === classroom.id && a.userId === user.id);
+      if (!canAccessClass(user, classroom) && !hasClassAssignment) throw new Error("Tidak memiliki akses ke rombel ini.");
       if (classroom.semester !== semester) throw new Error("Semester tidak sesuai rombel.");
       let opened = 0;
       for (const s of all<Student>("students").filter(s => s.classroomId === classroom.id)) {
