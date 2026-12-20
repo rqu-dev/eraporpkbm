@@ -7,6 +7,7 @@ Rapor lama secara bawaan dicetak dengan versi arsipnya. Untuk mencetak arsip den
 
 ## Dokumen
 - Rapor semester: identitas, mapel umum/pemberdayaan/keterampilan, nilai, deskripsi, kokurikuler, ekskul, prestasi, kehadiran, catatan, keputusan jika relevan, tanda tangan.
+- Rapor Tengah Semester (PTS): laporan kemajuan tengah semester (nilai PTS per mapel terpisah dari nilai rapor akhir, ketidakhadiran sementara, catatan wali kelas, dan tanda tangan). Nilai kosong ditampilkan sebagai `—` dan berbeda dari 0.
 - Sampul dan identitas: nama lembaga, logo, NPSN, warga belajar, paket, semester, identitas peserta dan lembaga.
 - Pelengkap: lima lembar berurutan (sampul Paket A/B/C, profil PKBM, identitas peserta dengan tempat pasfoto, keterangan pindah keluar dan masuk). Masing-masing formulir pindah menyediakan tiga blok isian manual. Pilihan lembar, margin, ukuran kertas dan footer PDF tersedia di Cetak Pelengkap.
 - Pratinjau dan PDF memakai F4 (215 × 330 mm) secara default. A4 dan Letter dapat dipilih di pengaturan cetak. Layar sempit dapat digeser tanpa mengubah lebar pelengkap. Untuk peserta Dapodik, identitas peserta dan profil pelengkap diambil dari tarikan yang diterapkan sebelum penerbitan; sumber yang kosong tidak diganti dengan perkiraan.
@@ -14,6 +15,9 @@ Rapor lama secara bawaan dicetak dengan versi arsipnya. Untuk mencetak arsip den
 - Transkrip lintas semester: rekap seluruh rapor terbit per semester, total SKK, dan rata-rata kumulatif (bukan ijazah resmi).
 - Leger final: warga belajar, mapel, nilai dan nomor revisi.
 - Tanda terima: warga belajar, rombel, tanggal dan tanda tangan penerima.
+- Piagam Penghargaan / Prestasi (`certificate`, landscape): bingkai piagam resmi, logo PKBM, identitas warga belajar, peringkat kelas (1–3) atau catatan prestasi wali, judul/keterangan kustom ter-escape, serta tanda tangan Kepala PKBM dan Wali Kelas.
+- Lembar Buku Induk Warga Belajar (`induk`): biodata lengkap peserta didik, pas foto 3×4, data orang tua/wali, riwayat hasil belajar lintas semester dari rapor terbit, kehadiran, dan keputusan.
+- Surat Keterangan Aktif Belajar (`active-letter`): surat resmi berkop PKBM dengan nomor surat dan keperluan opsional ter-escape, identitas warga belajar, serta tanda tangan Kepala PKBM.
 - XLSX: leger terbit, rekap kehadiran dan template nilai.
 
 ## Tata letak

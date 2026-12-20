@@ -787,7 +787,7 @@ test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per k
   assert.ok(!customHtml.includes("sig-img"));
   assert.ok(!customHtml.includes(sample.snapshot.waliName));
   assert.match(customHtml, /Hal\. 3/);
-  assert.match(customHtml, /e-Rapor PKBM v/);
+  assert.match(customHtml, /eRaporPK v/);
   assert.doesNotMatch(customHtml, /SHA-256 snapshot/);
 });
 test("generate-all-accounts membuat username bersih tanpa titik pemisah & sandi awal per kelompok user", () => {
@@ -1177,5 +1177,319 @@ test("PRD 2.0: tanggal rapor hanya admin, nilai tersimpan otomatis masuk rekap w
   assert.equal(tpSaved.phase, "D");
   assert.equal(tpSaved.kktpType, "interval");
   assert.equal(tpSaved.kktpMinScore, 72);
+});
+test("Penilaian Tengah Semester (PTS): simpan terpisah, kosong vs nol, otorisasi, kunci jadwal, dan cetak PTS", () => {
+  const { midtermReports } = require("../src/lib/report-access") as typeof import("../src/lib/report-access");
+  const { printableHtml } = require("../src/lib/printing") as typeof import("../src/lib/printing");
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const waliPts = put("users", { name: "Wali PTS", email: "wali-pts@lokal.invalid", role: "wali" as const, active: true });
+  const tutorPts = put("users", { name: "Tutor PTS", email: "tutor-pts@lokal.invalid", role: "tutor" as const, active: true });
+  const tutorLain = put("users", { name: "Tutor Lain PTS", email: "tutor-lain-pts@lokal.invalid", role: "tutor" as const, active: true });
+  const clsPts = put("classrooms", { name: "Paket B Kelas 7 PTS", program: "B" as const, phase: "D", level: "7", semester: sem, tutorId: "", waliId: waliPts.id });
+  const subjPts = put("subjects", { name: "Bahasa Indonesia PTS", code: "BIN-PTS", program: "B" as const, group: "Umum" as const, skk: 4, teacherId: tutorPts.id, semester: sem });
+  const st1 = put("students", { name: "Budi PTS", nisn: "0088776655", nis: "PTS-1", gender: "L" as const, birthPlace: "Bandung", birthDate: "2011-05-01", classroomId: clsPts.id, guardian: "Pak Budi" });
+  const st2 = put("students", { name: "Siti PTS", nisn: "0088776656", nis: "PTS-2", gender: "P" as const, birthPlace: "Bandung", birthDate: "2011-06-02", classroomId: clsPts.id, guardian: "Bu Siti" });
+
+  // Otorisasi: tutor tanpa penugasan dan operator ditolak
+  assert.throws(
+    () => mutate(tutorLain, "batch-midterm-grades", { records: [{ studentId: st1.id, subjectId: subjPts.id, semester: sem, score: 80, description: "Coba" }] }),
+    /penugasan/i
+  );
+  const operatorPts = put("users", { name: "Operator PTS", email: "op-pts@lokal.invalid", role: "operator" as const, active: true });
+  assert.throws(
+    () => mutate(operatorPts, "batch-midterm-grades", { records: [{ studentId: st1.id, subjectId: subjPts.id, semester: sem, score: 80, description: "Coba" }] }),
+    /izin/i
+  );
+
+  // Simpan batch PTS: nilai 0 sah & berbeda dari null (kosong), tidak mengubah nilai akhir
+  const saved = mutate(tutorPts, "batch-midterm-grades", {
+    records: [
+      { studentId: st1.id, subjectId: subjPts.id, semester: sem, score: 0, description: "Perlu pendampingan <script>x</script>" },
+      { studentId: st2.id, subjectId: subjPts.id, semester: sem, score: null, description: "" }
+    ]
+  }) as import("../src/lib/types").MidtermGrade[];
+  assert.equal(saved.length, 2);
+  assert.equal(saved[0].score, 0);
+  assert.equal(saved[1].score, null);
+  assert.equal(all<Grade>("grades").some(g => g.studentId === st1.id && g.subjectId === subjPts.id), false);
+
+  // Expected version conflict ditolak
+  assert.throws(
+    () => mutate(tutorPts, "save", { kind: "midtermGrades", record: { id: saved[0].id, version: 0, studentId: st1.id, subjectId: subjPts.id, semester: sem, score: 75, description: "Stale" } }),
+    /berubah/i
+  );
+
+  // Jadwal kunci nilai berlaku pada PTS
+  mutate(admin, "save-grading-lock", { lock: { locked: true, lockDate: "", lockedClassIds: [], note: "Tutup PTS." } });
+  assert.throws(
+    () => mutate(tutorPts, "save", { kind: "midtermGrades", record: { id: saved[0].id, version: saved[0].version, studentId: st1.id, subjectId: subjPts.id, semester: sem, score: 85, description: "Terkunci" } }),
+    /Tutup PTS/
+  );
+  mutate(admin, "save-grading-lock", { lock: { locked: false, lockDate: "", lockedClassIds: [], note: "" } });
+
+  // Cetak PTS: wali kelas dapat mengakses, tutor murni ditolak; HTML melakukan escaping dan membedakan 0 vs kosong
+  assert.throws(() => midtermReports(tutorPts, st1.id), /Tutor/);
+  const ptsReports = midtermReports(waliPts, null, clsPts.id);
+  assert.equal(ptsReports.length, 2);
+  const html = printableHtml(ptsReports, "midterm");
+  assert.match(html, /LAPORAN HASIL PENILAIAN TENGAH SEMESTER \(PTS\)/);
+  assert.match(html, /eRaporPK v/);
+  assert.match(html, /&lt;script&gt;x&lt;\/script&gt;/);
+  assert.doesNotMatch(html, /<script>x<\/script>/);
+  const st1Report = ptsReports.find(r => r.studentId === st1.id)!;
+  const st2Report = ptsReports.find(r => r.studentId === st2.id)!;
+  assert.equal(st1Report.snapshot.grades.find(g => g.subject.id === subjPts.id)?.score, 0);
+  assert.equal(st2Report.snapshot.grades.find(g => g.subject.id === subjPts.id)?.score, null);
+
+  // Hapus nilai PTS
+  mutate(tutorPts, "delete", { kind: "midtermGrades", id: saved[1].id });
+  assert.equal(get("midtermGrades", saved[1].id), undefined);
+});
+test("Piagam Penghargaan/Prestasi, Buku Induk, dan Surat Keterangan Aktif Belajar: format, filter, dan HTML escaping", () => {
+  const { previewReports, studentHistoryMap } = require("../src/lib/report-access") as typeof import("../src/lib/report-access");
+  const { parsePrintOptions, printableHtml } = require("../src/lib/printing") as typeof import("../src/lib/printing");
+  const reps = previewReports(admin, null, classroom.id);
+  assert.ok(reps.length >= 1);
+  // 1. Piagam dengan judul/catatan kustom yang mengandung HTML berbahaya wajib di-escape
+  const certOpts = parsePrintOptions(new URLSearchParams({
+    paper: "a4",
+    certMode: "all",
+    certTitle: "PIAGAM <img src=x onerror=alert(1)>",
+    certNote: "Juara 1 <script>evil()</script> lomba keterampilan."
+  }));
+  const certHtml = printableHtml(reps, "certificate", { ...certOpts, landscape: true });
+  assert.match(certHtml, /cert-frame/);
+  assert.match(certHtml, /PIAGAM &lt;img src=x onerror=alert\(1\)&gt;/);
+  assert.doesNotMatch(certHtml, /<script>evil\(\)<\/script>/);
+  assert.match(certHtml, /eRaporPK v/);
+
+  // 2. Surat Keterangan Aktif Belajar dengan nomor surat & keperluan ter-escape
+  const letterOpts = parsePrintOptions(new URLSearchParams({
+    paper: "f4",
+    letterNo: "042/PKBM/XII/2026",
+    letterPurpose: "pengajuan beasiswa <b>resmi</b>"
+  }));
+  const letterHtml = printableHtml([reps[0]], "active-letter", letterOpts);
+  assert.match(letterHtml, /SURAT KETERANGAN AKTIF BELAJAR/);
+  assert.match(letterHtml, /042\/PKBM\/XII\/2026/);
+  assert.match(letterHtml, /pengajuan beasiswa &lt;b&gt;resmi&lt;\/b&gt;/);
+  assert.doesNotMatch(letterHtml, /<b>resmi<\/b>/);
+
+  // 3. Lembar Buku Induk memuat identitas, pas foto / kotak foto, dan riwayat hasil belajar
+  const indukHtmlOut = printableHtml([reps[0]], "induk", { paper: "f4", historyByStudent: studentHistoryMap([reps[0]]) });
+  assert.match(indukHtmlOut, /LEMBAR BUKU INDUK WARGA BELAJAR/);
+  assert.match(indukHtmlOut, /Rekap Riwayat Hasil Belajar/);
+  assert.match(indukHtmlOut, new RegExp(reps[0].snapshot.student.name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+});
+test("DEC-01 & ZIP-01: validasi keputusan semester/paket/tingkat, keputusan kolektif, dan izin ulang unduh ZIP", async () => {
+  const { createPdfZipJob, readJobZip } = require("../src/lib/jobs") as typeof import("../src/lib/jobs");
+  const semGanjil = "2026/2027 Ganjil";
+  const semGenap = "2026/2027 Genap";
+  const waliDec = put("users", { name: "Wali Keputusan", email: "wali-dec@lokal.invalid", role: "wali" as const, active: true });
+  const tutorAsing = put("users", { name: "Tutor Asing Dec", email: "tutor-dec@lokal.invalid", role: "tutor" as const, active: true });
+  const clsGanjil = put("classrooms", { name: "Paket B 9 Ganjil", program: "B" as const, phase: "D", level: "9", semester: semGanjil, tutorId: "", waliId: waliDec.id });
+  const clsGenapAkhir = put("classrooms", { name: "Paket B 9 Genap", program: "B" as const, phase: "D", level: "9", semester: semGenap, tutorId: "", waliId: waliDec.id });
+  const clsGenapNonAkhir = put("classrooms", { name: "Paket B 7 Genap", program: "B" as const, phase: "D", level: "7", semester: semGenap, tutorId: "", waliId: waliDec.id });
+  const stGanjil = put("students", { name: "Siswa Ganjil Dec", nisn: "0077112201", nis: "D1", gender: "L" as const, birthPlace: "", birthDate: "", classroomId: clsGanjil.id, guardian: "" });
+  const stAkhir1 = put("students", { name: "Siswa Akhir 1", nisn: "0077112202", nis: "D2", gender: "P" as const, birthPlace: "", birthDate: "", classroomId: clsGenapAkhir.id, guardian: "" });
+  const stAkhir2 = put("students", { name: "Siswa Akhir 2", nisn: "0077112203", nis: "D3", gender: "L" as const, birthPlace: "", birthDate: "", classroomId: clsGenapAkhir.id, guardian: "" });
+  const stNonAkhir = put("students", { name: "Siswa Non Akhir", nisn: "0077112204", nis: "D4", gender: "P" as const, birthPlace: "", birthDate: "", classroomId: clsGenapNonAkhir.id, guardian: "" });
+
+  // Ganjil menolak Lulus / Naik Kelas
+  assert.throws(
+    () => mutate(waliDec, "batch-decision", { classroomId: clsGanjil.id, semester: semGanjil, decision: "Lulus" }),
+    /Genap/i
+  );
+  assert.throws(
+    () => mutate(waliDec, "save", { kind: "homeroom", record: { studentId: stGanjil.id, semester: semGanjil, sick: 0, permitted: 0, absent: 0, note: "Baik", extracurricular: "", cocurricular: "", achievement: "", decision: "Naik Kelas" } }),
+    /Genap/i
+  );
+  // Genap tingkat akhir (Paket B kelas 9) menolak Naik Kelas, menerima Lulus
+  assert.throws(
+    () => mutate(waliDec, "batch-decision", { classroomId: clsGenapAkhir.id, semester: semGenap, decision: "Naik Kelas" }),
+    /kelulusan/i
+  );
+  // Genap tingkat non-akhir (Paket B kelas 7) menolak Lulus, menerima Naik Kelas
+  assert.throws(
+    () => mutate(waliDec, "batch-decision", { classroomId: clsGenapNonAkhir.id, semester: semGenap, decision: "Lulus" }),
+    /kenaikan kelas/i
+  );
+  // Tutor tanpa penugasan rombel ditolak
+  assert.throws(
+    () => mutate(tutorAsing, "batch-decision", { classroomId: clsGenapAkhir.id, semester: semGenap, decision: "Lulus" }),
+    /wali kelas/i
+  );
+  // Isi catatan & keputusan salah satu siswa, lalu terapkan kolektif dengan onlyEmpty=true
+  mutate(waliDec, "save", { kind: "homeroom", record: { studentId: stAkhir1.id, semester: semGenap, sick: 2, permitted: 1, absent: 0, note: "Sangat tekun.", extracurricular: "", cocurricular: "", achievement: "", decision: "Belum Lulus" } });
+  const resOnlyEmpty = mutate(waliDec, "batch-decision", { classroomId: clsGenapAkhir.id, semester: semGenap, decision: "Lulus", onlyEmpty: true }) as { updated: number; skippedFilled: number };
+  assert.equal(resOnlyEmpty.updated, 1);
+  assert.equal(resOnlyEmpty.skippedFilled, 1);
+  assert.equal(all<Homeroom>("homeroom").find(h => h.studentId === stAkhir1.id)?.decision, "Belum Lulus");
+  assert.equal(all<Homeroom>("homeroom").find(h => h.studentId === stAkhir2.id)?.decision, "Lulus");
+  // Terapkan ke semua mempertahankan catatan & kehadiran siswa yang sudah ada
+  const resAll = mutate(waliDec, "batch-decision", { classroomId: clsGenapAkhir.id, semester: semGenap, decision: "Lulus", onlyEmpty: false }) as { updated: number };
+  assert.equal(resAll.updated, 2);
+  const hr1 = all<Homeroom>("homeroom").find(h => h.studentId === stAkhir1.id)!;
+  assert.equal(hr1.decision, "Lulus");
+  assert.equal(hr1.note, "Sangat tekun.");
+  assert.equal(hr1.sick, 2);
+  // Genap non-akhir berhasil dengan Naik Kelas
+  const resPromo = mutate(waliDec, "batch-decision", { classroomId: clsGenapNonAkhir.id, semester: semGenap, decision: "Naik Kelas" }) as { updated: number };
+  assert.equal(resPromo.updated, 1);
+  assert.equal(all<Homeroom>("homeroom").find(h => h.studentId === stNonAkhir.id)?.decision, "Naik Kelas");
+
+  // ZIP-01: wali buat job ZIP lalu dilepas dari rombel -> unduh ZIP harus ditolak saat pemeriksaan izin ulang
+  const curClass = get<Classroom>("classrooms", classroom.id)!;
+  const oldWaliId = curClass.waliId;
+  put("classrooms", { ...curClass, waliId: waliDec.id });
+  try {
+    const job = await createPdfZipJob(waliDec, { classroomId: classroom.id, docType: "report" }, {
+      immediate: true,
+      renderer: async (reps) => Object.fromEntries(reps.map(r => [`${r.id}.pdf`, new Uint8Array([37, 80, 68, 70])]))
+    });
+    assert.equal(job.status, "done");
+    // Saat masih menjadi wali, unduh berhasil
+    assert.ok(readJobZip(waliDec, job.id).bytes.length > 0);
+    // Setelah wali dilepas dari rombel, unduh ditolak
+    put("classrooms", { ...get<Classroom>("classrooms", classroom.id)!, waliId: oldWaliId });
+    assert.throws(() => readJobZip(waliDec, job.id), /tidak berlaku|akses/i);
+  } finally {
+    put("classrooms", { ...get<Classroom>("classrooms", classroom.id)!, waliId: oldWaliId });
+  }
+});
+test("copy-semester menyalin rombel, mapel, mapping, dan penugasan secara atomik & idempoten tanpa mengubah arsip lama", () => {
+  const { classMapping, saveClassMapping } = require("../src/lib/class-mapping") as typeof import("../src/lib/class-mapping");
+  const srcSem = "2028/2029 Ganjil";
+  const dstSem = "2028/2029 Genap";
+  const tutorCopy = put("users", { name: "Tutor Copy", email: "tutor-copy@lokal.invalid", role: "tutor" as const, active: true });
+  const waliCopy = put("users", { name: "Wali Copy", email: "wali-copy@lokal.invalid", role: "wali" as const, active: true });
+  const srcCls = put("classrooms", { name: "Paket C Kelas 10 Copy", program: "C" as const, phase: "E", level: "10", semester: srcSem, tutorId: "", waliId: waliCopy.id });
+  const srcSubj = put("subjects", { name: "Matematika Copy", shortName: "MTK", code: "MTK-CPY", program: "C" as const, group: "Umum" as const, skk: 4, teacherId: tutorCopy.id, semester: srcSem });
+  put("assignments", { userId: tutorCopy.id, classroomId: srcCls.id, subjectId: srcSubj.id });
+  // Simpan mapping khusus pada semester sumber
+  saveClassMapping(srcCls, { version: 1, subjects: { [srcSubj.id]: { shortName: "Mat", order: 1, skk: 5 } } });
+  // Tutor tidak boleh menyalin semester
+  assert.throws(
+    () => mutate(tutorCopy, "copy-semester", { sourceSemester: srcSem, targetSemester: dstSem }),
+    /izin/i
+  );
+  // Semester sama ditolak
+  assert.throws(
+    () => mutate(admin, "copy-semester", { sourceSemester: srcSem, targetSemester: srcSem }),
+    /tidak boleh sama/i
+  );
+  // Salin pertama membuat seluruh entitas baru & memetakan mapping + penugasan ke ID baru
+  const first = mutate(admin, "copy-semester", { sourceSemester: srcSem, targetSemester: dstSem, switchActive: false }) as {
+    createdClassrooms: number; createdSubjects: number; createdAssignments: number; skippedClassrooms: number;
+  };
+  assert.equal(first.createdClassrooms, 1);
+  assert.equal(first.createdSubjects, 1);
+  assert.equal(first.createdAssignments, 1);
+  const dstCls = all<Classroom>("classrooms").find(c => c.semester === dstSem && c.name === "Paket C Kelas 10 Copy")!;
+  const dstSubj = all<Subject>("subjects").find(s => s.semester === dstSem && s.code === "MTK-CPY")!;
+  assert.notEqual(dstCls.id, srcCls.id);
+  assert.notEqual(dstSubj.id, srcSubj.id);
+  assert.equal(classMapping(dstCls).subjects[dstSubj.id]?.shortName, "Mat");
+  assert.equal(all<Assignment>("assignments").some(a => a.classroomId === dstCls.id && a.subjectId === dstSubj.id && a.userId === tutorCopy.id), true);
+  // Salin ulang bersifat idempoten (tidak menggandakan rombel, mapel, maupun penugasan)
+  const second = mutate(admin, "copy-semester", { sourceSemester: srcSem, targetSemester: dstSem, switchActive: false }) as {
+    createdClassrooms: number; skippedClassrooms: number; createdSubjects: number; skippedSubjects: number; createdAssignments: number; skippedAssignments: number;
+  };
+  assert.equal(second.createdClassrooms, 0);
+  assert.equal(second.skippedClassrooms, 1);
+  assert.equal(second.createdSubjects, 0);
+  assert.equal(second.skippedSubjects, 1);
+  assert.equal(second.createdAssignments, 0);
+  assert.equal(second.skippedAssignments, 1);
+  // Arsip semester sumber tetap utuh
+  assert.equal(get<Classroom>("classrooms", srcCls.id)?.semester, srcSem);
+});
+test("mutasi digital warga belajar: simpan, hapus, otorisasi, dan tercetak aman pada Pelengkap Rapor & Buku Induk", () => {
+  const { previewReports, studentHistoryMap } = require("../src/lib/report-access") as typeof import("../src/lib/report-access");
+  const { printableHtml } = require("../src/lib/printing") as typeof import("../src/lib/printing");
+  const stMut = put("students", { name: "Raka Mutasi", nisn: "0066554433", nis: "MUT-1", gender: "L" as const, birthPlace: "Bandung", birthDate: "2008-03-10", classroomId: classroom.id, guardian: "Pak Raka" });
+  // Tutor tidak boleh mencatat mutasi
+  assert.throws(
+    () => mutate(tutor, "save-student-transfer", { studentId: stMut.id, transfer: { direction: "out", date: "2026-11-10", classLevel: "8", reason: "Pindah" } }),
+    /izin/i
+  );
+  // Admin mencatat pindah keluar & pindah masuk (dengan teks yang harus di-escape)
+  const afterOut = mutate(admin, "save-student-transfer", {
+    studentId: stMut.id,
+    transfer: { direction: "out", date: "2026-11-10", classLevel: "8", schoolName: "PKBM Tujuan", reason: "Ikut orang tua <script>x</script>" }
+  }) as Student;
+  assert.equal(afterOut.transfers?.length, 1);
+  const afterIn = mutate(admin, "save-student-transfer", {
+    studentId: stMut.id,
+    transfer: { direction: "in", date: "2026-07-15", classLevel: "8", schoolName: "PKBM Asal", academicYear: "2026/2027" }
+  }) as Student;
+  assert.equal(afterIn.transfers?.length, 2);
+
+  const rep = previewReports(admin, stMut.id, classroom.id)[0];
+  // Halaman Pelengkap Rapor (Pindah Keluar & Pindah Masuk) memuat data mutasi & di-escape
+  const coverHtmlOut = printableHtml([rep], "cover", { paper: "f4" });
+  assert.match(coverHtmlOut, /PKBM Tujuan/);
+  assert.match(coverHtmlOut, /PKBM Asal/);
+  assert.match(coverHtmlOut, /Ikut orang tua &lt;script&gt;x&lt;\/script&gt;/);
+  assert.doesNotMatch(coverHtmlOut, /<script>x<\/script>/);
+  // Lembar Buku Induk juga memuat Riwayat Mutasi
+  const indukOut = printableHtml([rep], "induk", { paper: "f4", historyByStudent: studentHistoryMap([rep]) });
+  assert.match(indukOut, /Riwayat Mutasi/);
+  assert.match(indukOut, /Pindah Keluar/);
+  assert.match(indukOut, /Pindah Masuk/);
+
+  // Hapus satu catatan mutasi
+  const afterDel = mutate(admin, "delete-student-transfer", { studentId: stMut.id, transferId: afterOut.transfers![0].id }) as Student;
+  assert.equal(afterDel.transfers?.length, 1);
+  assert.equal(afterDel.transfers![0].direction, "in");
+});
+test("backup model portabel (JSON + SHA-256), dump migrasi PostgreSQL (.sql), dan paket kompatibel e-Rapor", () => {
+  const { exportEraporCompatPackage, exportModelBundle, exportPostgresSql, restoreModelBundle } = require("../src/lib/backup-model") as typeof import("../src/lib/backup-model");
+  // 1. Export & validasi Backup Model + proteksi tamper SHA-256
+  const bundle = exportModelBundle();
+  assert.equal(bundle.format, "eraporpk-model-bundle");
+  assert.equal(bundle.schemaVersion, 1);
+  assert.ok(bundle.counts.records > 0);
+  assert.match(bundle.checksum, /^[a-f0-9]{64}$/);
+  const tampered = JSON.stringify({ ...bundle, tables: { ...bundle.tables, settings: [] } });
+  assert.throws(() => restoreModelBundle(tampered, admin.name), /Checksum SHA-256/);
+  // Round-trip restore model bundle mengembalikan seluruh record secara atomik
+  const restored = restoreModelBundle(JSON.stringify(bundle), admin.name, "uji-model.json");
+  assert.equal(restored.records, bundle.counts.records);
+  assert.equal(restored.checksum, bundle.checksum);
+
+  // 2. Dump PostgreSQL (.sql) lengkap dengan DDL JSONB, views relasional, dan transaksi
+  const pgSql = exportPostgresSql();
+  assert.match(pgSql, /^-- Dump Migrasi PostgreSQL eRaporPK/m);
+  assert.match(pgSql, /\bBEGIN;/);
+  assert.match(pgSql, /CREATE TABLE IF NOT EXISTS records/);
+  assert.match(pgSql, /CREATE OR REPLACE VIEW v_grades/);
+  assert.match(pgSql, /INSERT INTO records \(kind, id, data\) VALUES/);
+  assert.match(pgSql, /\bCOMMIT;/);
+
+  // 3. Paket kompatibel e-Rapor memuat semester_id, struktur standar, disclaimer, dan checksum
+  const compat = exportEraporCompatPackage();
+  assert.equal(compat.format, "eraporpk-kemendikdasmen-compat");
+  assert.match(compat.semester_id, /^\d{4}[12]$/);
+  assert.ok(Array.isArray(compat.rombongan_belajar));
+  assert.ok(Array.isArray(compat.nilai_rapor_terbit));
+  assert.match(compat.compatibilityNote, /bukan aplikasi e-Rapor resmi pemerintah/i);
+  assert.match(compat.checksum, /^[a-f0-9]{64}$/);
+});
+test("stabilitas sistem: listJobs tahan terhadap params JSON rusak dan isJobQueueRunning akurat saat idle", () => {
+  const { isJobQueueRunning, listJobs } = require("../src/lib/jobs") as typeof import("../src/lib/jobs");
+  assert.equal(isJobQueueRunning(), false);
+  const badId = "job-corrupt-params-test";
+  const now = new Date().toISOString();
+  db().prepare("INSERT INTO jobs VALUES(?,?,?,?,?,?,?,?,?,?,?)")
+    .run(badId, "pdf-zip", admin.id, "failed", 0, 1, "{not-valid-json", "", "Simulasi rusak", now, now);
+  try {
+    const jobs = listJobs(admin);
+    const found = jobs.find(j => j.id === badId);
+    assert.ok(found);
+    assert.equal(found.docType, "report");
+  } finally {
+    db().prepare("DELETE FROM jobs WHERE id=?").run(badId);
+  }
 });
 after(() => { db().close(); rmSync(folder, { recursive: true, force: true }); });

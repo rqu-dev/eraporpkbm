@@ -680,7 +680,7 @@ export async function generateTutorReminderWithAi(user: Account, raw: unknown): 
   }).parse(raw || {});
   const items = input.items.length ? input.items : ["Belum ada rincian kekurangan yang dikirim."];
   const scope = input.targetName ? `untuk ${input.targetName}` : "untuk tutor";
-  const local = `Yth. ${input.targetName || "Bapak/Ibu Tutor"},\n\nMohon bantuan untuk melengkapi data berikut:\n${items.map((it, i) => `${i + 1}. ${it}`).join("\n")}\n\nSilakan lengkapi pada aplikasi e-Rapor PKBM agar proses penilaian dan rapor berjalan lancar. Terima kasih.`;
+  const local = `Yth. ${input.targetName || "Bapak/Ibu Tutor"},\n\nMohon bantuan untuk melengkapi data berikut:\n${items.map((it, i) => `${i + 1}. ${it}`).join("\n")}\n\nSilakan lengkapi pada aplikasi eRaporPK agar proses penilaian dan rapor berjalan lancar. Terima kasih.`;
   let message = local;
   let usedProvider: AiProvider = "local";
   if (config.provider !== "local" && config.hasApiKey) {

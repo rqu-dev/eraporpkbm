@@ -27,7 +27,7 @@ export function PkbmSelectScreen({ institution }: {
   }
   return <main className="login-shell login-editorial">
     <header className="login-topbar">
-      <a href="/" className="brand login-brand"><BrandIcon size={40} /><span className="brand-wordmark">e-Rapor</span></a>
+      <a href="/" className="brand login-brand"><BrandIcon size={40} /><span className="brand-wordmark">eRaporPK</span></a>
       <div className="login-top-actions"><ThemeToggle /><button type="button" className="button tiny secondary" disabled={busy} onClick={() => void logout()}><LogOut size={14} />Keluar</button></div>
     </header>
     <div className="login-center">
@@ -44,6 +44,6 @@ export function PkbmSelectScreen({ institution }: {
         </button>
       </section>
     </div>
-    <footer className="login-footer"><span className="login-footer-brand"><strong>e-Rapor PKBM</strong><span>Pendidikan Kesetaraan</span></span><span className="login-version">v{APP_VERSION}</span></footer>
+    <footer className="login-footer"><span className="login-footer-brand"><strong>eRaporPK</strong><span>Pendidikan Kesetaraan</span></span><span className="login-version">v{APP_VERSION}</span></footer>
   </main>;
 }

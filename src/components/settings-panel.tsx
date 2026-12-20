@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { ArrowDownToLine, Award, Building2, Check, CheckCircle2, Database, GraduationCap, HardDriveDownload, Lock, Plus, RotateCcw, ShieldCheck, Sparkles, Trash2, Upload } from "lucide-react";
+import { ArrowDownToLine, Award, Building2, Check, CheckCircle2, Copy, Database, GraduationCap, HardDriveDownload, Lock, Plus, RotateCcw, ShieldCheck, Sparkles, Trash2, Upload } from "lucide-react";
 import type { Boot } from "@/lib/types";
 import { AiSettingsCard } from "./ai-settings-card";
 import { alertAction, confirmAction } from "./alpine-dialog";
@@ -42,11 +42,29 @@ export function SettingsPanel({
   const ekskulAssignments = data.extracurricularAssignments || [];
   const [coachUserId, setCoachUserId] = useState("");
   const [coachActivity, setCoachActivity] = useState("");
+  const allSemesters = [...new Set([
+    data.institution.semester,
+    ...data.classrooms.map(c => c.semester),
+    ...data.subjects.map(s => s.semester)
+  ].filter(Boolean))].sort((a, b) => b.localeCompare(a, "id"));
+  const suggestNextSemester = (sem: string) => {
+    const m = sem.match(/^(\d{4})\/(\d{4})\s+(Ganjil|Genap)$/i);
+    if (!m) return "";
+    const y1 = Number(m[1]), y2 = Number(m[2]);
+    return /ganjil/i.test(m[3]) ? `${y1}/${y2} Genap` : `${y1 + 1}/${y2 + 1} Ganjil`;
+  };
+  const [copySourceSem, setCopySourceSem] = useState(data.institution.semester);
+  const [copyTargetSem, setCopyTargetSem] = useState(() => suggestNextSemester(data.institution.semester));
+  const [copySwitchActive, setCopySwitchActive] = useState(false);
+  useEffect(() => {
+    setCopySourceSem(data.institution.semester);
+    setCopyTargetSem(suggestNextSemester(data.institution.semester));
+  }, [data.institution.semester]);
 
   async function handleRestoreFile(file?: File) {
     if (!file) return;
     const ok = await confirmAction({
-      title: "Pulihkan Seluruh Database e-Rapor?",
+      title: "Pulihkan Seluruh Database eRaporPK?",
       description:
         "Seluruh data aktif akan digantikan dengan berkas backup yang dipilih. Sistem otomatis memeriksa integritas SQLite, membuat salinan pengaman sebelum restore, dan mengakhiri semua sesi aktif.",
       detail: `Berkas: ${file.name} (${(file.size / 1024).toFixed(1)} KB)`,
@@ -271,6 +289,76 @@ export function SettingsPanel({
                 <small>Opsional · latar transparan (PNG) disarankan</small>
               </div>
             </section>
+
+            {isAdminOnly && (() => {
+              const srcClasses = data.classrooms.filter(c => c.semester === copySourceSem);
+              const srcSubjects = data.subjects.filter(s => s.semester === copySourceSem);
+              const srcClassIds = new Set(srcClasses.map(c => c.id));
+              const srcSubjIds = new Set(srcSubjects.map(s => s.id));
+              const srcAssigns = data.assignments.filter(a => srcClassIds.has(a.classroomId) && srcSubjIds.has(a.subjectId));
+              const cleanTarget = copyTargetSem.trim();
+              const existingTargetClasses = new Set(data.classrooms.filter(c => c.semester === cleanTarget).map(c => `${c.program}:${c.name.trim().toLowerCase()}`));
+              const existingTargetSubjects = new Set(data.subjects.filter(s => s.semester === cleanTarget).map(s => `${s.program}:${s.code.trim().toLowerCase()}`));
+              const newClassCount = srcClasses.filter(c => !existingTargetClasses.has(`${c.program}:${c.name.trim().toLowerCase()}`)).length;
+              const newSubjCount = srcSubjects.filter(s => !existingTargetSubjects.has(`${s.program}:${s.code.trim().toLowerCase()}`)).length;
+              const canCopy = Boolean(copySourceSem && cleanTarget && copySourceSem !== cleanTarget && (srcClasses.length > 0 || srcSubjects.length > 0));
+              return (
+                <section className="card">
+                  <div className="card-heading">
+                    <div>
+                      <h2>Transisi Semester (Salin Struktur)</h2>
+                      <p>Salin rombel, mata pelajaran, mapping tampilan, dan penugasan tutor ke semester baru secara atomik tanpa mengubah arsip semester lama.</p>
+                    </div>
+                  </div>
+                  <div className="form-panel">
+                    <div className="grid-form two-col">
+                      <label>
+                        Semester Sumber
+                        <select value={copySourceSem} onChange={e => { setCopySourceSem(e.target.value); setCopyTargetSem(suggestNextSemester(e.target.value)); }}>
+                          {allSemesters.map(sem => <option key={sem} value={sem}>{sem}</option>)}
+                        </select>
+                      </label>
+                      <label>
+                        Semester Tujuan
+                        <input value={copyTargetSem} onChange={e => setCopyTargetSem(e.target.value)} placeholder="Contoh: 2026/2027 Genap" maxLength={60} />
+                      </label>
+                    </div>
+                    <div className="field-note" style={{ marginTop: 10 }}>
+                      <span>
+                        Pratinjau: <strong>+{newClassCount}</strong> rombel baru (dari {srcClasses.length}), <strong>+{newSubjCount}</strong> mapel baru (dari {srcSubjects.length}), dan hingga <strong>{srcAssigns.length}</strong> penugasan tutor. Data yang sudah ada di semester tujuan dilewati secara aman.
+                      </span>
+                    </div>
+                    <label style={{ display: "flex", flexDirection: "row", alignItems: "center", gap: 8, marginTop: 10 }}>
+                      <input type="checkbox" checked={copySwitchActive} onChange={e => setCopySwitchActive(e.target.checked)} style={{ width: "auto" }} />
+                      <span>Sekaligus jadikan <strong>{cleanTarget || "semester tujuan"}</strong> sebagai semester aktif</span>
+                    </label>
+                    <div className="button-group" style={{ marginTop: 12 }}>
+                      <button
+                        type="button"
+                        className="button primary"
+                        disabled={busy || !canCopy}
+                        onClick={async () => {
+                          if (!canCopy) return;
+                          const ok = await confirmAction({
+                            title: `Salin Struktur ke ${cleanTarget}?`,
+                            description: `Akan menyalin +${newClassCount} rombel baru, +${newSubjCount} mapel baru, mapping rombel, dan penugasan tutor dari ${copySourceSem} ke ${cleanTarget} dalam satu transaksi.${copySwitchActive ? " Semester aktif juga akan berpindah ke " + cleanTarget + "." : ""}`,
+                            variant: "warning",
+                            confirmText: "Salin Struktur"
+                          });
+                          if (!ok) return;
+                          await onAct(
+                            { action: "copy-semester", sourceSemester: copySourceSem, targetSemester: cleanTarget, switchActive: copySwitchActive },
+                            `Struktur semester ${copySourceSem} berhasil disalin ke ${cleanTarget}.`
+                          );
+                        }}
+                      >
+                        <Copy size={15} />Salin Struktur Semester
+                      </button>
+                    </div>
+                  </div>
+                </section>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -457,13 +545,22 @@ export function SettingsPanel({
                     </p>
                   </div>
                 </div>
-                <div className="button-group">
+                <div className="button-group" style={{ flexWrap: "wrap" }}>
                   <a className="button primary" href="/api/backup">
-                    <ArrowDownToLine size={16} />Unduh Backup Database Sekarang (.sqlite)
+                    <ArrowDownToLine size={16} />Backup SQLite (.sqlite)
+                  </a>
+                  <a className="button secondary" href="/api/backup?format=model">
+                    <Database size={16} />Backup Model Portabel (.json)
+                  </a>
+                  <a className="button secondary" href="/api/backup?format=postgres">
+                    <HardDriveDownload size={16} />Ekspor Dump PostgreSQL (.sql)
+                  </a>
+                  <a className="button secondary" href="/api/backup?format=erapor-compat">
+                    <CheckCircle2 size={16} />Paket Kompatibel e-Rapor (.json)
                   </a>
                 </div>
                 <small className="muted">
-                  Simpan berkas backup secara berkala di penyimpanan terpisah sebelum pergantian semester atau pembaruan besar.
+                  <strong>Migrasi PostgreSQL:</strong> Unduh <code>.sql</code> (atau jalankan <code>npm run export:pg</code>), lalu terapkan ke server PostgreSQL 15+ dengan <code>psql &quot;$DATABASE_URL&quot; -f eraporpk-postgres-TANGGAL.sql</code>. Paket kompatibel e-Rapor memakai kaidah <code>semester_id</code> &amp; pemetaan Dapodik (bukan aplikasi resmi pemerintah).
                 </small>
               </div>
             </section>
@@ -486,8 +583,8 @@ export function SettingsPanel({
                       <span className="alpine-icon-ring ring-primary">
                         <Upload size={20} />
                       </span>
-                      <strong>Pilih Berkas Backup (.sqlite / .db)</strong>
-                      <small>Sistem akan memeriksa integritas tabel otomatis &amp; menyimpan salinan pengaman sebelum menimpa data.</small>
+                      <strong>Pilih Berkas Backup (.sqlite / .db / .json)</strong>
+                      <small>Mendukung backup SQLite biner maupun Backup Model Portabel (.json) terverifikasi SHA-256. Salinan pengaman disimpan otomatis sebelum menimpa data.</small>
                       <button
                         type="button"
                         className="button secondary"
@@ -503,7 +600,7 @@ export function SettingsPanel({
                         ref={restoreInput}
                         type="file"
                         hidden
-                        accept=".sqlite,.db"
+                        accept=".sqlite,.db,.json"
                         onChange={e => {
                           const file = e.target.files?.[0];
                           e.target.value = "";

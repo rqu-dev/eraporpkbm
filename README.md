@@ -1,4 +1,4 @@
-# e-Rapor PKBM — Pendidikan Kesetaraan
+# eRaporPK — Pendidikan Kesetaraan
 
 Aplikasi Next.js untuk **satu PKBM**, mendukung Paket A/B/C berdasarkan rombel aktif, pendekatan Pembelajaran Mendalam, dan antarmuka terang/gelap/sistem.
 
@@ -43,7 +43,7 @@ Di Linux/macOS gunakan `npm`/`npx` tanpa `.cmd`. Untuk mengatur environment, sal
 
 ## Batas dukungan yang perlu diketahui
 
-**Aplikasi ini bukan e-Rapor resmi pemerintah.** Template kesetaraan masih memerlukan pencocokan dengan panduan resmi dan persetujuan PKBM sebelum penggunaan operasional.
+**eRaporPK bukan aplikasi e-Rapor resmi pemerintah.** Template kesetaraan masih memerlukan pencocokan dengan panduan resmi dan persetujuan PKBM sebelum penggunaan operasional.
 
 Kontrak baca diperiksa pada layanan Dapodik lokal. Alur kirim nilai memakai Web Service Dapodik dan memerlukan konfirmasi administrator; penerimaan tulisan pada instalasi operasional masih perlu UAT.
 

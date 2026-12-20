@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { currentUser } from "@/lib/auth";
-import { accessibleReports, liveWaliNamesMap, previewReports, studentTranscriptReports } from "@/lib/report-access";
+import { accessibleReports, liveWaliNamesMap, midtermReports, previewReports, studentHistoryMap, studentTranscriptReports } from "@/lib/report-access";
+import { portalSupplementVisible } from "@/lib/portal";
 import { paperCss, parsePrintOptions, printableHtml, printStyles } from "@/lib/printing";
 import { PrintToolbar } from "@/components/print-toolbar";
 import { PdfPaperPreview } from "@/components/pdf-paper-preview";
@@ -10,17 +11,35 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
   if (!user) redirect("/");
   const params = await searchParams;
   try {
+    const docType = params.type || "report";
+    if (user.role === "siswa") {
+      if (!["report", "cover", "complete", "transcript"].includes(docType)) {
+        return <main className="guide-page"><h1>Dokumen dibatasi</h1><p>Jenis dokumen ini hanya dapat dicetak oleh staf PKBM.</p><a href="/siswa" className="button secondary">Kembali</a></main>;
+      }
+      if ((docType === "cover" || docType === "complete") && (!user.studentId || !portalSupplementVisible(user.studentId))) {
+        return <main className="guide-page"><h1>Pelengkap rapor tidak tersedia</h1><p>Pelengkap rapor belum diaktifkan oleh PKBM untuk akun Anda.</p><a href="/siswa" className="button secondary">Kembali</a></main>;
+      }
+    }
     const isTranscript = params.type === "transcript" && !!params.student;
-    const isPreview = params.preview === "1" || params.type === "cover" || params.type === "receipt";
+    const isMidterm = params.type === "midterm";
+    const isSupportingDoc = params.type === "certificate" || params.type === "active-letter" || params.type === "induk";
+    const isPreview = params.preview === "1" || params.type === "cover" || params.type === "receipt" || isSupportingDoc;
     const reports = isTranscript
       ? studentTranscriptReports(user, params.student!)
-      : params.id
-        ? accessibleReports(user, params.id, params.classroom)
-        : isPreview
-          ? previewReports(user, params.student, params.classroom)
-          : accessibleReports(user, null, params.classroom);
-    if (!reports.length) return <main className="guide-page"><h1>Belum ada rapor terbit</h1><p>Generate rapor terlebih dahulu pada menu Cetak Nilai Rapor untuk mencetak dokumen resmi.</p><a href="/?view=printReports" className="button primary">Kembali ke cetak nilai</a></main>;
-    const opts = { ...parsePrintOptions(params), waliNames: liveWaliNamesMap(), landscape: params.type === "leger" };
+      : isMidterm
+        ? midtermReports(user, params.student, params.classroom)
+        : params.id
+          ? accessibleReports(user, params.id, params.classroom)
+          : isPreview
+            ? previewReports(user, params.student, params.classroom)
+            : accessibleReports(user, null, params.classroom);
+    if (!reports.length) return <main className="guide-page"><h1>{isMidterm ? "Belum ada data Rapor PTS" : isSupportingDoc ? "Belum ada data dokumen" : "Belum ada rapor terbit"}</h1><p>{isMidterm ? "Pastikan rombel aktif memiliki warga belajar sebelum mencetak Rapor Tengah Semester (PTS)." : isSupportingDoc ? "Pastikan rombel aktif memiliki warga belajar sebelum mencetak piagam atau dokumen pendukung." : "Generate rapor terlebih dahulu pada menu Cetak Nilai Rapor untuk mencetak dokumen resmi."}</p><a href={isMidterm ? "/?view=printMidterm" : isSupportingDoc ? "/?view=printDocuments" : "/?view=printReports"} className="button primary">{isMidterm ? "Kembali ke cetak PTS" : isSupportingDoc ? "Kembali ke Piagam & Dokumen" : "Kembali ke cetak nilai"}</a></main>;
+    const opts = {
+      ...parsePrintOptions(params),
+      waliNames: liveWaliNamesMap(),
+      landscape: params.type === "leger" || params.type === "certificate",
+      ...(params.type === "induk" ? { historyByStudent: studentHistoryMap(reports) } : {})
+    };
     const query = new URLSearchParams(Object.entries(params).filter((entry): entry is [string, string] => typeof entry[1] === "string")).toString();
     return <><style>{`${printStyles}\n${paperCss(opts)}`}</style><PrintToolbar query={query} count={reports.length} isTranscript={isTranscript} /><PdfPaperPreview query={query} /><div className="print-source" dangerouslySetInnerHTML={{ __html: printableHtml(reports, params.type, opts) }} /></>;
   } catch {

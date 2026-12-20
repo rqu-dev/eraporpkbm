@@ -27,6 +27,19 @@ export type PdfRenderer = (reports: Report[], docType: string, onProgress: (done
 
 const queueState = globalThis as unknown as { eraporJobRunning?: boolean };
 
+export function isJobQueueRunning(): boolean {
+  return Boolean(queueState.eraporJobRunning);
+}
+
+function safeParseParams<T extends Record<string, unknown>>(raw: string | null | undefined): T {
+  try {
+    const parsed = JSON.parse(raw || "{}");
+    return parsed && typeof parsed === "object" ? (parsed as T) : ({} as T);
+  } catch {
+    return {} as T;
+  }
+}
+
 function jobsDir() {
   const dbPath = resolve(/* turbopackIgnore: true */ process.env.DATABASE_PATH || "data/erapor.sqlite");
   return resolve(/* turbopackIgnore: true */ dirname(dbPath), "jobs");
@@ -37,7 +50,7 @@ function safeFilePart(value: string) {
 }
 
 function toBatchJob(row: JobRow): BatchJob {
-  const parsed = JSON.parse(row.params || "{}") as { classroomId?: string; docType?: string; fileName?: string };
+  const parsed = safeParseParams<{ classroomId?: string; docType?: string; fileName?: string }>(row.params);
   return {
     id: row.id,
     kind: "pdf-zip",
@@ -84,16 +97,23 @@ async function defaultRenderPdf(reports: Report[], docType: string, onProgress: 
     }
     return files;
   } finally {
-    await browser.close();
+    await browser.close().catch(() => {});
   }
 }
 
 async function runJob(row: JobRow, renderer: PdfRenderer = defaultRenderPdf) {
   const now = () => new Date().toISOString();
-  const params = JSON.parse(row.params || "{}") as { classroomId?: string; docType?: string; reportIds?: string[]; semester?: string };
+  const params = safeParseParams<{ classroomId?: string; docType?: string; role?: string; reportIds?: string[]; semester?: string }>(row.params);
   const owner = get<Account>("users", row.user_id);
-  if (!owner) {
-    db().prepare("UPDATE jobs SET status='failed', error=?, updated_at=? WHERE id=?").run("Akun pembuat pekerjaan tidak ditemukan.", now(), row.id);
+  if (!owner || !owner.active) {
+    db().prepare("UPDATE jobs SET status='failed', error=?, updated_at=? WHERE id=?").run("Akun pembuat pekerjaan tidak ditemukan atau tidak aktif.", now(), row.id);
+    return;
+  }
+  const effectiveOwner: Account = params.role && ["admin", "operator", "kepala", "wali"].includes(params.role)
+    ? (owner.role === params.role || owner.extraRoles?.includes(params.role as Account["role"]) ? { ...owner, role: params.role as Account["role"] } : owner)
+    : owner;
+  if (effectiveOwner.role === "tutor" || effectiveOwner.role === "siswa") {
+    db().prepare("UPDATE jobs SET status='failed', error=?, updated_at=? WHERE id=?").run("Izin akun tidak lagi mencakup pengemasan arsip rapor.", now(), row.id);
     return;
   }
   try {
@@ -104,15 +124,15 @@ async function runJob(row: JobRow, renderer: PdfRenderer = defaultRenderPdf) {
         if (typeof id !== "string" || !id || seen.has(id)) continue;
         seen.add(id);
         try {
-          const report = accessibleReports(owner, id, null)[0];
-          if (report?.status === "PUBLISHED") reports.push(report);
+          const report = accessibleReports(effectiveOwner, id, null)[0];
+          if (report?.status === "PUBLISHED" && (!params.semester || report.semester === params.semester) && (!params.classroomId || report.snapshot.classroom.id === params.classroomId)) {
+            reports.push(report);
+          }
         } catch { /* skip inaccessible/stale id */ }
       }
-      const latest = new Map<string, Report>();
-      for (const report of reports) if (!latest.has(report.studentId) || latest.get(report.studentId)!.revision < report.revision) latest.set(report.studentId, report);
-      reports = [...latest.values()].sort((a, b) => a.snapshot.classroom.name.localeCompare(b.snapshot.classroom.name) || a.snapshot.student.name.localeCompare(b.snapshot.student.name));
+      reports.sort((a, b) => a.snapshot.classroom.name.localeCompare(b.snapshot.classroom.name) || a.snapshot.student.name.localeCompare(b.snapshot.student.name));
     } else {
-      reports = accessibleReports(owner, null, params.classroomId || null);
+      reports = accessibleReports(effectiveOwner, null, params.classroomId || null);
       if (params.semester) reports = reports.filter(r => r.semester === params.semester);
     }
     if (!reports.length) throw new Error("Tidak ada rapor terbit untuk dikemas.");
@@ -211,10 +231,19 @@ export async function retryPdfZipJob(
 }
 
 export function readJobZip(user: Account, jobId: string) {
-  if (user.role === "tutor") throw new Error("Tutor tidak memiliki akses dokumen rapor lengkap.");
+  if (!user.active || user.role === "tutor" || user.role === "siswa") throw new Error("Tutor tidak memiliki akses dokumen rapor lengkap.");
   const row = db().prepare("SELECT * FROM jobs WHERE id=?").get(jobId) as JobRow | undefined;
   if (!row) throw new Error("Arsip pekerjaan tidak ditemukan.");
   if (!["admin", "kepala"].includes(user.role) && row.user_id !== user.id) throw new Error("Anda tidak memiliki izin mengunduh arsip ini.");
+  // Periksa ulang izin cakupan saat unduh (ZIP-01) untuk peran non-admin/kepala
+  if (!["admin", "kepala", "operator"].includes(user.role)) {
+    const params = safeParseParams<{ classroomId?: string; reportIds?: string[] }>(row.params);
+    const ids = Array.isArray(params.reportIds) ? params.reportIds : [];
+    const stillAllowed = ids.length
+      ? ids.some(id => { try { return accessibleReports(user, id, null).length > 0; } catch { return false; } })
+      : (() => { try { return accessibleReports(user, null, params.classroomId || null).length > 0; } catch { return false; } })();
+    if (!stillAllowed) throw new Error("Izin Anda terhadap cakupan arsip ZIP ini sudah tidak berlaku.");
+  }
   if (row.status !== "done" || !row.result_path) throw new Error("Arsip ZIP belum selesai diproses.");
   const base = jobsDir();
   const resolved = resolve(row.result_path);

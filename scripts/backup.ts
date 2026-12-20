@@ -4,7 +4,7 @@ import { resolve } from "node:path";
 import { db } from "../src/lib/db";
 async function main() {
   await mkdir("backups", { recursive: true });
-  const path = resolve("backups", `erapor-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`);
+  const path = resolve("backups", `eraporpk-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`);
   await backup(db(), path);
   console.log(`Backup selesai: ${path}`);
   db().close();

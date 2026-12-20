@@ -1,4 +1,4 @@
-# Pedoman pengembangan Ruang Rapor
+# Pedoman pengembangan eRaporPK
 
 Baca `docs/DASAR-PENGEMBANGAN.md`, `docs/PRD.md` dan dokumen domain yang relevan sebelum mengubah fitur.
 

@@ -1,16 +1,16 @@
-# Identitas visual e-Rapor PKBM
+# Identitas visual eRaporPK
 
 ## Konsep: Buku Setara
 Buku terbuka menggambarkan akses belajar sepanjang hayat. Dua halaman simetris
 dengan tanda sama dengan (=) melambangkan kesempatan dan penghargaan yang setara
 bagi warga belajar Paket A, B, dan C.
 
-Ini merupakan identitas produk e-Rapor PKBM, bukan lambang resmi pemerintah
+Ini merupakan identitas produk eRaporPK, bukan lambang resmi pemerintah
 atau tanda sertifikasi pendidikan.
 
 ## Susunan
-- Lambang buku dan tulisan **PKBM** di dalam bidang persegi bersudut membulat.
-- Nama **e-Rapor** di luar lambang, di sebelah kanan.
+- Lambang buku dan tulisan **PK** (Pendidikan Kesetaraan) di dalam bidang persegi bersudut membulat.
+- Nama **eRaporPK** di luar lambang, di sebelah kanan.
 - Gunakan ejaan yang sama pada setiap halaman.
 - Logo lembaga pada rapor tetap memakai identitas masing-masing PKBM.
 

@@ -1,6 +1,6 @@
 # Web Service Dapodik lokal
 
-Di **Sinkronisasi Dapodik**, masukkan URL layanan (biasanya `http://localhost:5774/WebService` pada mesin Dapodik), NPSN satuan pendidikan, serta token dari menu Web Service Dapodik. URL harus dapat dijangkau **server Ruang Rapor**. Token disimpan pada server dan dikirim lewat header `Authorization: Bearer`; pada URL yang sama, kolom kosong mempertahankan token sebelumnya.
+Di **Sinkronisasi Dapodik**, masukkan URL layanan (biasanya `http://localhost:5774/WebService` pada mesin Dapodik), NPSN satuan pendidikan, serta token dari menu Web Service Dapodik. URL harus dapat dijangkau **server eRaporPK**. Token disimpan pada server dan dikirim lewat header `Authorization: Bearer`; pada URL yang sama, kolom kosong mempertahankan token sebelumnya.
 
 ## Tarik dan terapkan
 

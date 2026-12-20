@@ -29,8 +29,7 @@ import { formatPersonName } from "@/lib/domain";
 import { AlpineModal, confirmAction } from "./alpine-dialog";
 import { StudentAccountsManager } from "./student-accounts-manager";
 
-type UserTab = "staff" | "students" | "parents";
-type StaffFilter = "all" | "pengelola" | "pendidik" | "pending";
+type UserTab = "pengelola" | "pendidik" | "students" | "parents";
 type GenerateTargetRole = Role | "all" | "students" | "parents";
 
 interface GeneratedStaffItem {
@@ -112,11 +111,12 @@ export function UsersPanel({
   onRefresh: () => Promise<void>;
   onToast: (message: string, error?: boolean) => void;
 }) {
-  const [tab, setTab] = useState<UserTab>("staff");
-  const [staffFilter, setStaffFilter] = useState<StaffFilter>("all");
+  const [tab, setTab] = useState<UserTab>("pengelola");
+  const [onlyPending, setOnlyPending] = useState(false);
+  const [studentView, setStudentView] = useState<"portal" | "accounts">("portal");
   const [query, setQuery] = useState("");
   const [classFilter, setClassFilter] = useState("");
-  const [pageSize, setPageSize] = useState<number>(10);
+  const [pageSize, setPageSize] = useState<number>(25);
   const [page, setPage] = useState<number>(1);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreRef = useRef<HTMLDivElement | null>(null);
@@ -160,10 +160,11 @@ export function UsersPanel({
 
   const q = query.trim().toLowerCase();
 
+  const isStaffTab = tab === "pengelola" || tab === "pendidik";
   const visibleStaff = sortedUsers.filter(u => {
-    if (staffFilter === "pengelola" && !["admin", "operator", "kepala"].includes(u.role)) return false;
-    if (staffFilter === "pendidik" && !["tutor", "wali"].includes(u.role) && !activeWaliIds.has(u.id)) return false;
-    if (staffFilter === "pending" && !(u.active && (!u.hasPassword || !u.username))) return false;
+    if (tab === "pengelola" && !["admin", "operator", "kepala"].includes(u.role)) return false;
+    if (tab === "pendidik" && !["tutor", "wali"].includes(u.role) && !activeWaliIds.has(u.id)) return false;
+    if (onlyPending && !(u.active && (!u.hasPassword || !u.username))) return false;
     if (!q) return true;
     return `${u.name} ${u.username || ""} ${u.nip || ""} ${isSyntheticEmail(u.email) ? "" : u.email}`
       .toLowerCase()
@@ -224,11 +225,9 @@ export function UsersPanel({
         ? "students"
         : tab === "parents"
           ? "parents"
-          : staffFilter === "pendidik"
+          : tab === "pendidik"
             ? "tutor"
-            : staffFilter === "pengelola"
-              ? "operator"
-              : "all");
+            : "operator");
     setGenTarget(fallback);
     setGenClassId(classFilter);
     setGenIncludeReset(false);
@@ -398,7 +397,7 @@ export function UsersPanel({
       : (selectedCard.pending + (genReformatDots ? (selectedRoleStats?.dotted || 0) : 0));
 
   const totalEntries =
-    tab === "staff"
+    isStaffTab
       ? visibleStaff.length
       : tab === "students"
         ? visibleStudents.length
@@ -427,61 +426,6 @@ export function UsersPanel({
 
   return (
     <div className="stack users-view">
-      {/* Ringkasan ringkas */}
-      <section className="users-summary-grid" aria-label="Ringkasan akun">
-        <button
-          type="button"
-          className={`users-stat card ${tab === "staff" && staffFilter === "all" ? "is-focus" : ""}`}
-          onClick={() => { setTab("staff"); setStaffFilter("all"); setPage(1); }}
-        >
-          <span className="users-stat-icon blue"><ShieldCheck size={17} /></span>
-          <div className="users-stat-body">
-            <span className="users-stat-label">Staf &amp; Tutor</span>
-            <strong>{sortedUsers.length}</strong>
-            <small>{readyStaffCount} siap login</small>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          className={`users-stat card ${tab === "staff" && staffFilter === "pending" ? "is-focus" : ""}`}
-          onClick={() => { setTab("staff"); setStaffFilter(pendingAllStaffCount > 0 ? "pending" : "all"); setPage(1); }}
-        >
-          <span className={`users-stat-icon ${pendingAllStaffCount > 0 ? "amber" : "green"}`}><KeyRound size={17} /></span>
-          <div className="users-stat-body">
-            <span className="users-stat-label">Perlu Akses</span>
-            <strong>{pendingAllStaffCount}</strong>
-            <small>{pendingAllStaffCount > 0 ? "Belum digenerate" : "Semua akun siap"}</small>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          className={`users-stat card ${tab === "students" ? "is-focus" : ""}`}
-          onClick={() => { setTab("students"); setPage(1); }}
-        >
-          <span className="users-stat-icon purple"><Users size={17} /></span>
-          <div className="users-stat-body">
-            <span className="users-stat-label">Warga Belajar</span>
-            <strong>{activeStudents.length}</strong>
-            <small>{activeClasses.length} rombel aktif</small>
-          </div>
-        </button>
-
-        <button
-          type="button"
-          className={`users-stat card ${tab === "parents" ? "is-focus" : ""}`}
-          onClick={() => { setTab("parents"); setPage(1); }}
-        >
-          <span className="users-stat-icon green"><UserCheck size={17} /></span>
-          <div className="users-stat-body">
-            <span className="users-stat-label">Akses Portal</span>
-            <strong>{activePortalCount}</strong>
-            <small>{parentsList.length} data orang tua</small>
-          </div>
-        </button>
-      </section>
-
       {dottedUsernameCount > 0 && (
         <div className="status-strip card" style={{ marginBottom: 0 }}>
           <div className="status-strip-info">
@@ -494,23 +438,19 @@ export function UsersPanel({
         </div>
       )}
 
-      {/* Kartu utama daftar pengguna */}
+      {/* Kartu utama daftar pengguna — ringkas & terkelompok jelas */}
       <section className="card">
         <div className="card-heading">
           <div>
-            <h2>Pengguna &amp; Hak Akses</h2>
-            <p>Ekspor semua akun login aktif. Kolom sandi kosong jika akun memakai sandi pribadi.</p>
+            <h2>Pengguna &amp; Hak Akses <span className="count-pill">{readyStaffCount}/{sortedUsers.length} staf siap</span></h2>
+            <p>Kelola akun pengelola, tutor/wali, warga belajar, dan portal orang tua dalam satu tempat.</p>
           </div>
           <div className="button-group">
-            <a className="button secondary" href="/api/export?type=akun" download><ArrowDownToLine size={15} />Ekspor Akun (.xls)</a>
             <button type="button" className="button primary" disabled={busy} onClick={() => openGenerateModal()}>
               <Sparkles size={15} />Generate Akses
             </button>
             <button type="button" className="button secondary" onClick={onAddUser}>
               <Plus size={15} />Tambah User
-            </button>
-            <button type="button" className="button secondary" disabled={busy} onClick={onTriggerGtkImport}>
-              <FileSpreadsheet size={15} />Impor GTK
             </button>
             <div className="users-more-wrap" ref={moreRef}>
               <button
@@ -527,10 +467,26 @@ export function UsersPanel({
                   <button
                     type="button"
                     role="menuitem"
+                    disabled={busy}
+                    onClick={() => { setMoreOpen(false); onTriggerGtkImport(); }}
+                  >
+                    <FileSpreadsheet size={14} />Impor GTK (.xlsx)
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
                     onClick={() => { setMoreOpen(false); onAddLocalTutor(); }}
                   >
                     <UserPlus size={14} />Tambah Tutor Lokal
                   </button>
+                  <a
+                    role="menuitem"
+                    href="/api/export?type=akun"
+                    download
+                    onClick={() => setMoreOpen(false)}
+                  >
+                    <ArrowDownToLine size={14} />Ekspor Akun (.xls)
+                  </a>
                   <a
                     role="menuitem"
                     href="/api/export?type=gtk"
@@ -544,16 +500,25 @@ export function UsersPanel({
           </div>
         </div>
 
-        {/* 3 Tab utama */}
+        {/* 4 Kelompok Pengguna Utama */}
         <div className="subtab-bar" role="tablist" aria-label="Kelompok pengguna">
           <button
             type="button"
             role="tab"
-            aria-selected={tab === "staff"}
-            className={`subtab-btn ${tab === "staff" ? "active" : ""}`}
-            onClick={() => { setTab("staff"); setQuery(""); setPage(1); }}
+            aria-selected={tab === "pengelola"}
+            className={`subtab-btn ${tab === "pengelola" ? "active" : ""}`}
+            onClick={() => { setTab("pengelola"); setQuery(""); setPage(1); }}
           >
-            Staf &amp; Tutor ({sortedUsers.length})
+            <ShieldCheck size={14} />Pengelola ({adminUsers.length})
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "pendidik"}
+            className={`subtab-btn ${tab === "pendidik" ? "active" : ""}`}
+            onClick={() => { setTab("pendidik"); setQuery(""); setPage(1); }}
+          >
+            <UserPlus size={14} />Tutor &amp; Wali ({tutorUsers.length})
           </button>
           <button
             type="button"
@@ -562,7 +527,7 @@ export function UsersPanel({
             className={`subtab-btn ${tab === "students" ? "active" : ""}`}
             onClick={() => { setTab("students"); setQuery(""); setPage(1); }}
           >
-            Siswa ({activeStudents.length})
+            <Users size={14} />Warga Belajar ({activeStudents.length})
           </button>
           <button
             type="button"
@@ -571,58 +536,56 @@ export function UsersPanel({
             className={`subtab-btn ${tab === "parents" ? "active" : ""}`}
             onClick={() => { setTab("parents"); setQuery(""); setPage(1); }}
           >
-            Orang Tua / Wali ({parentsList.length})
+            <UserCheck size={14} />Orang Tua / Wali ({parentsList.length})
           </button>
         </div>
 
-        {/* Toolbar filter & pencarian */}
+        {/* Toolbar filter & pencarian ringkas */}
         <div className="users-toolbar">
           <div className="users-toolbar-left">
-            {tab === "staff" ? (
-              <div className="users-filter-chips" role="group" aria-label="Filter peran staf">
+            {isStaffTab ? (
+              <div className="users-filter-chips" role="group" aria-label="Filter status akses">
                 <button
                   type="button"
-                  className={`users-chip ${staffFilter === "all" ? "active" : ""}`}
-                  onClick={() => { setStaffFilter("all"); setPage(1); }}
+                  className={`users-chip ${!onlyPending ? "active" : ""}`}
+                  onClick={() => { setOnlyPending(false); setPage(1); }}
                 >
-                  Semua ({sortedUsers.length})
-                </button>
-                <button
-                  type="button"
-                  className={`users-chip ${staffFilter === "pengelola" ? "active" : ""}`}
-                  onClick={() => { setStaffFilter("pengelola"); setPage(1); }}
-                >
-                  Pengelola ({adminUsers.length})
-                </button>
-                <button
-                  type="button"
-                  className={`users-chip ${staffFilter === "pendidik" ? "active" : ""}`}
-                  onClick={() => { setStaffFilter("pendidik"); setPage(1); }}
-                >
-                  Tutor &amp; Wali ({tutorUsers.length})
+                  Semua ({tab === "pengelola" ? adminUsers.length : tutorUsers.length})
                 </button>
                 {pendingAllStaffCount > 0 && (
                   <button
                     type="button"
-                    className={`users-chip amber ${staffFilter === "pending" ? "active" : ""}`}
-                    onClick={() => { setStaffFilter("pending"); setPage(1); }}
+                    className={`users-chip amber ${onlyPending ? "active" : ""}`}
+                    onClick={() => { setOnlyPending(true); setPage(1); }}
                   >
-                    Belum digenerate ({pendingAllStaffCount})
+                    Perlu Akses ({pendingAllStaffCount})
                   </button>
                 )}
               </div>
             ) : (
-              <select
-                aria-label="Filter rombel"
-                className="users-class-select"
-                value={classFilter}
-                onChange={e => { setClassFilter(e.target.value); setPage(1); }}
-              >
-                <option value="">Semua rombel ({activeClasses.length})</option>
-                {activeClasses.map(c => (
-                  <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
-                ))}
-              </select>
+              <div className="users-filter-chips">
+                {tab === "students" && (
+                  <>
+                    <button type="button" className={`users-chip ${studentView === "portal" ? "active" : ""}`} onClick={() => setStudentView("portal")}>
+                      Portal Rapor ({activePortalCount}/{activeStudents.length})
+                    </button>
+                    <button type="button" className={`users-chip ${studentView === "accounts" ? "active" : ""}`} onClick={() => setStudentView("accounts")}>
+                      Akun Login Siswa
+                    </button>
+                  </>
+                )}
+                <select
+                  aria-label="Filter rombel"
+                  className="users-class-select"
+                  value={classFilter}
+                  onChange={e => { setClassFilter(e.target.value); setPage(1); }}
+                >
+                  <option value="">Semua rombel ({activeClasses.length})</option>
+                  {activeClasses.map(c => (
+                    <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
+                  ))}
+                </select>
+              </div>
             )}
           </div>
 
@@ -635,9 +598,9 @@ export function UsersPanel({
                 onChange={e => { setQuery(e.target.value); setPage(1); }}
                 placeholder={
                   tab === "students"
-                    ? "Cari nama atau NISN siswa…"
+                    ? "Cari nama / NISN siswa…"
                     : tab === "parents"
-                      ? "Cari orang tua atau siswa…"
+                      ? "Cari orang tua / siswa…"
                       : "Cari nama, username, NIP…"
                 }
               />
@@ -655,186 +618,173 @@ export function UsersPanel({
           </div>
         </div>
 
-        {/* Daftar Staf & Tutor */}
-        {tab === "staff" && (
+        {/* Daftar Pengelola / Tutor & Wali — 1 Baris Compact */}
+        {isStaffTab && (
           <div className="users-list-wrap">
-            {pagedStaff.length > 0 ? (() => {
-              const adminStaff = pagedStaff.filter(u => ["admin","operator","kepala"].includes(u.role));
-              const tutorStaff = pagedStaff.filter(u => !["admin","operator","kepala"].includes(u.role));
-              const renderTable = (rows: typeof pagedStaff, title: string, subtitle: string) => (
-                <div className="table-scroll" style={{ marginBottom: 14 }}>
-                  <div style={{ padding: "10px 14px", borderBottom: "1px solid var(--border)", background: "var(--surface-alt)" }}>
-                    <strong style={{ fontSize: 13 }}>{title}</strong>
-                    <span className="muted" style={{ marginLeft: 8, fontSize: 12 }}>{subtitle}</span>
-                  </div>
-                  <table className="responsive-table ta-table">
-                    <thead>
-                      <tr>
-                        <th style={{ width: 54 }}>NO</th>
-                        <th>NAMA</th>
-                        <th>USERNAME</th>
-                        <th>PERAN</th>
-                        <th>STATUS</th>
-                        <th style={{ textAlign: "right" }}>AKSI</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {rows.map((u, idx) => {
-                        const codes = [...new Set([
-                          ...data.subjects.filter(s => s.teacherId === u.id).map(s => s.code),
-                          ...data.assignments.filter(a => a.userId === u.id).map(a => data.subjects.find(s => s.id === a.subjectId)?.code ?? "")
-                        ].filter(Boolean))];
-                        const waliRooms = activeClasses.filter(c => c.waliId === u.id).map(c => c.name);
-                        const cleanEmail = isSyntheticEmail(u.email) ? "" : u.email;
-                        const needsGenerate = !u.hasPassword || !u.username;
-                        const isSelf = u.id === data.user.id;
-                        const effectiveRoles = [
-                          ...accountRoles(u).map(r => ROLE_LABELS[r] || r),
-                          ...(waliRooms.length > 0 && !accountRoles(u).includes("wali") ? ["Wali Kelas"] : [])
-                        ];
-                        const displayName = formatPersonName(u);
-                        const photo = (u as any).photo || (u.studentId ? activeStudents.find(s => s.id === u.studentId)?.photo : undefined);
-                        return (
-                          <tr key={u.id}>
-                            <td data-label="No" className="ta-no-cell">{idx + 1}</td>
-                            <td data-label="Nama">
-                              <div className="table-person">
-                                {photo ? <img src={photo} alt="" style={{ width: 34, height: 42, objectFit: "cover", borderRadius: 7, border: "1px solid var(--border)", flexShrink: 0 }} /> : <span className={`person-avatar ${avatarTone(u.role) === "blue" ? "blue" : avatarTone(u.role) === "amber" ? "amber" : "green"}`}>{initialsOf(displayName)}</span>}
-                                <div>
-                                  <strong className="ta-user-name">{displayName}</strong>
-                                  <small className="cell-sub">{u.nip ? `NIP ${u.nip}` : (cleanEmail ? cleanEmail : "?")}{waliRooms.length ? ` ? Wali: ${waliRooms.join(", ")}` : ""}{codes.length ? ` ? Mapel: ${codes.join(", ")}` : ""}</small>
-                                </div>
-                              </div>
-                            </td>
-                            <td data-label="Username">{u.username ? <span className="username-mono">@{u.username}</span> : <span className="muted">Belum ada</span>}</td>
-                            <td data-label="Peran">{effectiveRoles.map(r => <span key={r} className="badge neutral" style={{ marginRight: 4, marginBottom: 2 }}>{r}</span>)}</td>
-                            <td data-label="Status">
-                              {(() => { const lastSeen = (u as any).lastSeenAt as string; const isOnline = !!lastSeen && (Date.now() - new Date(lastSeen).getTime() < 10 * 60 * 1000); return (<div style={{ display: "grid", gap: 4 }}><span className={`badge ${!u.active ? "neutral" : needsGenerate ? "amber" : "green"}`}>{!u.active ? "Nonaktif" : needsGenerate ? "Belum digenerate" : "Aktif"}</span><span className={`badge ${isOnline ? "green" : "neutral"}`} style={{ fontSize: 10 }}>{isOnline ? "● Online" : "● Offline"}</span></div>); })()}
-                            </td>
-                            <td data-label="Aksi" style={{ textAlign: "right" }}>
-                              <div className="row-actions" style={{ justifyContent: "flex-end" }}>
-                                <button type="button" className={`button tiny ${needsGenerate ? "primary" : "secondary"}`} disabled={busy || !u.active} onClick={() => void generateSingle(u)} title={needsGenerate ? "Buat username & sandi awal" : "Reset kata sandi ke sandi awal"}>
-                                  <KeyRound size={13} />{needsGenerate ? "Generate" : "Reset"}
+            {pagedStaff.length > 0 ? (
+              <div className="table-scroll">
+                <table className="responsive-table ta-table users-compact-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 44 }}>No</th>
+                      <th>Nama</th>
+                      <th style={{ width: 170 }}>Username</th>
+                      <th style={{ width: 165 }}>Peran</th>
+                      <th style={{ width: 130 }}>Status</th>
+                      <th style={{ width: 215, textAlign: "right" }}>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {pagedStaff.map((u, idx) => {
+                      const waliRooms = activeClasses.filter(c => c.waliId === u.id).map(c => c.name);
+                      const cleanEmail = isSyntheticEmail(u.email) ? "" : u.email;
+                      const needsGenerate = !u.hasPassword || !u.username;
+                      const isSelf = u.id === data.user.id;
+                      const effectiveRoles = [
+                        ...accountRoles(u).map(r => ROLE_LABELS[r] || r),
+                        ...(waliRooms.length > 0 && !accountRoles(u).includes("wali") ? ["Wali Kelas"] : [])
+                      ];
+                      const displayName = formatPersonName(u);
+                      const photo = (u as any).photo || (u.studentId ? activeStudents.find(s => s.id === u.studentId)?.photo : undefined);
+                      const metaTooltip = [u.nip ? `NIP ${u.nip}` : "", cleanEmail, waliRooms.length ? `Wali: ${waliRooms.join(", ")}` : ""].filter(Boolean).join(" · ");
+                      const lastSeen = (u as any).lastSeenAt as string;
+                      const isOnline = !!lastSeen && (Date.now() - new Date(lastSeen).getTime() < 10 * 60 * 1000);
+                      return (
+                        <tr key={u.id}>
+                          <td data-label="No" className="ta-no-cell">{startIdx + idx + 1}</td>
+                          <td data-label="Nama">
+                            <div className="uc-person" title={metaTooltip || displayName}>
+                              {photo ? (
+                                <img src={photo} alt="" className="uc-avatar-img" />
+                              ) : (
+                                <span className={`uc-avatar ${avatarTone(u.role)}`}>{initialsOf(displayName)}</span>
+                              )}
+                              <span className="uc-name">{displayName}</span>
+                              {waliRooms.length > 0 && <span className="uc-meta-pill" title={`Wali kelas: ${waliRooms.join(", ")}`}>{waliRooms[0]}{waliRooms.length > 1 ? ` +${waliRooms.length - 1}` : ""}</span>}
+                            </div>
+                          </td>
+                          <td data-label="Username">
+                            {u.username ? <span className="username-mono">@{u.username}</span> : <span className="muted">—</span>}
+                          </td>
+                          <td data-label="Peran" title={effectiveRoles.join(", ")}>
+                            <span className="badge neutral">{effectiveRoles[0]}</span>
+                            {effectiveRoles.length > 1 && <span className="uc-extra-count">+{effectiveRoles.length - 1}</span>}
+                          </td>
+                          <td data-label="Status">
+                            <span className={`badge ${!u.active ? "neutral" : needsGenerate ? "amber" : "green"}`} title={isOnline ? "Aktif dalam 10 menit terakhir" : undefined}>
+                              {isOnline && <span className="uc-online-dot" aria-label="Online" />}
+                              {!u.active ? "Nonaktif" : needsGenerate ? "Belum akses" : "Aktif"}
+                            </span>
+                          </td>
+                          <td data-label="Aksi" style={{ textAlign: "right" }}>
+                            <div className="uc-actions">
+                              <button type="button" className={`button tiny ${needsGenerate ? "primary" : "secondary"}`} disabled={busy || !u.active} onClick={() => void generateSingle(u)} title={needsGenerate ? "Buat username & sandi awal" : "Reset kata sandi ke sandi awal"}>
+                                <KeyRound size={12} />{needsGenerate ? "Generate" : "Reset"}
+                              </button>
+                              {data.user.role === "admin" && !data.impersonator && !isSelf && u.active && (
+                                <button type="button" className="icon-button" disabled={busy} onClick={() => void loginAsUser(u)} title={`Login As ${displayName}`} aria-label={`Login As ${displayName}`}>
+                                  <LogIn size={14} />
                                 </button>
-                                {data.user.role === "admin" && !data.impersonator && !isSelf && u.active && (
-                                  <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void loginAsUser(u)} title={`Masuk sebagai ${displayName}`}>
-                                    <LogIn size={13} />Login As
-                                  </button>
-                                )}
-                                <button type="button" className="icon-button" title="Sunting pengguna" aria-label={`Sunting ${u.name}`} onClick={() => onEditUser(u)}>
-                                  <Pencil size={15} />
+                              )}
+                              <button type="button" className="icon-button" title="Sunting pengguna" aria-label={`Sunting ${u.name}`} onClick={() => onEditUser(u)}>
+                                <Pencil size={14} />
+                              </button>
+                              {!isSelf && (
+                                <button type="button" className="icon-button danger-icon" title="Hapus pengguna" aria-label={`Hapus ${u.name}`} disabled={busy} onClick={() => void deleteUser(u)}>
+                                  <Trash2 size={14} />
                                 </button>
-                                {!isSelf && (
-                                  <button type="button" className="icon-button danger-icon" title="Hapus pengguna" aria-label={`Hapus ${u.name}`} disabled={busy} onClick={() => void deleteUser(u)}>
-                                    <Trash2 size={15} />
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
-                </div>
-              );
-              return (
-                <div>
-                  {adminStaff.length > 0 && renderTable(adminStaff, "Admin", adminStaff.length + " akun")}
-                  {tutorStaff.length > 0 && renderTable(tutorStaff, "Tutor", tutorStaff.length + " akun")}
-                </div>
-              );
-            })()
-            : (
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            ) : (
               <div className="empty">
                 <div className="empty-icon"><ShieldCheck size={24} strokeWidth={1.5} /></div>
                 <h3>Tidak ada pengguna ditemukan</h3>
-                <p>Ubah kata kunci pencarian, pilih filter lain, atau tambahkan pengguna baru.</p>
+                <p>Ubah kata kunci pencarian, pilih kelompok lain, atau tambahkan pengguna baru.</p>
               </div>
             )}
           </div>
         )}
 
-        {/* Daftar Siswa */}
+        {/* Daftar Warga Belajar — 1 Baris Compact */}
         {tab === "students" && (
-          <>
-          <StudentAccountsManager classNameById={className} />
-          <div className="table-scroll">
-            <table className="responsive-table ta-table">
-              <thead>
-                <tr>
-                  <th style={{ width: 54 }}>NO</th>
-                  <th>SISWA</th>
-                  <th>NISN</th>
-                  <th>ROMBEL</th>
-                  <th>STATUS PORTAL</th>
-                  <th style={{ width: 170, textAlign: "right" }}>AKSI</th>
-                </tr>
-              </thead>
-              <tbody>
-                {pagedStudents.map((s, idx) => {
-                  const expires = data.portalKeys?.[s.id];
-                  return (
-                    <tr key={s.id}>
-                      <td data-label="No" className="ta-no-cell">{startIdx + idx + 1}</td>
-                      <td data-label="Siswa">
-                        <strong className="ta-user-name">{s.name}</strong>
-                        <small className="cell-sub">{s.gender === "L" ? "Laki-laki" : "Perempuan"}</small>
-                      </td>
-                      <td data-label="NISN">
-                        <span className="username-mono">{s.nisn || s.nis || "—"}</span>
-                      </td>
-                      <td data-label="Rombel">{className(s.classroomId)}</td>
-                      <td data-label="Portal">
-                        {expires ? (
-                          <span className="ta-pill with-dot green">
-                            <i />
-                            Aktif s.d. {new Date(expires).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" })}
+          studentView === "accounts" ? (
+            <div style={{ padding: "12px 16px" }}>
+              <StudentAccountsManager classNameById={className} />
+            </div>
+          ) : (
+            <div className="table-scroll">
+              <table className="responsive-table ta-table users-compact-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: 44 }}>No</th>
+                    <th>Nama Warga Belajar</th>
+                    <th style={{ width: 145 }}>NISN / NIS</th>
+                    <th style={{ width: 170 }}>Rombel</th>
+                    <th style={{ width: 155 }}>Portal Rapor</th>
+                    <th style={{ width: 135, textAlign: "right" }}>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedStudents.map((s, idx) => {
+                    const expires = data.portalKeys?.[s.id];
+                    return (
+                      <tr key={s.id}>
+                        <td data-label="No" className="ta-no-cell">{startIdx + idx + 1}</td>
+                        <td data-label="Siswa">
+                          <div className="uc-person">
+                            <span className={`uc-avatar ${s.gender === "P" ? "pink" : "blue"}`}>{initialsOf(s.name)}</span>
+                            <span className="uc-name">{s.name}</span>
+                          </div>
+                        </td>
+                        <td data-label="NISN"><span className="username-mono">{s.nisn || s.nis || "—"}</span></td>
+                        <td data-label="Rombel">{className(s.classroomId)}</td>
+                        <td data-label="Portal">
+                          <span className={`badge ${expires ? "green" : "neutral"}`}>
+                            {expires ? `Aktif · ${new Date(expires).toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" })}` : "Belum dibuat"}
                           </span>
-                        ) : (
-                          <span className="ta-pill with-dot neutral"><i />Belum dibuat</span>
-                        )}
-                      </td>
-                      <td data-label="Aksi" className="ta-actions-cell">
-                        <div className="row-actions" style={{ justifyContent: "flex-end" }}>
-                          <button
-                            type="button"
-                            className={`button tiny ${expires ? "secondary" : "primary"}`}
-                            disabled={busy}
-                            onClick={() => onOpenPortal(s)}
-                          >
-                            <KeyRound size={13} />{expires ? "Kelola Akses" : "Buat Akses"}
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-            {!pagedStudents.length && (
-              <div className="empty">
-                <div className="empty-icon"><Users size={24} strokeWidth={1.5} /></div>
-                <h3>Belum ada data siswa</h3>
-                <p>Tambahkan warga belajar atau sinkronkan dari Dapodik terlebih dahulu.</p>
-              </div>
-            )}
-          </div>
-          </>
+                        </td>
+                        <td data-label="Aksi" style={{ textAlign: "right" }}>
+                          <div className="uc-actions">
+                            <button type="button" className={`button tiny ${expires ? "secondary" : "primary"}`} disabled={busy} onClick={() => onOpenPortal(s)}>
+                              <KeyRound size={12} />{expires ? "Kelola" : "Buat Akses"}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+              {!pagedStudents.length && (
+                <div className="empty">
+                  <div className="empty-icon"><Users size={24} strokeWidth={1.5} /></div>
+                  <h3>Belum ada data siswa</h3>
+                  <p>Tambahkan warga belajar atau sinkronkan dari Dapodik terlebih dahulu.</p>
+                </div>
+              )}
+            </div>
+          )
         )}
 
-        {/* Daftar Orang Tua / Wali */}
+        {/* Daftar Orang Tua / Wali — 1 Baris Compact */}
         {tab === "parents" && (
           <div className="table-scroll">
-            <table className="responsive-table ta-table">
+            <table className="responsive-table ta-table users-compact-table">
               <thead>
                 <tr>
-                  <th style={{ width: 54 }}>NO</th>
-                  <th>ORANG TUA / WALI</th>
-                  <th>SISWA (ANAK)</th>
-                  <th>ROMBEL</th>
-                  <th>STATUS PORTAL</th>
-                  <th style={{ width: 170, textAlign: "right" }}>AKSI</th>
+                  <th style={{ width: 44 }}>No</th>
+                  <th>Orang Tua / Wali</th>
+                  <th>Warga Belajar</th>
+                  <th style={{ width: 160 }}>Rombel</th>
+                  <th style={{ width: 145 }}>Portal</th>
+                  <th style={{ width: 135, textAlign: "right" }}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
@@ -844,32 +794,21 @@ export function UsersPanel({
                     <tr key={s.id}>
                       <td data-label="No" className="ta-no-cell">{startIdx + idx + 1}</td>
                       <td data-label="Orang Tua / Wali">
-                        <strong className="ta-user-name">{s.guardian?.trim() || <span className="muted">Belum diisi</span>}</strong>
+                        <span className="uc-name">{s.guardian?.trim() || <span className="muted">Belum diisi</span>}</span>
                       </td>
-                      <td data-label="Siswa">
-                        <strong className="ta-user-name">{s.name}</strong>
-                        <small className="cell-sub">NISN {s.nisn || "—"}</small>
+                      <td data-label="Siswa" title={`NISN ${s.nisn || "—"}`}>
+                        <span className="uc-name">{s.name}</span>
                       </td>
                       <td data-label="Rombel">{className(s.classroomId)}</td>
                       <td data-label="Portal">
-                        {expires ? (
-                          <span className="ta-pill with-dot green">
-                            <i />
-                            Aktif s.d. {new Date(expires).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric", timeZone: "Asia/Jakarta" })}
-                          </span>
-                        ) : (
-                          <span className="ta-pill with-dot neutral"><i />Belum dibuat</span>
-                        )}
+                        <span className={`badge ${expires ? "green" : "neutral"}`}>
+                          {expires ? `Aktif · ${new Date(expires).toLocaleDateString("id-ID", { day: "numeric", month: "short", timeZone: "Asia/Jakarta" })}` : "Belum dibuat"}
+                        </span>
                       </td>
-                      <td data-label="Aksi" className="ta-actions-cell">
-                        <div className="row-actions" style={{ justifyContent: "flex-end" }}>
-                          <button
-                            type="button"
-                            className={`button tiny ${expires ? "secondary" : "primary"}`}
-                            disabled={busy}
-                            onClick={() => onOpenPortal(s)}
-                          >
-                            <UserCheck size={13} />{expires ? "Kelola Akses" : "Buat Akses"}
+                      <td data-label="Aksi" style={{ textAlign: "right" }}>
+                        <div className="uc-actions">
+                          <button type="button" className={`button tiny ${expires ? "secondary" : "primary"}`} disabled={busy} onClick={() => onOpenPortal(s)}>
+                            <UserCheck size={12} />{expires ? "Kelola" : "Buat Akses"}
                           </button>
                         </div>
                       </td>

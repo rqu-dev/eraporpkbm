@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { cookies } from "next/headers";
+
+export const metadata: Metadata = {
+  title: "Portal Warga Belajar & Orang Tua — eRaporPK"
+};
 import { portalStudent, portalReports, portalSupplementVisible } from "@/lib/portal";
 import { liveWaliNamesMap } from "@/lib/report-access";
 import { paperCss, printableHtml, printStyles } from "@/lib/printing";
@@ -50,7 +55,7 @@ export default async function Portal({ searchParams }: { searchParams: Promise<{
   if (!student) {
     return (
       <main className="guide-page" style={{ maxWidth: 480, margin: "48px auto" }}>
-        <span className="eyebrow">E-RAPOR · PORTAL SISWA &amp; ORANG TUA</span>
+        <span className="eyebrow">ERAPORPK · PORTAL SISWA &amp; ORANG TUA</span>
         <h1>Portal Warga Belajar &amp; Orang Tua</h1>
         <p>Masukkan kode akses resmi dari PKBM untuk memantau perkembangan belajar, kehadiran, catatan wali kelas, dan mencetak rapor terbit.</p>
         <form className="stack" method="post" action="/api/portal" style={{ marginTop: 20 }}>

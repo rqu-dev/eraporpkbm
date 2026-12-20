@@ -15,6 +15,15 @@ export const classMappingInput = z.object({
     }).strict()
   })).min(1).max(200)
 });
+export const studentTransferSchema = z.object({
+  id: z.string().min(1).max(100).optional(),
+  direction: z.enum(["out", "in"]),
+  date: z.string().trim().max(40),
+  classLevel: text.max(80),
+  schoolName: text.max(200).optional(),
+  academicYear: text.max(60).optional(),
+  reason: z.string().trim().max(500).optional()
+});
 export const rasterDataUri = z.string().max(500_000).refine(v => !v || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(v), "Gambar harus PNG/JPEG/WebP");
 export const schemas = {
   classrooms: z.object({ name: text.min(1), program, phase: text, level: text, semester: text.min(1), tutorId: text, waliId: text }),
@@ -73,6 +82,13 @@ export const schemas = {
     remedialScore: z.number().min(0).max(100).nullable().optional(),
     remedialPolicy: z.enum(["tertinggi", "terbaru"]).optional(),
     remedialNote: z.string().trim().max(500).optional()
+  }),
+  midtermGrades: z.object({
+    studentId: id,
+    subjectId: id,
+    semester: text.min(1),
+    score: z.number().min(0).max(100).nullable(),
+    description: z.string().trim().max(1500)
   }),
   homeroom: z.object({ studentId: id, semester: text.min(1), sick: z.coerce.number().int().min(0).max(366), permitted: z.coerce.number().int().min(0).max(366), absent: z.coerce.number().int().min(0).max(366), note: z.string().max(3000), extracurricular: z.string().max(3000),
     activities: z.array(z.object({ name: z.string().trim().min(1).max(3000), rating: z.string().trim().max(3000), description: z.string().trim().max(3000) })).optional(),

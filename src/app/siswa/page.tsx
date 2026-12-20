@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+
+export const metadata: Metadata = {
+  title: "Akun Warga Belajar — eRaporPK"
+};
 import { currentUser } from "@/lib/auth";
 import { studentPortalBoot } from "@/lib/service";
 import { scoreDisplay } from "@/lib/domain";
@@ -30,9 +35,9 @@ export default async function SiswaPage({ searchParams }: { searchParams: Promis
           <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
             <div style={{ width: 52, height: 52, borderRadius: 16, background: "linear-gradient(135deg,#2563eb,#0d9488)", color: "#fff", display: "grid", placeItems: "center", fontWeight: 800, fontSize: 18 }}>WB</div>
             <div>
-              <p style={{ margin: 0, fontSize: 11, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--primary)" }}>Akun Warga Belajar</p>
+              <p style={{ margin: 0, fontSize: 11, fontWeight: 700, letterSpacing: ".08em", textTransform: "uppercase", color: "var(--primary)" }}>eRaporPK · Akun Warga Belajar</p>
               <h1 style={{ margin: "4px 0 2px", fontSize: 28, lineHeight: 1.15 }}>{boot.student.name}</h1>
-              <p style={{ margin: 0, color: "var(--muted)", fontSize: 13 }}>{boot.institution.name} ? NISN {boot.student.nisn || "?"} ? {boot.classroom?.name || "Rombel belum diatur"}</p>
+              <p style={{ margin: 0, color: "var(--muted)", fontSize: 13 }}>{boot.institution.name} · NISN {boot.student.nisn || "—"} · {boot.classroom?.name || "Rombel belum diatur"}</p>
             </div>
           </div>
           <form action="/api/auth" method="post">
@@ -44,7 +49,7 @@ export default async function SiswaPage({ searchParams }: { searchParams: Promis
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))", gap: 12, marginBottom: 18 }}>
           <div className="card" style={{ padding: 16 }}><div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 700, textTransform: "uppercase" }}>Rapor Terbit</div><div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>{boot.reports.length}</div><div style={{ fontSize: 12, color: "var(--muted)" }}>semester</div></div>
           <div className="card" style={{ padding: 16 }}><div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 700, textTransform: "uppercase" }}>Rata-rata</div><div style={{ fontSize: 28, fontWeight: 800, marginTop: 6 }}>{avg}</div><div style={{ fontSize: 12, color: "var(--muted)" }}>semester dipilih</div></div>
-          <div className="card" style={{ padding: 16 }}><div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 700, textTransform: "uppercase" }}>Kehadiran</div><div style={{ fontSize: 14, fontWeight: 700, marginTop: 10 }}>Sakit {hr?.sick ?? 0} ? Izin {hr?.permitted ?? 0} ? Alfa {hr?.absent ?? 0}</div><div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>semester dipilih</div></div>
+          <div className="card" style={{ padding: 16 }}><div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 700, textTransform: "uppercase" }}>Kehadiran</div><div style={{ fontSize: 14, fontWeight: 700, marginTop: 10 }}>Sakit {hr?.sick ?? 0} · Izin {hr?.permitted ?? 0} · Alfa {hr?.absent ?? 0}</div><div style={{ fontSize: 12, color: "var(--muted)", marginTop: 4 }}>semester dipilih</div></div>
           <div className="card" style={{ padding: 16 }}><div style={{ fontSize: 11, color: "var(--muted)", fontWeight: 700, textTransform: "uppercase" }}>Status</div><div style={{ marginTop: 10 }}>{report ? <Badge tone="green">Rapor tersedia</Badge> : <Badge tone="amber">Belum ada rapor terbit</Badge>}</div><div style={{ fontSize: 12, color: "var(--muted)", marginTop: 8 }}>{selectedSemester}</div></div>
         </div>
 

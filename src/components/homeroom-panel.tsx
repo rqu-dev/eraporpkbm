@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, Check, FileCheck2, Lock, Pencil, Search, Sparkles } from "lucide-react";
 import type { ActivityResult, Boot, Classroom, Homeroom, Student } from "@/lib/types";
 import { activityRows, activityText } from "@/lib/extracurricular";
-import { decisionOptions } from "@/lib/domain";
+import { decisionOptions, isEvenSemester, isFinalLevel } from "@/lib/domain";
+import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
 type HomeroomTab = "attendance" | "extracurricular" | "achievements" | "notes" | "summary";
@@ -62,6 +63,12 @@ export function HomeroomPanel({
   const [ekskulPredikat, setEkskulPredikat] = useState<"Sangat Baik" | "Baik" | "Cukup" | "Kurang">("Baik");
   const [ekskulKet, setEkskulKet] = useState("");
   const [noteTemplateIdx, setNoteTemplateIdx] = useState(0);
+  const selectedClassObj = activeClasses.find(c => c.id === classroomId);
+  const collectiveDecisionChoices = decisionOptions(semester, selectedClassObj?.level, selectedClassObj?.program);
+  const [collectiveDecision, setCollectiveDecision] = useState("");
+  useEffect(() => {
+    setCollectiveDecision(prev => collectiveDecisionChoices.includes(prev) ? prev : (collectiveDecisionChoices[0] || ""));
+  }, [classroomId, semester, selectedClassObj?.level, selectedClassObj?.program]);
 
   useEffect(() => { if (focus !== "all") setTab(focus as HomeroomTab); else if (initialTab) setTab(normalizeTab(initialTab)); }, [initialTab, focus]);
 
@@ -240,12 +247,65 @@ export function HomeroomPanel({
               <>
                 {canEdit && <div className="cocurricular-template-bar"><div className="cocurricular-template-head"><strong>Isi Cepat Catatan Wali Kelas</strong><small className="muted">Catatan wali wajib diisi sebelum penerbitan rapor.</small></div>
                   <div className="cocurricular-template-controls">
-                    <select aria-label="Pilih template catatan wali" value={noteTemplateIdx} onChange={e => setNoteTemplateIdx(Number(e.target.value))} style={{ flex: "1 1 320px" }}>{NOTE_TEMPLATES.map((tpl, idx) => <option key={idx} value={idx}>Template {idx + 1}: {tpl.slice(0, 72)}?</option>)}</select>
+                    <select aria-label="Pilih template catatan wali" value={noteTemplateIdx} onChange={e => setNoteTemplateIdx(Number(e.target.value))} style={{ flex: "1 1 320px" }}>{NOTE_TEMPLATES.map((tpl, idx) => <option key={idx} value={idx}>Template {idx + 1}: {tpl.slice(0, 72)}…</option>)}</select>
                     <button type="button" className="button secondary" disabled={busy || emptyNoteEditableCount === 0} onClick={fillEmptyNotesFromTemplate}><Sparkles size={14} />Isi yang Kosong ({emptyNoteEditableCount})</button>
                   </div></div>}
+                {canEdit && selectedClassObj && (() => {
+                  const classRoster = filteredStudents.filter(s => s.classroomId === selectedClassObj.id && !isLocked(s.id));
+                  const emptyDecCount = classRoster.filter(s => !getDraft(s.id).decision.trim()).length;
+                  const modeHint = !isEvenSemester(semester)
+                    ? "Semester Ganjil (lanjut semester / pembinaan)"
+                    : isFinalLevel(selectedClassObj.level, selectedClassObj.program)
+                      ? `Semester Genap · Tingkat Akhir Paket ${selectedClassObj.program} (Kelulusan)`
+                      : `Semester Genap · Tingkat Non-Akhir Paket ${selectedClassObj.program} (Kenaikan Kelas)`;
+                  return (
+                    <div className="cocurricular-template-bar">
+                      <div className="cocurricular-template-head">
+                        <strong>Keputusan Kolektif Rombel ({selectedClassObj.name})</strong>
+                        <small className="muted">{modeHint} · Keputusan selalu ditetapkan secara eksplisit oleh wali/kepala, bukan otomatis dari nilai.</small>
+                      </div>
+                      <div className="cocurricular-template-controls">
+                        <select aria-label="Pilih keputusan kolektif" value={collectiveDecision} onChange={e => setCollectiveDecision(e.target.value)} style={{ flex: "1 1 240px" }}>
+                          {collectiveDecisionChoices.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                        </select>
+                        <button
+                          type="button"
+                          className="button secondary"
+                          disabled={busy || !collectiveDecision || emptyDecCount === 0}
+                          onClick={() => void onAct(
+                            { action: "batch-decision", classroomId: selectedClassObj.id, semester, decision: collectiveDecision, onlyEmpty: true },
+                            `Keputusan "${collectiveDecision}" diterapkan ke siswa yang belum memiliki keputusan.`
+                          )}
+                        >
+                          <Check size={14} />Terapkan ke Kosong ({emptyDecCount})
+                        </button>
+                        <button
+                          type="button"
+                          className="button primary"
+                          disabled={busy || !collectiveDecision || classRoster.length === 0}
+                          onClick={async () => {
+                            if (await confirmAction({
+                              title: `Tetapkan "${collectiveDecision}" untuk Rombel ${selectedClassObj.name}?`,
+                              description: `Keputusan akan diterapkan ke ${classRoster.length} warga belajar yang tidak terkunci rapor pada rombel ini.`,
+                              variant: "warning",
+                              confirmText: "Terapkan Keputusan"
+                            })) {
+                              await onAct(
+                                { action: "batch-decision", classroomId: selectedClassObj.id, semester, decision: collectiveDecision, onlyEmpty: false },
+                                `Keputusan kolektif "${collectiveDecision}" berhasil disimpan untuk ${selectedClassObj.name}.`
+                              );
+                            }
+                          }}
+                        >
+                          <Check size={14} />Terapkan ke Semua ({classRoster.length})
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })()}
                 <table className="responsive-table ta-table">
                   <thead><tr><th style={{ width: 52 }}>No</th><th style={{ width: 200 }}>Warga belajar</th><th>Catatan wali kelas</th><th style={{ width: 230 }}>Keputusan kenaikan / kelulusan</th></tr></thead>
-                  <tbody>{inputPager.paged.map((s, idx) => { const locked = isLocked(s.id); const d = getDraft(s.id); const decisionChoices = decisionOptions(semester, activeClasses.find(c => c.id === (classroomId || s.classroomId))?.level); const isCustomDecision = d.decision && !decisionChoices.includes(d.decision) && !DEFAULT_DECISIONS.includes(d.decision); return (
+                  <tbody>{inputPager.paged.map((s, idx) => { const locked = isLocked(s.id); const d = getDraft(s.id); const cls = activeClasses.find(c => c.id === (classroomId || s.classroomId)); const decisionChoices = decisionOptions(semester, cls?.level, cls?.program); const isCustomDecision = d.decision && !decisionChoices.includes(d.decision) && !DEFAULT_DECISIONS.includes(d.decision); return (
                     <tr key={s.id}>
                       <td data-label="No" className="ta-no-cell">{inputPager.startIdx + idx + 1}</td>
                       <td data-label="Warga belajar"><strong>{s.name}</strong><small className="cell-sub">{className(s.classroomId)}</small></td>

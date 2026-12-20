@@ -122,13 +122,13 @@ export function DapodikPanel({
     const payload = {
       action: "dapodik",
       operation: alsoTest ? "test" : "save-config",
-      name: String(fd.get("name") || "e-Rapor"),
+      name: String(fd.get("name") || "eRaporPK"),
       url: String(fd.get("url") || ""),
       npsn: String(fd.get("npsn") || ""),
       token: String(fd.get("token") || ""),
       mode: pullMode
     };
-    const msg = alsoTest ? "Sukses. Login Sukses, Silahkan klik OK untuk akses halaman utama e-Rapor." : "Konfigurasi koneksi Dapodik disimpan.";
+    const msg = alsoTest ? "Sukses. Login Sukses, Silahkan klik OK untuk akses halaman utama eRaporPK." : "Konfigurasi koneksi Dapodik disimpan.";
     const ok = alsoTest ? await runTask("test", payload, msg) : await onAct(payload, msg);
     if (ok) setEditing(false);
   }
@@ -148,7 +148,7 @@ export function DapodikPanel({
                 <CheckCircle2 size={28} />
               </div>
               <h2 style={{ margin: 0, fontSize: 20, fontWeight: 800, color: "var(--text)" }}>Berhasil Terhubung</h2>
-              <p style={{ margin: "10px 0 0", lineHeight: 1.7, fontSize: 13, color: "var(--muted)" }}>Login Dapodik berhasil. Silakan lanjut ke halaman utama e-Rapor.</p>
+              <p style={{ margin: "10px 0 0", lineHeight: 1.7, fontSize: 13, color: "var(--muted)" }}>Login Dapodik berhasil. Silakan lanjut ke halaman utama eRaporPK.</p>
             </div>
             <div style={{ padding: "0 24px 24px" }}>
               <button type="button" className="button primary" style={{ width: "100%", justifyContent: "center", borderRadius: 12, padding: "11px 16px" }} onClick={() => setShowSuccess(null)}>OK</button>
@@ -189,7 +189,7 @@ export function DapodikPanel({
                 onClick={() => void runTask(
                   "test",
                   { action: "dapodik", operation: "test", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: "test" },
-                  "Sukses. Login Sukses, Silahkan klik OK untuk akses halaman utama e-Rapor."
+                  "Sukses. Login Sukses, Silahkan klik OK untuk akses halaman utama eRaporPK."
                 )}
               >
                 <RefreshCw size={14} className={activeTask === "test" ? "spin" : ""} />Tes Koneksi
@@ -209,7 +209,7 @@ export function DapodikPanel({
                   if (await confirmAction({
                     title: "Hapus Koneksi Ambil Data Dapodik?",
                     description: "URL koneksi dan token Web Service yang tersimpan di server akan dihapus. Data akademik yang sudah disinkronkan tetap aman.",
-                    detail: `${data.connection.name || "e-Rapor"} · ${(data.connection.url || "").replace(/^https?:\/\//i, "").replace(/\/WebService\/?$/i, "").replace(/\/+$/, "") || data.connection.url}`,
+                    detail: `${data.connection.name || "eRaporPK"} · ${(data.connection.url || "").replace(/^https?:\/\//i, "").replace(/\/WebService\/?$/i, "").replace(/\/+$/, "") || data.connection.url}`,
                     variant: "danger",
                     icon: "delete",
                     confirmText: "Hapus Koneksi"
@@ -230,7 +230,7 @@ export function DapodikPanel({
             <div className="form-grid">
               <label>
                 Nama Koneksi
-                <input name="name" defaultValue={data.connection.name || "e-Rapor"} placeholder="e-Rapor PKBM" required />
+                <input name="name" defaultValue={data.connection.name || "eRaporPK"} placeholder="eRaporPK" required />
               </label>
               <label>
                 URL Ambil Data Dapodik
@@ -309,7 +309,7 @@ export function DapodikPanel({
             {[
               { no: 1, title: "1. Koneksi Dapodik", sub: step1Done ? "Web Service terhubung" : "Atur URL & token", done: step1Done, active: activeTask === "test" },
               { no: 2, title: "2. Tarik Data (Staging)", sub: data.staged ? "Pratinjau siap ditinjau" : step2Done ? "Data sudah ditarik" : "Klik Ambil Data Dapodik", done: step2Done, active: activeTask === "stage" },
-              { no: 3, title: "3. Terapkan ke e-Rapor", sub: step3Done ? `Sinkron ${formatDate(data.connection.lastSync)}` : data.staged ? "Menunggu klik Terapkan" : "Belum diterapkan", done: step3Done, active: activeTask === "commit" }
+              { no: 3, title: "3. Terapkan ke eRaporPK", sub: step3Done ? `Sinkron ${formatDate(data.connection.lastSync)}` : data.staged ? "Menunggu klik Terapkan" : "Belum diterapkan", done: step3Done, active: activeTask === "commit" }
             ].map(st => (
               <div
                 key={st.no}
@@ -543,12 +543,12 @@ export function DapodikPanel({
         </section>
       )}
 
-      {/* Data Tersinkron e-Rapor <-> Dapodik */}
+      {/* Data Tersinkron eRaporPK <-> Dapodik */}
       <section className="card">
         <div className="card-heading">
           <div>
-            <h2>Data Tersinkron e-Rapor &amp; Dapodik</h2>
-            <p>Data yang ditarik dari Dapodik lokal lalu diterapkan ke e-Rapor. Pilih data yang ingin diperbarui. Data lokal/nilai/rapor final tidak dihapus.</p>
+            <h2>Data Tersinkron eRaporPK &amp; Dapodik</h2>
+            <p>Data yang ditarik dari Dapodik lokal lalu diterapkan ke eRaporPK. Pilih data yang ingin diperbarui. Data lokal/nilai/rapor final tidak dihapus.</p>
           </div>
           <span className={`badge ${step1Done ? "green" : "neutral"}`}>{step1Done ? "Terhubung" : "Belum terhubung"}</span>
         </div>
@@ -557,7 +557,7 @@ export function DapodikPanel({
             <thead>
               <tr>
                 <th>Data Dapodik</th>
-                <th>Data e-Rapor</th>
+                <th>Data eRaporPK</th>
                 <th>Status</th>
                 <th style={{ textAlign: "right" }}>Aksi</th>
               </tr>
@@ -565,7 +565,7 @@ export function DapodikPanel({
             <tbody>
               <tr>
                 <td data-label="Data Dapodik"><strong>Semester</strong><small className="cell-sub">Semester aktif Dapodik</small></td>
-                <td data-label="Data e-Rapor">Semester Aktif e-Rapor</td>
+                <td data-label="Data eRaporPK">Semester Aktif eRaporPK</td>
                 <td data-label="Status"><span className="badge green">{semester}</span></td>
                 <td data-label="Aksi" style={{ textAlign: "right" }}>
                   <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void runTask("stage", { action: "dapodik", operation: "stage", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode }, `Data semester ${semester} berhasil ditarik. Tinjau lalu terapkan.`)}>Ambil</button>
@@ -573,7 +573,7 @@ export function DapodikPanel({
               </tr>
               <tr>
                 <td data-label="Data Dapodik"><strong>Profil Satuan Pendidikan</strong><small className="cell-sub">Nama, NPSN, alamat, kepala sekolah</small></td>
-                <td data-label="Data e-Rapor">Profil Lembaga / Identitas PKBM</td>
+                <td data-label="Data eRaporPK">Profil Lembaga / Identitas PKBM</td>
                 <td data-label="Status"><span className={`badge ${step3Done ? "green" : "neutral"}`}>{step3Done ? "Tersinkron" : "Belum"}</span></td>
                 <td data-label="Aksi" style={{ textAlign: "right" }}>
                   <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void runTask("sync-profile", { action: "dapodik", operation: "sync-profile", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode }, "Profil satuan pendidikan diperbarui dari Dapodik.")}>Update</button>
@@ -581,7 +581,7 @@ export function DapodikPanel({
               </tr>
               <tr>
                 <td data-label="Data Dapodik"><strong>PTK / GTK</strong><small className="cell-sub">Nama, NIP/NUPTK, gelar, jabatan</small></td>
-                <td data-label="Data e-Rapor">Pengguna / GTK / Wali Kelas</td>
+                <td data-label="Data eRaporPK">Pengguna / GTK / Wali Kelas</td>
                 <td data-label="Status"><span className={`badge ${step3Done ? "green" : "neutral"}`}>{step3Done ? "Tersinkron" : "Belum"}</span></td>
                 <td data-label="Aksi" style={{ textAlign: "right" }}>
                   <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void runTask("sync-gtk-titles", { action: "dapodik", operation: "sync-gtk-titles", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode }, "Data GTK diperbarui dari Dapodik.")}>Update</button>
@@ -589,7 +589,7 @@ export function DapodikPanel({
               </tr>
               <tr>
                 <td data-label="Data Dapodik"><strong>Rombongan Belajar</strong><small className="cell-sub">Nama rombel, paket/tingkat, wali</small></td>
-                <td data-label="Data e-Rapor">Rombongan Belajar</td>
+                <td data-label="Data eRaporPK">Rombongan Belajar</td>
                 <td data-label="Status"><span className={`badge ${step3Done ? "green" : "neutral"}`}>{step3Done ? "Tersinkron" : "Belum"}</span></td>
                 <td data-label="Aksi" style={{ textAlign: "right" }}>
                   <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void runTask("stage", { action: "dapodik", operation: "stage", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode }, "Data rombel ditarik. Tinjau lalu terapkan.")}>Ambil</button>
@@ -597,7 +597,7 @@ export function DapodikPanel({
               </tr>
               <tr>
                 <td data-label="Data Dapodik"><strong>Peserta Didik</strong><small className="cell-sub">Identitas, NISN, NIK, alamat, orang tua</small></td>
-                <td data-label="Data e-Rapor">Warga Belajar</td>
+                <td data-label="Data eRaporPK">Warga Belajar</td>
                 <td data-label="Status"><span className={`badge ${step3Done ? "green" : "neutral"}`}>{step3Done ? "Tersinkron" : "Belum"}</span></td>
                 <td data-label="Aksi" style={{ textAlign: "right" }}>
                   <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void runTask("stage", { action: "dapodik", operation: "stage", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode }, "Data peserta didik ditarik. Tinjau lalu terapkan.")}>Ambil</button>
@@ -605,7 +605,7 @@ export function DapodikPanel({
               </tr>
               <tr>
                 <td data-label="Data Dapodik"><strong>Pembelajaran / Mapel</strong><small className="cell-sub">Relasi rombel-mapel-guru</small></td>
-                <td data-label="Data e-Rapor">Mata Pelajaran / Penugasan</td>
+                <td data-label="Data eRaporPK">Mata Pelajaran / Penugasan</td>
                 <td data-label="Status"><span className={`badge ${step2Done ? "green" : "neutral"}`}>{step2Done ? "Tersedia" : "Belum"}</span></td>
                 <td data-label="Aksi" style={{ textAlign: "right" }}>
                   <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void runTask("sync-subjects", { action: "dapodik", operation: "sync-subjects", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode }, "Mata pelajaran/pembelajaran diperbarui dari Dapodik.")}>Update</button>
@@ -613,7 +613,7 @@ export function DapodikPanel({
               </tr>
               <tr>
                 <td data-label="Data Dapodik"><strong>Ekstrakurikuler</strong><small className="cell-sub">Data ekskul Dapodik</small></td>
-                <td data-label="Data e-Rapor">Referensi Ekstrakurikuler</td>
+                <td data-label="Data eRaporPK">Referensi Ekstrakurikuler</td>
                 <td data-label="Status"><span className={`badge ${data.extracurricularCatalog?.length ? "green" : "neutral"}`}>{data.extracurricularCatalog?.length || 0} kegiatan semester aktif</span></td>
                 <td data-label="Aksi" style={{ textAlign: "right" }}>
                   <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void runTask("stage", { action: "dapodik", operation: "stage", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode }, "Data ekstrakurikuler ditarik. Tinjau lalu terapkan.")}>Ambil</button>
@@ -621,7 +621,7 @@ export function DapodikPanel({
               </tr>
               <tr>
                 <td data-label="Data Dapodik"><strong>Kamus Mapel Dapodik</strong><small className="cell-sub">Referensi mata pelajaran nasional</small></td>
-                <td data-label="Data e-Rapor">Kamus Mapel e-Rapor</td>
+                <td data-label="Data eRaporPK">Kamus Mapel eRaporPK</td>
                 <td data-label="Status"><span className={`badge ${step2Done ? "green" : "neutral"}`}>{step2Done ? "Tersedia" : "Belum"}</span></td>
                 <td data-label="Aksi" style={{ textAlign: "right" }}>
                   <button type="button" className="button tiny secondary" disabled={busy || !hasConnection} onClick={() => void runTask("dictionary", { action: "dapodik", operation: "dictionary", url: data.connection.url, npsn: data.connection.npsn || data.institution.npsn, mode: pullMode }, "Kamus mata pelajaran Dapodik diperbarui.")}>Update</button>

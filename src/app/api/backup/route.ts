@@ -5,6 +5,8 @@ import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { requireUser } from "@/lib/auth";
 import { audit, closeDb, db } from "@/lib/db";
+import { exportEraporCompatPackage, exportModelBundle, exportPostgresSql, restoreModelBundle } from "@/lib/backup-model";
+import { isJobQueueRunning } from "@/lib/jobs";
 import { isSameOrigin } from "@/lib/request";
 import { errorMessage } from "@/lib/validation";
 
@@ -12,10 +14,45 @@ export const runtime = "nodejs";
 
 const restoreState = globalThis as unknown as { eraporRestoreRunning?: boolean };
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   let path = "";
   try {
     const user = await requireUser(["admin", "operator"]);
+    const format = (req.nextUrl.searchParams.get("format") || "sqlite").toLowerCase();
+    const today = new Date().toISOString().slice(0, 10);
+    if (format === "model") {
+      const bundle = exportModelBundle();
+      audit(user.name, "Unduh backup model", `${bundle.counts.records} record · SHA-256 ${bundle.checksum.slice(0, 12)}`);
+      return new NextResponse(JSON.stringify(bundle, null, 2), {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": `attachment; filename="eraporpk-model-${today}.json"`,
+          "Cache-Control": "no-store"
+        }
+      });
+    }
+    if (format === "postgres") {
+      const sql = exportPostgresSql();
+      audit(user.name, "Unduh dump PostgreSQL", `Dump migrasi PostgreSQL (${(sql.length / 1024).toFixed(1)} KB)`);
+      return new NextResponse(sql, {
+        headers: {
+          "Content-Type": "application/sql; charset=utf-8",
+          "Content-Disposition": `attachment; filename="eraporpk-postgres-${today}.sql"`,
+          "Cache-Control": "no-store"
+        }
+      });
+    }
+    if (format === "erapor-compat") {
+      const pkg = exportEraporCompatPackage();
+      audit(user.name, "Unduh paket kompatibel e-Rapor", `${pkg.semester_id} · ${pkg.nilai_rapor_terbit.length} nilai terbit`);
+      return new NextResponse(JSON.stringify(pkg, null, 2), {
+        headers: {
+          "Content-Type": "application/json; charset=utf-8",
+          "Content-Disposition": `attachment; filename="eraporpk-compat-${pkg.semester_id}-${today}.json"`,
+          "Cache-Control": "no-store"
+        }
+      });
+    }
     const dir = resolve("backups");
     await mkdir(dir, { recursive: true });
     path = resolve(dir, `download-${randomUUID()}.sqlite`);
@@ -25,7 +62,7 @@ export async function GET() {
     return new NextResponse(new Uint8Array(file), {
       headers: {
         "Content-Type": "application/octet-stream",
-        "Content-Disposition": `attachment; filename="erapor-${new Date().toISOString().slice(0, 10)}.sqlite"`,
+        "Content-Disposition": `attachment; filename="eraporpk-${today}.sqlite"`,
         "Cache-Control": "no-store"
       }
     });
@@ -42,6 +79,9 @@ export async function POST(req: NextRequest) {
   if (restoreState.eraporRestoreRunning) {
     return NextResponse.json({ error: "Pemulihan database sedang berjalan. Tunggu sampai selesai." }, { status: 409 });
   }
+  if (isJobQueueRunning()) {
+    return NextResponse.json({ error: "Antrean arsip ZIP sedang berjalan. Tunggu hingga selesai sebelum melakukan pemulihan database." }, { status: 409 });
+  }
   restoreState.eraporRestoreRunning = true;
   try {
     if (!isSameOrigin(req)) return NextResponse.json({ error: "Origin tidak diizinkan." }, { status: 403 });
@@ -49,12 +89,25 @@ export async function POST(req: NextRequest) {
     const form = await req.formData();
     const file = form.get("file");
     if (!(file instanceof File) || file.size < 100 || file.size > 100_000_000) {
-      throw new Error("Pilih berkas backup SQLite yang valid (maksimal 100 MB).");
+      throw new Error("Pilih berkas backup SQLite (.sqlite) atau Backup Model (.json) yang valid (maksimal 100 MB).");
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
     const header = new TextDecoder().decode(bytes.slice(0, 16));
+    const isJsonModel = file.name.toLowerCase().endsWith(".json") || header.trimStart().startsWith("{");
+    if (isJsonModel) {
+      const dir = resolve("backups");
+      await mkdir(dir, { recursive: true });
+      safetyPath = resolve(dir, `pre-restore-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`);
+      await backup(db(), safetyPath);
+      const rawText = new TextDecoder().decode(bytes);
+      const result = restoreModelBundle(rawText, user.name, file.name);
+      return NextResponse.json({
+        ok: true,
+        message: `Backup model berhasil dipulihkan (${result.records} record, SHA-256 terverifikasi). Silakan masuk kembali.`
+      });
+    }
     if (header !== "SQLite format 3\0") {
-      throw new Error("Berkas bukan database SQLite yang valid.");
+      throw new Error("Berkas bukan database SQLite (.sqlite) maupun Backup Model (.json) yang valid.");
     }
 
     const dir = resolve("backups");
@@ -81,16 +134,30 @@ export async function POST(req: NextRequest) {
     safetyPath = resolve(dir, `pre-restore-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`);
     await backup(db(), safetyPath);
 
-    // Tutup koneksi aktif, ganti database target + bersihkan WAL/SHM, lalu buka kembali dan hapus sesi lama
+    // Tutup koneksi aktif, ganti database target + bersihkan WAL/SHM, lalu buka kembali dan hapus sesi lama.
+    // Jika terjadi kegagalan di tengah proses, otomatis rollback dari safetyPath.
     const dbPath = resolve(/* turbopackIgnore: true */ process.env.DATABASE_PATH || "data/erapor.sqlite");
     closeDb();
-    await unlink(`${dbPath}-wal`).catch(() => {});
-    await unlink(`${dbPath}-shm`).catch(() => {});
-    await copyFile(tempPath, dbPath);
+    try {
+      await unlink(`${dbPath}-wal`).catch(() => {});
+      await unlink(`${dbPath}-shm`).catch(() => {});
+      await copyFile(tempPath, dbPath);
 
-    const restoredDb = db();
-    restoredDb.prepare("DELETE FROM sessions").run();
-    audit(user.name, "Restore database", `Dipulihkan dari ${file.name}; salinan pengaman tersimpan`);
+      const restoredDb = db();
+      const postCheck = restoredDb.prepare("PRAGMA integrity_check").get() as { integrity_check?: string } | undefined;
+      if (postCheck?.integrity_check !== "ok") throw new Error("Verifikasi integritas pasca-restore gagal.");
+      restoredDb.prepare("DELETE FROM sessions").run();
+      audit(user.name, "Restore database", `Dipulihkan dari ${file.name}; salinan pengaman tersimpan`);
+    } catch (swapErr) {
+      closeDb();
+      await unlink(`${dbPath}-wal`).catch(() => {});
+      await unlink(`${dbPath}-shm`).catch(() => {});
+      if (safetyPath) {
+        await copyFile(safetyPath, dbPath).catch(() => {});
+        try { db(); } catch {}
+      }
+      throw swapErr;
+    }
 
     return NextResponse.json({ ok: true, message: "Database berhasil dipulihkan. Silakan masuk kembali." });
   } catch (e) {

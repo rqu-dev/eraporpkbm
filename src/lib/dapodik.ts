@@ -612,7 +612,7 @@ function effectiveNpsn(config: Connection) {
 // Token bersifat tulis-saja: kolom kosong berarti mempertahankan token tersimpan.
 function saveConfig(data: Record<string, unknown>): Connection {
   const current = connection();
-  const name = typeof data.name === "string" && data.name.trim() ? data.name.trim().slice(0, 80) : current.name || "e-Rapor";
+  const name = typeof data.name === "string" && data.name.trim() ? data.name.trim().slice(0, 80) : current.name || "eRaporPK";
   const url = typeof data.url === "string" && data.url.trim() ? wsRoot(data.url.trim()) : current.url;
   if (current.url && url !== current.url && !(typeof data.token === "string" && data.token.trim())) throw new Error("Isi ulang token untuk URL Dapodik yang baru.");
   if (!url) throw new Error("URL Web Service Dapodik wajib diisi.");
@@ -835,7 +835,7 @@ export async function dapodikAction(user: Account, action: string, data: Record<
   assertRole(user, ["admin", "operator"]);
   if (action === "save-config") {
     const saved = saveConfig(data);
-    audit(user.name, "Simpan koneksi Dapodik", `${saved.name || "e-Rapor"} · ${saved.npsn || "—"}`);
+    audit(user.name, "Simpan koneksi Dapodik", `${saved.name || "eRaporPK"} · ${saved.npsn || "—"}`);
     return saved;
   }
   if (action === "delete-connection") {

@@ -4,7 +4,7 @@ import { verifyReport } from "@/lib/domain";
 import type { Report } from "@/lib/types";
 
 export const metadata: Metadata = {
-  title: "Verifikasi Dokumen Rapor - Ruang Rapor",
+  title: "Verifikasi Dokumen Rapor - eRaporPK",
   robots: { index: false, follow: false },
 };
 
@@ -71,7 +71,7 @@ export default async function VerifikasiPage({ searchParams }: { searchParams: P
             {report ? (
               <>
                 <p style={{ margin: "0 0 14px", fontSize: 14, color: "#334155", lineHeight: 1.6 }}>
-                  Halaman ini menampilkan hasil pemeriksaan kecocokan kode verifikasi dokumen rapor pada sistem Ruang Rapor.
+                  Halaman ini menampilkan hasil pemeriksaan kecocokan kode verifikasi dokumen rapor pada sistem eRaporPK.
                 </p>
                 <div style={{ overflowX: "auto" }}>
                   <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 14 }}>

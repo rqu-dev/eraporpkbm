@@ -30,9 +30,9 @@ import { PackageComparisonChart, ReportStatusDonut } from "./charts";
 import { TablePaginationBar } from "./table-pagination";
 import { ProfilePanel } from "./profile-panel";
 
-type View = "dashboard" | "students" | "classrooms" | "subjects" | "objectives" | "assessments" | "grades" | "cocurricular" | "homeroom" | "extracurricular" | "achievements" | "waliNotes" | "analytics" | "reports" | "printReports" | "printSupplement" | "printLeger" | "printReceipt" | "dapodik" | "users" | "settings" | "audit" | "references" | "sendGrades" | "profile";
-const PRINT_VIEWS: View[] = ["printReports", "printSupplement", "printLeger", "printReceipt"];
-const isPrintView = (v: string): v is "printReports" | "printSupplement" | "printLeger" | "printReceipt" => PRINT_VIEWS.includes(v as View);
+type View = "dashboard" | "students" | "classrooms" | "subjects" | "objectives" | "assessments" | "grades" | "cocurricular" | "homeroom" | "extracurricular" | "achievements" | "waliNotes" | "analytics" | "reports" | "printReports" | "printMidterm" | "printSupplement" | "printLeger" | "printReceipt" | "printDocuments" | "dapodik" | "users" | "settings" | "audit" | "references" | "sendGrades" | "profile";
+const PRINT_VIEWS: View[] = ["printReports", "printMidterm", "printSupplement", "printLeger", "printReceipt", "printDocuments"];
+const isPrintView = (v: string): v is "printReports" | "printMidterm" | "printSupplement" | "printLeger" | "printReceipt" | "printDocuments" => PRINT_VIEWS.includes(v as View);
 type Field = { key: string; label: string; type?: string; options?: { value: string; label: string }[]; required?: boolean; hint?: string };
 type Editor = { kind: string; title: string; fields: Field[]; record: Record<string, unknown> };
 const roles: Record<string, string> = { admin: "Administrator", operator: "Operator", tutor: "Tutor", wali: "Wali Kelas", kepala: "Kepala PKBM" };
@@ -54,10 +54,12 @@ const titles: Record<View, [string, string]> = {
   analytics: ["Analisis & perkembangan", "Analisis pembelajaran berbasis AI, leger kelas, dan grafik perkembangan siswa lintas semester."],
   reports: ["Status penilaian", "Pantau progres penilaian per jenjang paket, kelas, guru, dan siswa serta generate rapor siap cetak."],
   printReports: ["Cetak Nilai Rapor", "Pengaturan kertas, margin, halaman pertama, tanda tangan, dan cetak PDF rapor siswa."],
+  printMidterm: ["Cetak Rapor PTS", "Pratinjau dan cetak laporan hasil Penilaian Tengah Semester (PTS) per rombel atau per siswa."],
   printSupplement: ["Cetak Pelengkap Rapor", "Cetak sampul rapor, identitas warga belajar, dan tanda terima rapor per rombel."],
   printLeger: ["Cetak Leger Rapor", "Pratinjau matriks leger nilai per kelas, cetak PDF leger, dan unduh Excel leger."],
   printReceipt: ["Cetak Tanda Terima Rapor", "Cetak daftar tanda terima rapor per rombel."],
-  dapodik: ["Ambil Data Dapodik", "Ambil data dari Dapodik, tinjau pratinjau, lalu terapkan ke e-Rapor."],
+  printDocuments: ["Piagam & Dokumen Pendukung", "Cetak piagam penghargaan/prestasi, Buku Induk warga belajar, dan Surat Keterangan Aktif Belajar."],
+  dapodik: ["Ambil Data Dapodik", "Ambil data dari Dapodik, tinjau pratinjau, lalu terapkan ke eRaporPK."],
   users: ["Pengguna & akses", "Kelola username bersih tanpa titik pemisah nama, hak akses role, serta akses siswa & orang tua."],
   settings: ["Pengaturan", "Profil lembaga & aturan cetak, pengaturan AI per role, serta tab terpisah Backup & Restore aplikasi."],
   audit: ["Log aktivitas user", "Catatan lengkap seluruh perubahan, login, penilaian, rapor, Dapodik, dan backup."],
@@ -71,12 +73,12 @@ const PRINT_SUBITEMS: { id: View; label: string }[] = [
 ];
 const navigation: { group: string; items: NavItem[] }[] = [
   { group: "DASHBOARD", items: [{ id: "dashboard", label: "Dashboard", icon: LayoutDashboard }] },
-  { group: "INTEGRASI DAPODIK", items: [
+  { group: "REFERENSI & DAPODIK", items: [
     { id: "dapodik", label: "Ambil Data Dapodik", icon: Database, roles: ["admin", "operator"] },
-    { id: "users", label: "Data Pengguna", icon: UserCog, roles: ["admin"] },
-    { id: "references", label: "Data Referensi", icon: BookMarked, roles: ["admin", "operator"] }
+    { id: "references", label: "Data Referensi", icon: BookMarked, roles: ["admin", "operator"] },
+    { id: "users", label: "Data Pengguna", icon: UserCog, roles: ["admin"] }
   ] },
-  { group: "AKADEMIK", items: [
+  { group: "DATA AKADEMIK", items: [
     { id: "students", label: "Data Warga Belajar", icon: Users },
     { id: "classrooms", label: "Data Rombel", icon: GraduationCap },
     { id: "subjects", label: "Data Mata Pelajaran", icon: BookOpen },
@@ -85,7 +87,7 @@ const navigation: { group: string; items: NavItem[] }[] = [
   ] },
   { group: "PENILAIAN & RAPOR", items: [
     { id: "reports", label: "Status Penilaian", icon: FileText, roles: ["admin", "wali", "kepala", "operator"] },
-    { id: "printReports", label: "Cetak", icon: Printer, roles: ["admin", "wali", "kepala", "operator"] },
+    { id: "printReports", label: "Cetak Rapor & Dokumen", icon: Printer, roles: ["admin", "wali", "kepala", "operator"] },
     { id: "analytics", label: "Analisis & Leger", icon: BarChart3 },
     { id: "sendGrades", label: "Kirim Nilai ke Dapodik", icon: FileCheck2, roles: ["admin", "operator"] }
   ] },
@@ -124,10 +126,11 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     window.addEventListener("popstate", syncFromUrl);
     return () => window.removeEventListener("popstate", syncFromUrl);
   }, []);
-  const printMode: PrintCenterMode = view === "printLeger" ? "leger" : view === "printSupplement" ? "supplement" : "report";
-  const viewForPrintMode = (m: PrintCenterMode): View => m === "leger" ? "printLeger" : m === "supplement" ? "printSupplement" : "printReports";
-  const [analyticsSubTab, setAnalyticsSubTab] = useState<"ai" | "progress">(initialView === "progress" ? "progress" : "ai");
+  const printMode: PrintCenterMode = view === "printLeger" ? "leger" : view === "printSupplement" ? "supplement" : view === "printReceipt" ? "receipt" : view === "printMidterm" ? "midterm" : view === "printDocuments" ? "documents" : "report";
+  const viewForPrintMode = (m: PrintCenterMode): View => m === "leger" ? "printLeger" : m === "supplement" ? "printSupplement" : m === "receipt" ? "printReceipt" : m === "midterm" ? "printMidterm" : m === "documents" ? "printDocuments" : "printReports";
+  const [analyticsSubTab, setAnalyticsSubTab] = useState<"ai" | "progress">(initialView === "progress" ? "progress" : "ai"); const [analyticsStudentId, setAnalyticsStudentId] = useState("");
   const [subjectSubTab, setSubjectSubTab] = useState<"list" | "mapping">("list");
+  const [subjectGroupFilter, setSubjectGroupFilter] = useState<string>("");
   const [homeroomStartTab, setHomeroomStartTab] = useState<HomeroomStartTab>("attendance");
   const [auditActorFilter, setAuditActorFilter] = useState("");
   const [auditCategoryFilter, setAuditCategoryFilter] = useState("");
@@ -145,6 +148,8 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   const [portalStudentTarget, setPortalStudentTarget] = useState<Student | null>(null);
   const [generatedPortalKey, setGeneratedPortalKey] = useState<string>("");
   const [passwordModal, setPasswordModal] = useState(false);
+  const [transferStudentId, setTransferStudentId] = useState<string | null>(null);
+  const transferStudent = transferStudentId ? data.students.find(s => s.id === transferStudentId) || null : null;
   const [studentPage, setStudentPage] = useState(1);
   const [studentPageSize, setStudentPageSize] = useState(25);
   const [subjectPage, setSubjectPage] = useState(1);
@@ -359,22 +364,25 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   const scopedWaliFilteredStudents = scopedWaliStudents.filter(s => (!classroomId || s.classroomId === classroomId) && (!program || data.classrooms.find(c => c.id === s.classroomId)?.program === program) && `${s.name} ${s.nisn} ${s.nis}`.toLowerCase().includes(search.toLowerCase()));
   const scopedWaliPrograms = [...new Set(scopedWaliClasses.map(c => c.program))].sort();
   const tutorNav: { group: string; items: NavItem[] }[] = [
-    { group: "UMUM", items: [{ id: "dashboard", label: "Dashboard", icon: LayoutDashboard }] },
-    { group: "TUTOR", items: [
-      { id: "objectives", label: "Perencanaan Penilaian (TP)", icon: BookMarked },
-      { id: "grades", label: "Input Nilai", icon: ClipboardCheck },
+    { group: "DASHBOARD", items: [{ id: "dashboard", label: "Dashboard", icon: LayoutDashboard }] },
+    { group: "REFERENSI TUTOR", items: [
+      { id: "subjects", label: "Mapel Diampu", icon: BookOpen },
+      { id: "objectives", label: "Tujuan Pembelajaran (TP)", icon: BookMarked }
+    ] },
+    { group: "PENILAIAN", items: [
+      { id: "grades", label: "Input Nilai & PTS", icon: ClipboardCheck },
       { id: "cocurricular", label: "Pemberdayaan & Kokurikuler", icon: Sparkles },
       ...((isEkskulCoach || isTutorWali) ? [{ id: "extracurricular" as View, label: "Input Ekstrakurikuler", icon: Award }] : []),
       { id: "analytics", label: "Rekap & Analisis Nilai", icon: BarChart3 }
     ] },
     ...(isTutorWali ? [{ group: "WALI KELAS", items: [
-      { id: "homeroom" as View, label: "1. Input Kehadiran", icon: FileCheck2 },
+      { id: "homeroom" as View, label: "1. Kehadiran", icon: FileCheck2 },
       { id: "extracurricular" as View, label: "2. Ekstrakurikuler", icon: BookMarked },
       { id: "achievements" as View, label: "3. Prestasi", icon: Award },
-      { id: "waliNotes" as View, label: "4. Catatan Wali Kelas", icon: FileText },
+      { id: "waliNotes" as View, label: "4. Catatan & Keputusan", icon: FileText },
       { id: "reports" as View, label: "5. Status Penilaian", icon: ClipboardCheck },
       { id: "students" as View, label: "6. Foto Siswa", icon: Users },
-      { id: "printReports" as View, label: "7. Cetak", icon: Printer }
+      { id: "printReports" as View, label: "7. Cetak Rapor & Dokumen", icon: Printer }
     ] }] : [])
   ];
   const sidebarNav: { group: string; items: NavItem[] }[] = isTutor
@@ -474,12 +482,12 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     return () => controller.abort();
   }, [view, auditQuery, auditOffset, auditLimit, data.audit]);
   useEffect(() => {
-    if (!editor && !importRows && !gtkRows && !assignmentSubject && !portalStudentTarget && !passwordModal) return;
+    if (!editor && !importRows && !gtkRows && !assignmentSubject && !portalStudentTarget && !passwordModal && !transferStudentId) return;
     const previous = document.activeElement as HTMLElement | null;
     const bodyOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") { setEditor(null); setImportRows(null); setGtkRows(null); setAssignmentSubject(null); setPortalStudentTarget(null); setGeneratedPortalKey(""); setPasswordModal(false); }
+      if (e.key === "Escape") { setEditor(null); setImportRows(null); setGtkRows(null); setAssignmentSubject(null); setPortalStudentTarget(null); setGeneratedPortalKey(""); setPasswordModal(false); setTransferStudentId(null); }
       if (e.key === "Tab") {
         const items = Array.from(document.querySelectorAll<HTMLElement>(".modal button:not(:disabled), .modal input:not([hidden]), .modal select, .modal textarea, .modal a[href]"));
         const first = items[0], last = items[items.length - 1];
@@ -670,7 +678,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     <aside className={`sidebar ${mobile ? "open" : ""}`}>
       <button className="brand" onClick={() => navigate("dashboard")}>
         <BrandIcon size={40} />
-        <span className="brand-wordmark">e-Rapor</span>
+        <span className="brand-wordmark">eRaporPK</span>
       </button>
       <nav>{sidebarNav.map(group => {
         const items = group.items.filter(item => !item.roles || item.roles.includes(data.user.role));
@@ -731,12 +739,12 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
       })}</nav>
       <div className="sidebar-footer"><button type="button" className="sidebar-profile-link" style={{display:"flex",alignItems:"center",gap:9,background:"none",border:0,padding:0,cursor:"pointer",flex:1,minWidth:0,textAlign:"left",color:"inherit"}} onClick={() => navigate("profile")} title="Profil dan log aktivitas saya"><span className="user-avatar">{data.user.name.slice(0, 2).toUpperCase()}</span><span style={{flex:1,minWidth:0}}><strong title={formatPersonName(data.user)}>{formatPersonName(data.user)}</strong><small>{roles[data.user.role]}</small></span></button><button className="icon-button" aria-label="Ganti kata sandi" title="Ganti kata sandi" onClick={() => setPasswordModal(true)}><KeyRound size={16} /></button><button className="icon-button" aria-label="Keluar" title="Keluar" onClick={async () => { await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"action":"logout"}' }); window.location.href = "/"; }}><LogOut size={17} /></button></div>
     </aside>
-    <div className="main-wrap"><header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Buka menu" onClick={() => setMobile(true)}><Menu size={20} /></button><div className="breadcrumbs"><span className="breadcrumbs-brand">e-Rapor</span><ChevronRight size={14} className="breadcrumbs-sep" /><strong className="breadcrumbs-current">{titles[view][0]}</strong></div></div><div className="topbar-right">{accountRoles(data.user).length > 1 && <select aria-label="Peran aktif" className="role-switcher" value={data.user.role} onChange={async e => { const r = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "switch-role", role: e.target.value }) }); if (r.ok) location.assign("/"); else setToast({ message: "Tidak dapat berganti peran.", error: true }); }}>{accountRoles(data.user).map(role => <option key={role} value={role}>{roles[role]}</option>)}</select>}<span className="semester-chip" title={semester}><span className="live-dot" />{semester}</span><ThemeToggle /><button className="icon-button topbar-help" title="Panduan aplikasi" onClick={() => window.open("/panduan", "_blank")}><CircleHelp size={18} /></button><span className="user-avatar small topbar-avatar">{data.user.name.slice(0, 2).toUpperCase()}</span></div></header>
+    <div className="main-wrap"><header className="topbar"><div className="topbar-left"><button className="icon-button mobile-menu" aria-label="Buka menu" onClick={() => setMobile(true)}><Menu size={20} /></button><div className="breadcrumbs"><span className="breadcrumbs-brand">eRaporPK</span><ChevronRight size={14} className="breadcrumbs-sep" /><strong className="breadcrumbs-current">{titles[view][0]}</strong></div></div><div className="topbar-right">{accountRoles(data.user).length > 1 && <select aria-label="Peran aktif" className="role-switcher" value={data.user.role} onChange={async e => { const r = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "switch-role", role: e.target.value }) }); if (r.ok) location.assign("/"); else setToast({ message: "Tidak dapat berganti peran.", error: true }); }}>{accountRoles(data.user).map(role => <option key={role} value={role}>{roles[role]}</option>)}</select>}<span className="semester-chip" title={semester}><span className="live-dot" />{semester}</span><ThemeToggle /><button className="icon-button topbar-help" title="Panduan aplikasi" onClick={() => window.open("/panduan", "_blank")}><CircleHelp size={18} /></button><span className="user-avatar small topbar-avatar">{data.user.name.slice(0, 2).toUpperCase()}</span></div></header>
       <main className="main-content">
       {data.impersonator && <div className="impersonate-banner"><div className="impersonate-banner-info"><ShieldCheck size={17} /><span><strong>Mode Login As:</strong> Anda masuk sebagai <strong>{formatPersonName(data.user)}</strong> ({roles[data.user.role]}) · Admin asal: {data.impersonator.name}</span></div><button type="button" className="button tiny primary" onClick={async () => { const r = await fetch("/api/auth", { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"action":"stop-impersonate"}' }); if (r.ok) window.location.href = "/?view=users"; else setToast({ message: "Gagal kembali ke Administrator.", error: true }); }}><RotateCcw size={13} />Kembali ke Administrator</button></div>}
       <div className="page-heading">
         <div>
-          {view !== "dashboard" && <div className="eyebrow">E-RAPOR PENDIDIKAN KESETARAAN</div>}
+          {view !== "dashboard" && <div className="eyebrow">ERAPORPK · PENDIDIKAN KESETARAAN</div>}
           <h1>{view === "dashboard" ? `Selamat datang, ${formatPersonName(data.user)}` : titles[view][0]}</h1>
           <p>{view === "dashboard" ? <>{data.institution.name} · Semester {semester}</> : titles[view][1]}</p>
         </div>
@@ -910,7 +918,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           <section className="dash-hero card">
             <div className="dash-hero-main">
               <div className="dash-hero-badge"><span className="live-dot" />Ringkasan semester</div>
-              <h2>Dashboard Ruang Rapor</h2>
+              <h2>Dashboard eRaporPK</h2>
               <p>Pantau progres nilai, kelengkapan data, dan penerbitan rapor dalam satu tampilan yang rapi.</p>
               <div className="dash-hero-chips">
                 <span className="dash-chip"><strong>{activeClasses.length}</strong> rombel</span>
@@ -1002,14 +1010,14 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
   const date = v.trim();
   if (date && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { setToast({ message: "Format tanggal harus YYYY-MM-DD.", error: true }); return; }
   await act({ action: "bulk-set-accepted-date", classroomId: cls.id, acceptedDate: date, acceptedClass }, `Data diterima kelas ${cls.name} diperbarui.`);
-}}><Calendar size={15} />Data Diterima Kelas</button><a className="button secondary" href="/api/export?type=nis-template"><FileSpreadsheet size={15} />Template NIS</a><button type="button" className="button secondary" disabled={busy} onClick={() => nisInput.current?.click()}><Upload size={15} />Impor Update NIS</button>{addButton("students", "Tambah lokal")}</>}</div>}</div>{filters()}<div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th style={{ width: 58 }}>NO</th><th>Nama warga belajar</th><th>NISN / NIS</th><th>Paket</th><th>Rombel</th><th>Diterima</th><th>Sumber</th><th /></tr></thead><tbody>{pagedStudents.map((s, idx) => <tr key={s.id}><td data-label="No" className="ta-no-cell">{studentStartIdx + idx + 1}</td><td data-label="Warga belajar"><div className="table-person">{s.photo ? <img src={s.photo} alt="" style={{ width: 34, height: 42, objectFit: "cover", borderRadius: 7, border: "1px solid var(--border)", flexShrink: 0 }} /> : <span className={`person-avatar ${s.gender === "P" ? "pink" : ""}`}>{s.name.slice(0, 2).toUpperCase()}</span>}<div><strong>{s.name}</strong><small>{s.gender === "L" ? "Laki-laki" : "Perempuan"}{s.photo ? " · Foto siap" : ""}</small></div></div></td><td data-label="NISN / NIS">{s.nisn || "Belum diisi"}<small className="cell-sub">{s.nis || "—"}</small></td><td data-label="Paket"><Badge color="blue">Paket {data.classrooms.find(c => c.id === s.classroomId)?.program}</Badge></td><td data-label="Rombel">{className(s.classroomId)}</td><td data-label="Diterima">{s.acceptedClass || "-"}<small className="cell-sub">{s.acceptedDate || "Tanggal belum diisi"}</small></td><td data-label="Sumber"><Badge color={s.source === "dapodik" ? "green" : "neutral"}>{s.source === "dapodik" ? "Dapodik" : "Input lokal"}</Badge></td><td data-label="Aksi">{(isAdmin || ["operator","wali","tutor","kepala"].includes(data.user.role)) && <div className="row-actions"><label className="button tiny secondary" style={{ cursor: "pointer", margin: 0 }} title="Pilih foto sampai 10 MB, otomatis dikompresi ke maks 200 KB">Foto<input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e => { void uploadSinglePhoto(s, e.target.files?.[0]); e.target.value = ""; }} /></label>{isAdmin && <>{editButton("students", s)}{s.source !== "dapodik" && <button type="button" className="icon-button danger-icon" title="Hapus warga belajar lokal" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("students", s.id, `Hapus Warga Belajar ${s.name}?`, "Data warga belajar lokal yang belum memiliki catatan nilai atau rapor akan dihapus permanen.", `${s.name} · ${className(s.classroomId)}`, "Warga belajar lokal dihapus.")}><Trash2 size={15} /></button>}</>}</div>}</td></tr>)}</tbody></table></div>{!filteredStudents.length && <Empty icon={Users} title="Belum ada warga belajar" description="Sinkronkan Dapodik atau tambahkan data lokal untuk memulai. Data lokal tidak dianggap sebagai hasil sinkronisasi." />}<TablePaginationBar total={filteredStudents.length} page={safeStudentPage} pageSize={studentPageSize} onPageChange={setStudentPage} onPageSizeChange={n => { setStudentPageSize(n); setStudentPage(1); }} label="warga belajar" />
+}}><Calendar size={15} />Data Diterima Kelas</button><a className="button secondary" href="/api/export?type=nis-template"><FileSpreadsheet size={15} />Template NIS</a><button type="button" className="button secondary" disabled={busy} onClick={() => nisInput.current?.click()}><Upload size={15} />Impor Update NIS</button>{addButton("students", "Tambah lokal")}</>}</div>}</div>{filters()}<div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th style={{ width: 58 }}>NO</th><th>Nama warga belajar</th><th>NISN / NIS</th><th>Paket</th><th>Rombel</th><th>Diterima</th><th>Sumber</th><th /></tr></thead><tbody>{pagedStudents.map((s, idx) => <tr key={s.id}><td data-label="No" className="ta-no-cell">{studentStartIdx + idx + 1}</td><td data-label="Warga belajar"><div className="table-person">{s.photo ? <img src={s.photo} alt="" style={{ width: 34, height: 42, objectFit: "cover", borderRadius: 7, border: "1px solid var(--border)", flexShrink: 0 }} /> : <span className={`person-avatar ${s.gender === "P" ? "pink" : ""}`}>{s.name.slice(0, 2).toUpperCase()}</span>}<div><strong>{s.name}</strong><small>{s.gender === "L" ? "Laki-laki" : "Perempuan"}{s.photo ? " · Foto siap" : ""}</small></div></div></td><td data-label="NISN / NIS">{s.nisn || "Belum diisi"}<small className="cell-sub">{s.nis || "—"}</small></td><td data-label="Paket"><Badge color="blue">Paket {data.classrooms.find(c => c.id === s.classroomId)?.program}</Badge></td><td data-label="Rombel">{className(s.classroomId)}</td><td data-label="Diterima">{s.acceptedClass || "-"}<small className="cell-sub">{s.acceptedDate || "Tanggal belum diisi"}</small></td><td data-label="Sumber"><Badge color={s.source === "dapodik" ? "green" : "neutral"}>{s.source === "dapodik" ? "Dapodik" : "Input lokal"}</Badge></td><td data-label="Aksi">{(isAdmin || ["operator","wali","tutor","kepala"].includes(data.user.role)) && <div className="row-actions"><label className="button tiny secondary" style={{ cursor: "pointer", margin: 0 }} title="Pilih foto sampai 10 MB, otomatis dikompresi ke maks 200 KB">Foto<input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e => { void uploadSinglePhoto(s, e.target.files?.[0]); e.target.value = ""; }} /></label>{isAdmin && <><button type="button" className="button tiny secondary" onClick={() => setTransferStudentId(s.id)} title="Kelola catatan mutasi pindah masuk/keluar">Mutasi{s.transfers?.length ? ` (${s.transfers.length})` : ""}</button>{editButton("students", s)}{s.source !== "dapodik" && <button type="button" className="icon-button danger-icon" title="Hapus warga belajar lokal" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("students", s.id, `Hapus Warga Belajar ${s.name}?`, "Data warga belajar lokal yang belum memiliki catatan nilai atau rapor akan dihapus permanen.", `${s.name} · ${className(s.classroomId)}`, "Warga belajar lokal dihapus.")}><Trash2 size={15} /></button>}</>}</div>}</td></tr>)}</tbody></table></div>{!filteredStudents.length && <Empty icon={Users} title="Belum ada warga belajar" description="Sinkronkan Dapodik atau tambahkan data lokal untuk memulai. Data lokal tidak dianggap sebagai hasil sinkronisasi." />}<TablePaginationBar total={filteredStudents.length} page={safeStudentPage} pageSize={studentPageSize} onPageChange={setStudentPage} onPageSizeChange={n => { setStudentPageSize(n); setStudentPage(1); }} label="warga belajar" />
           {nisRows && (
             <div className="modal-overlay" role="dialog" aria-modal="true" aria-label="Update NIS">
               <div className="modal" style={{ maxWidth: 920, width: "min(96vw, 920px)" }}>
                 <div className="modal-heading">
                   <div>
                     <h2>Update NIS Warga Belajar</h2>
-                    <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>Cocokkan data berdasarkan NISN. Perubahan disimpan ke e-Rapor. Untuk Dapodik, gunakan hasil ini sebagai acuan pembaruan nomor induk sesuai prosedur resmi.</p>
+                    <p className="muted" style={{ margin: "6px 0 0", fontSize: 12 }}>Cocokkan data berdasarkan NISN. Perubahan disimpan ke eRaporPK. Untuk Dapodik, gunakan hasil ini sebagai acuan pembaruan nomor induk sesuai prosedur resmi.</p>
                   </div>
                   <button type="button" className="icon-button" onClick={() => setNisRows(null)} aria-label="Tutup"><X size={16} /></button>
                 </div>
@@ -1160,81 +1168,169 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
         </section>;
       })()}
 
-      {view === "subjects" && (
-        <div className="stack">
-          {isAdmin && (
-            <div className="card" style={{ padding: "8px 14px" }}>
-              <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent" }}>
-                <button type="button" className={`subtab-btn ${subjectSubTab === "list" ? "active" : ""}`} onClick={() => setSubjectSubTab("list")}>
-                  1. Daftar Mata Pelajaran ({activeSubjects.length})
-                </button>
-                <button type="button" className={`subtab-btn ${subjectSubTab === "mapping" ? "active" : ""}`} onClick={() => setSubjectSubTab("mapping")}>
-                  2. Mapping Tampilan Rapor per Kelas
-                </button>
-              </div>
-            </div>
-          )}
-          {subjectSubTab === "mapping" && isAdmin ? (
-            <SubjectMappingPanel key={`${semester}:${workspaceProgram}`} subjects={activeSubjects} programs={programs} classrooms={activeClasses} mappings={data.classMappings} lessons={data.dapodikLessons ?? []} busy={busy} onAct={act} />
-          ) : (
-            <section className="card"><div className="card-heading"><div><h2>Struktur mata pelajaran</h2><p>Mapel Dapodik &amp; mapel lokal non-Dapodik (Muatan Lokal, Pemberdayaan, Keterampilan)</p></div>{isAdmin && <div className="button-group">{((data.dapodikLessons?.length || 0) > 0 || data.connection.hasToken) && <button className="button secondary" disabled={busy} onClick={() => void act({ action: "dapodik", operation: "sync-subjects" }, "Mata pelajaran disinkronkan dari pembelajaran Dapodik.")}><RefreshCw size={15} className={busy ? "spin" : ""} />Sinkronkan mapel Dapodik</button>}{data.user.role === "admin" && <button type="button" className="button secondary" onClick={() => openEditor("users", { role: "tutor", password: initialPassword, active: true })}><Plus size={15} />Tutor lokal</button>}{addButton("subjects", "Tambah mapel lokal")}</div>}</div>
-              {isAdmin && <div className="grade-context-bar" style={{ marginTop: 0 }}>
-                <div className="grade-context-meta"><span>Template cepat mapel lokal (non-Dapodik):</span></div>
-                <div className="button-group">
-                  {[
-                    { name: "Muatan Lokal / Bahasa Daerah", code: "MULOK", group: "Umum", skk: 2 },
-                    { name: "Pemberdayaan Masyarakat", code: "PBD-LOK", group: "Pemberdayaan", skk: 2 },
-                    { name: "Keterampilan Kewirausahaan", code: "KTR-KWR", group: "Keterampilan", skk: 2 },
-                    { name: "Keterampilan Komputer / TIK", code: "KTR-TIK", group: "Keterampilan", skk: 2 },
-                    { name: "Pendidikan Keagamaan / Tahfidz", code: "AGAMA-LOK", group: "Umum", skk: 2 }
-                  ].map(preset => (
-                    <button key={preset.code} type="button" className="button tiny secondary" onClick={() => openEditor("subjects", preset)}>
-                      <Plus size={12} />{preset.name}
-                    </button>
-                  ))}
+      {view === "subjects" && (() => {
+        const scopedSubjs = showTutorTools && !isAdmin ? tutorGradeSubjects : activeSubjects;
+        const umumCount = scopedSubjs.filter(s => s.group === "Umum").length;
+        const pbdKtrCount = scopedSubjs.filter(s => s.group === "Pemberdayaan" || s.group === "Keterampilan").length;
+        const pilihanCount = scopedSubjs.filter(s => s.group === "Pilihan").length;
+        const filteredSubjs = scopedSubjs.filter(s =>
+          (!program || s.program === program) &&
+          (!subjectGroupFilter || s.group === subjectGroupFilter) &&
+          `${s.name} ${s.shortName || ""} ${s.code} ${s.dapodikId || ""}`.toLowerCase().includes(search.toLowerCase())
+        );
+        const totalSubjPages = Math.max(1, Math.ceil(filteredSubjs.length / subjectPageSize));
+        const safeSubjPage = Math.min(Math.max(1, subjectPage), totalSubjPages);
+        const subjStart = (safeSubjPage - 1) * subjectPageSize;
+        const pagedSubjs = filteredSubjs.slice(subjStart, subjStart + subjectPageSize);
+        return (
+          <div className="stack">
+            <section className="card">
+              <div className="card-heading">
+                <div>
+                  <h2>{isAdmin ? "Data Mata Pelajaran" : "Mata Pelajaran Diampu"} <span className="count-pill">{scopedSubjs.length} mapel</span></h2>
+                  <p>{isAdmin ? "Struktur mapel Dapodik & lokal serta Mapping Tampilan Rapor per kelas ala e-Rapor SMA/SMK." : "Daftar mata pelajaran yang Anda ampu pada semester aktif beserta pintasan ke TP & Input Nilai."}</p>
                 </div>
-              </div>}
-              {filters(false)}{(() => {
-                const filteredSubjs = activeSubjects.filter(s => (!program || s.program === program) && s.name.toLowerCase().includes(search.toLowerCase()));
-                const totalSubjPages = Math.max(1, Math.ceil(filteredSubjs.length / subjectPageSize));
-                const safeSubjPage = Math.min(Math.max(1, subjectPage), totalSubjPages);
-                const subjStart = (safeSubjPage - 1) * subjectPageSize;
-                const pagedSubjs = filteredSubjs.slice(subjStart, subjStart + subjectPageSize);
-                return <>
-                  <div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th style={{ width: 50 }}>No</th><th>Mata pelajaran</th><th>Nama singkat</th><th>Paket</th><th>Kelompok</th><th>SKK</th><th>Tutor</th><th /></tr></thead><tbody>{pagedSubjs.map((s, idx) => <tr key={s.id}><td data-label="No" className="ta-no-cell">{subjStart + idx + 1}</td><td data-label="Mata pelajaran"><strong>{s.name}</strong><small className="cell-sub"><code>{s.code}</code>{s.dapodikId ? ` · Dapodik: ${s.dapodikId}` : ""} · <Badge color={s.source === "dapodik" ? "green" : "blue"}>{s.source === "dapodik" ? "Dapodik" : "Lokal"}</Badge></small></td><td data-label="Nama singkat" onDoubleClick={() => setEditingShortName({ id: s.id, value: s.shortName || "" })} title="Klik dua kali untuk edit nama singkat">
-                    {editingShortName?.id === s.id ? (
-                      <input
-                        autoFocus
-                        className="inline-score-input"
-                        style={{ width: 110 }}
-                        value={editingShortName.value}
-                        maxLength={40}
-                        placeholder="Mis. MTK"
-                        onChange={e => setEditingShortName({ id: s.id, value: e.target.value })}
-                        onBlur={(e) => {
-                          const el = e.target as HTMLInputElement;
-                          if (el.dataset.cancel === "1") { setEditingShortName(null); return; }
-                          const val = el.value.trim();
-                          setEditingShortName(null);
-                          if (val === (s.shortName || "")) return;
-                          void act({ action: "save", kind: "subjects", id: s.id, record: { ...s, shortName: val } }, "Nama singkat mapel disimpan.");
-                        }}
-                        onKeyDown={e => {
-                          if (e.key === "Enter") (e.target as HTMLInputElement).blur();
-                          if (e.key === "Escape") { (e.target as HTMLInputElement).dataset.cancel = "1"; setEditingShortName(null); }
-                        }}
-                      />
-                    ) : (
-                      <span style={{ cursor: "text", display: "inline-block", minWidth: 48, padding: "2px 0" }}>{s.shortName || <span className="muted">-</span>}</span>
+                {isAdmin && (
+                  <div className="button-group">
+                    {((data.dapodikLessons?.length || 0) > 0 || data.connection.hasToken) && (
+                      <button type="button" className="button tiny secondary" disabled={busy} onClick={() => void act({ action: "dapodik", operation: "sync-subjects" }, "Mata pelajaran disinkronkan dari pembelajaran Dapodik.")}>
+                        <RefreshCw size={13} className={busy ? "spin" : ""} />Sinkron Dapodik
+                      </button>
                     )}
-                  </td><td data-label="Paket"><Badge color="blue">Paket {s.program}</Badge></td><td data-label="Kelompok">{s.group}</td><td data-label="SKK (Beban Belajar)">{s.skk}</td><td data-label="Tutor">{personName(s.teacherId)}</td><td data-label="Aksi"><div className="row-actions">{isAdmin && editButton("subjects", s)}{data.user.role === "admin" && <button className="button tiny secondary" onClick={() => setAssignmentSubject(s)}>Penugasan</button>}{isAdmin && <button type="button" className="icon-button danger-icon" title="Hapus mata pelajaran" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("subjects", s.id, `Hapus Mata Pelajaran ${s.name}?`, "Mata pelajaran yang belum memiliki nilai, TP, atau asesmen akan dihapus permanen.", `${s.code} · Paket ${s.program} · ${s.group}`, "Mata pelajaran dihapus.")}><Trash2 size={15} /></button>}</div></td></tr>)}</tbody></table></div>
-                  {!activeSubjects.length && <Empty icon={BookOpen} title="Susun struktur pembelajaran" description="Mata pelajaran dapat disinkronkan otomatis dari pembelajaran Dapodik atau ditambahkan secara lokal." />}
+                    {addButton("subjects", "Tambah Lokal")}
+                  </div>
+                )}
+              </div>
+
+              <div className="ref-kpi-strip" aria-label="Ringkasan mata pelajaran">
+                <div className="ref-kpi-item"><span>Total Mapel</span><strong>{scopedSubjs.length}</strong></div>
+                <div className="ref-kpi-item"><span>Kelompok Umum</span><strong>{umumCount}</strong></div>
+                <div className="ref-kpi-item"><span>Pemberdayaan &amp; Ktr</span><strong>{pbdKtrCount}</strong></div>
+                <div className="ref-kpi-item"><span>Mapel Pilihan</span><strong>{pilihanCount}</strong></div>
+              </div>
+
+              {isAdmin && (
+                <div className="subtab-bar" role="tablist" aria-label="Pengelolaan mata pelajaran">
+                  <button type="button" role="tab" aria-selected={subjectSubTab === "list"} className={`subtab-btn ${subjectSubTab === "list" ? "active" : ""}`} onClick={() => setSubjectSubTab("list")}>
+                    <BookOpen size={14} />1. Daftar Mapel ({scopedSubjs.length})
+                  </button>
+                  <button type="button" role="tab" aria-selected={subjectSubTab === "mapping"} className={`subtab-btn ${subjectSubTab === "mapping" ? "active" : ""}`} onClick={() => setSubjectSubTab("mapping")}>
+                    <Settings2 size={14} />2. Mapping Tampilan Rapor
+                  </button>
+                </div>
+              )}
+
+              {subjectSubTab === "mapping" && isAdmin ? (
+                <div style={{ padding: 12 }}>
+                  <SubjectMappingPanel key={`${semester}:${workspaceProgram}`} subjects={activeSubjects} programs={programs} classrooms={activeClasses} mappings={data.classMappings} lessons={data.dapodikLessons ?? []} busy={busy} onAct={act} />
+                </div>
+              ) : (
+                <>
+                  <div className="users-toolbar">
+                    <div className="users-toolbar-left">
+                      <div className="users-filter-chips" role="group" aria-label="Filter kelompok mapel">
+                        {["", "Umum", "Pilihan", "Pemberdayaan", "Keterampilan"].map(g => (
+                          <button key={g || "all"} type="button" className={`users-chip ${subjectGroupFilter === g ? "active" : ""}`} onClick={() => { setSubjectGroupFilter(g); setSubjectPage(1); }}>
+                            {g || `Semua (${scopedSubjs.length})`}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                    <div className="users-toolbar-right">
+                      {programs.length > 1 && (
+                        <select aria-label="Filter paket" className="users-size-select" value={program} onChange={e => { setProgram(e.target.value); setSubjectPage(1); }}>
+                          <option value="">Semua Paket</option>
+                          {programs.map(p => <option key={p} value={p}>Paket {p}</option>)}
+                        </select>
+                      )}
+                      <div className="search-field users-search">
+                        <Search size={15} />
+                        <input aria-label="Cari mata pelajaran" value={search} onChange={e => { setSearch(e.target.value); setSubjectPage(1); }} placeholder="Cari mapel / kode…" />
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="table-scroll">
+                    <table className="responsive-table ta-table users-compact-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 44 }}>No</th>
+                          <th>Mata Pelajaran</th>
+                          <th style={{ width: 105 }}>Singkatan</th>
+                          <th style={{ width: 85 }}>Paket</th>
+                          <th style={{ width: 120 }}>Kelompok</th>
+                          <th style={{ width: 60 }}>SKK</th>
+                          <th>Tutor Pengampu</th>
+                          <th style={{ width: 175, textAlign: "right" }}>Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {pagedSubjs.map((s, idx) => (
+                          <tr key={s.id}>
+                            <td data-label="No" className="ta-no-cell">{subjStart + idx + 1}</td>
+                            <td data-label="Mapel" title={`${s.name} · Kode ${s.code}${s.dapodikId ? ` · Dapodik ${s.dapodikId}` : ""}`}>
+                              <div className="uc-person">
+                                <span className="uc-name">{s.name}</span>
+                                <span className="uc-meta-pill">{s.code}</span>
+                              </div>
+                            </td>
+                            <td data-label="Singkatan" onDoubleClick={() => isAdmin && setEditingShortName({ id: s.id, value: s.shortName || "" })} title={isAdmin ? "Klik dua kali untuk edit nama singkat" : undefined}>
+                              {editingShortName?.id === s.id ? (
+                                <input
+                                  autoFocus
+                                  className="inline-score-input"
+                                  style={{ width: 92 }}
+                                  value={editingShortName.value}
+                                  maxLength={40}
+                                  placeholder="MTK"
+                                  onChange={e => setEditingShortName({ id: s.id, value: e.target.value })}
+                                  onBlur={e => {
+                                    const el = e.target as HTMLInputElement;
+                                    if (el.dataset.cancel === "1") { setEditingShortName(null); return; }
+                                    const val = el.value.trim();
+                                    setEditingShortName(null);
+                                    if (val === (s.shortName || "")) return;
+                                    void act({ action: "save", kind: "subjects", id: s.id, record: { ...s, shortName: val } }, "Nama singkat mapel disimpan.");
+                                  }}
+                                  onKeyDown={e => {
+                                    if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                                    if (e.key === "Escape") { (e.target as HTMLInputElement).dataset.cancel = "1"; setEditingShortName(null); }
+                                  }}
+                                />
+                              ) : (
+                                <span>{s.shortName || <span className="muted">—</span>}</span>
+                              )}
+                            </td>
+                            <td data-label="Paket"><Badge color="blue">Paket {s.program}</Badge></td>
+                            <td data-label="Kelompok"><Badge color={s.group === "Umum" ? "neutral" : s.group === "Pilihan" ? "amber" : "green"}>{s.group}</Badge></td>
+                            <td data-label="SKK"><strong>{s.skk}</strong></td>
+                            <td data-label="Tutor">{personName(s.teacherId)}</td>
+                            <td data-label="Aksi" style={{ textAlign: "right" }}>
+                              <div className="uc-actions">
+                                {showTutorTools && !isAdmin && (
+                                  <>
+                                    <button type="button" className="button tiny secondary" onClick={() => { setSubject(s.id); navigate("objectives"); }}>TP</button>
+                                    <button type="button" className="button tiny primary" onClick={() => { setSubject(s.id); navigate("grades"); }}>Nilai</button>
+                                  </>
+                                )}
+                                {data.user.role === "admin" && <button type="button" className="button tiny secondary" onClick={() => setAssignmentSubject(s)}>Penugasan</button>}
+                                {isAdmin && editButton("subjects", s)}
+                                {isAdmin && <button type="button" className="icon-button danger-icon" title="Hapus mata pelajaran" aria-label={`Hapus ${s.name}`} disabled={busy} onClick={() => void confirmDeleteRecord("subjects", s.id, `Hapus Mata Pelajaran ${s.name}?`, "Mata pelajaran yang belum memiliki nilai, TP, atau asesmen akan dihapus permanen.", `${s.code} · Paket ${s.program} · ${s.group}`, "Mata pelajaran dihapus.")}><Trash2 size={14} /></button>}
+                              </div>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                  {!filteredSubjs.length && <Empty icon={BookOpen} title="Belum ada mata pelajaran cocok" description="Sinkronkan dari Dapodik, ubah filter kelompok, atau tambahkan mapel lokal." />}
                   <TablePaginationBar total={filteredSubjs.length} page={safeSubjPage} pageSize={subjectPageSize} onPageChange={setSubjectPage} onPageSizeChange={n => { setSubjectPageSize(n); setSubjectPage(1); }} label="mata pelajaran" />
-                </>;
-              })()}</section>
-          )}
-        </div>
-      )}
+                </>
+              )}
+            </section>
+          </div>
+        );
+      })()}
 
       {view === "objectives" && (
         <ObjectivesPanel
@@ -1338,6 +1434,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
               onOpenGrades={(cid, sid) => { navigate("grades"); setClassroom(cid); setSubject(sid); }}
               onOpenHomeroom={(cid) => { navigate("homeroom"); setClassroom(cid); }}
               onOpenObjectives={(sid, cid) => { navigate("objectives"); if (sid) setSubject(sid); if (cid) setClassroom(cid); }}
+              onOpenStudentProgress={(sid, cid) => { setClassroom(cid); setAnalyticsStudentId(sid); setAnalyticsSubTab("progress"); }}
             />
           ) : (
             <ProgressPanel
@@ -1349,6 +1446,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
               classroomId={classroomId}
               setClassroom={setClassroom}
               onOpenPortal={student => { setPortalStudentTarget(student); setGeneratedPortalKey(""); }}
+              initialStudentId={analyticsStudentId}
             />
           )}
         </div>
@@ -1385,9 +1483,11 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           <div className="card" style={{ padding: "6px 10px" }}>
             <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent", display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
               <button type="button" className={`subtab-btn ${view === "printReports" ? "active" : ""}`} onClick={() => navigate("printReports", { keepClass: true })}>Rapor</button>
+              <button type="button" className={`subtab-btn ${view === "printMidterm" ? "active" : ""}`} onClick={() => navigate("printMidterm", { keepClass: true })}>Rapor PTS</button>
               <button type="button" className={`subtab-btn ${view === "printSupplement" ? "active" : ""}`} onClick={() => navigate("printSupplement", { keepClass: true })}>Pelengkap Rapor</button>
               <button type="button" className={`subtab-btn ${view === "printLeger" ? "active" : ""}`} onClick={() => navigate("printLeger", { keepClass: true })}>Leger</button>
               <button type="button" className={`subtab-btn ${view === "printReceipt" ? "active" : ""}`} onClick={() => navigate("printReceipt", { keepClass: true })}>Tanda Terima</button>
+              <button type="button" className={`subtab-btn ${view === "printDocuments" ? "active" : ""}`} onClick={() => navigate("printDocuments", { keepClass: true })}>Piagam &amp; Dokumen</button>
             </div>
           </div>
           <PrintCenterPanel
@@ -1481,11 +1581,11 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           link.click();
           URL.revokeObjectURL(url);
         }
-        return <section className="card"><div className="card-heading"><div><h2>{data.user.role === "admin" ? "Log Aktivitas Semua User" : "Log Aktivitas Saya"}</h2><p>{data.user.role === "admin" ? "Mencatat login, perubahan nilai, rapor, Dapodik, AI, akun, dan backup/restore secara rinci." : "Riwayat aktivitas akun Anda di e-Rapor."}</p></div><div className="button-group"><button type="button" className="button tiny secondary" onClick={downloadAuditCsv}><ArrowDownToLine size={14} />Ekspor CSV</button><Badge><ShieldCheck size={13} />Tercatat di server</Badge></div></div><div className="filters"><div className="search-field"><Search size={17} /><input aria-label="Cari aktivitas" value={auditQuery} onChange={e => { setAuditQuery(e.target.value); setAuditOffset(0); }} placeholder="Cari pengguna, aksi, atau detail…" /></div><div className="filter-right">{data.user.role === "admin" && <select aria-label="Filter pengguna" value={auditActorFilter} onChange={e => setAuditActorFilter(e.target.value)}><option value="">Semua pengguna</option>{actors.map(name => <option key={name} value={name}>{name}</option>)}</select>}<select aria-label="Filter kategori" value={auditCategoryFilter} onChange={e => setAuditCategoryFilter(e.target.value)}><option value="">Semua kategori</option><option value="auth">Login &amp; Akun</option><option value="grade">Nilai &amp; Pembelajaran</option><option value="report">Rapor &amp; Cetak</option><option value="dapodik">Dapodik</option><option value="ai">Fitur AI</option><option value="system">Pengaturan &amp; Backup</option></select></div></div><div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aktivitas</th><th>Perangkat</th><th>Detail</th></tr></thead><tbody>{rows.map(a => <tr key={a.id}><td data-label="Waktu" className="nowrap" suppressHydrationWarning><strong style={{ display:'block', fontSize:12 }}>{new Date(a.at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: 'medium', timeStyle: 'short' })}</strong><small className="muted">{new Date(a.at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", weekday: 'long' })}</small></td><td data-label="Pengguna"><strong>{a.actor}</strong></td><td data-label="Aktivitas"><Badge color={/restore|hapus/i.test(a.action) ? "amber" : /terbit|generate/i.test(a.action) ? "green" : "blue"}>{a.action}</Badge></td><td data-label="Perangkat" className="description-cell">{(a as any).device || <span className="muted">—</span>}</td><td data-label="Detail" className="description-cell">{a.detail}</td></tr>)}</tbody></table></div>{!rows.length && <Empty icon={Activity} title="Belum ada aktivitas cocok" description="Coba ubah filter pengguna, kategori, atau kata kunci pencarian." />}<TablePaginationBar total={total} page={Math.floor(auditOffset / auditLimit) + 1} pageSize={auditLimit} onPageChange={p => setAuditOffset((p - 1) * auditLimit)} onPageSizeChange={n => { setAuditLimit(n); setAuditOffset(0); }} label="entri log" /></section>;
+        return <section className="card"><div className="card-heading"><div><h2>{data.user.role === "admin" ? "Log Aktivitas Semua User" : "Log Aktivitas Saya"}</h2><p>{data.user.role === "admin" ? "Mencatat login, perubahan nilai, rapor, Dapodik, AI, akun, dan backup/restore secara rinci." : "Riwayat aktivitas akun Anda di eRaporPK."}</p></div><div className="button-group"><button type="button" className="button tiny secondary" onClick={downloadAuditCsv}><ArrowDownToLine size={14} />Ekspor CSV</button><Badge><ShieldCheck size={13} />Tercatat di server</Badge></div></div><div className="filters"><div className="search-field"><Search size={17} /><input aria-label="Cari aktivitas" value={auditQuery} onChange={e => { setAuditQuery(e.target.value); setAuditOffset(0); }} placeholder="Cari pengguna, aksi, atau detail…" /></div><div className="filter-right">{data.user.role === "admin" && <select aria-label="Filter pengguna" value={auditActorFilter} onChange={e => setAuditActorFilter(e.target.value)}><option value="">Semua pengguna</option>{actors.map(name => <option key={name} value={name}>{name}</option>)}</select>}<select aria-label="Filter kategori" value={auditCategoryFilter} onChange={e => setAuditCategoryFilter(e.target.value)}><option value="">Semua kategori</option><option value="auth">Login &amp; Akun</option><option value="grade">Nilai &amp; Pembelajaran</option><option value="report">Rapor &amp; Cetak</option><option value="dapodik">Dapodik</option><option value="ai">Fitur AI</option><option value="system">Pengaturan &amp; Backup</option></select></div></div><div className="table-scroll"><table className="responsive-table ta-table"><thead><tr><th>Waktu</th><th>Pengguna</th><th>Aktivitas</th><th>Perangkat</th><th>Detail</th></tr></thead><tbody>{rows.map(a => <tr key={a.id}><td data-label="Waktu" className="nowrap" suppressHydrationWarning><strong style={{ display:'block', fontSize:12 }}>{new Date(a.at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: 'medium', timeStyle: 'short' })}</strong><small className="muted">{new Date(a.at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", weekday: 'long' })}</small></td><td data-label="Pengguna"><strong>{a.actor}</strong></td><td data-label="Aktivitas"><Badge color={/restore|hapus/i.test(a.action) ? "amber" : /terbit|generate/i.test(a.action) ? "green" : "blue"}>{a.action}</Badge></td><td data-label="Perangkat" className="description-cell">{(a as any).device || <span className="muted">—</span>}</td><td data-label="Detail" className="description-cell">{a.detail}</td></tr>)}</tbody></table></div>{!rows.length && <Empty icon={Activity} title="Belum ada aktivitas cocok" description="Coba ubah filter pengguna, kategori, atau kata kunci pencarian." />}<TablePaginationBar total={total} page={Math.floor(auditOffset / auditLimit) + 1} pageSize={auditLimit} onPageChange={p => setAuditOffset((p - 1) * auditLimit)} onPageSizeChange={n => { setAuditLimit(n); setAuditOffset(0); }} label="entri log" /></section>;
       })()}
         </div>
       )}
-      <footer className="main-footer"><span>e-Rapor PKBM <span className="footer-dot">·</span> Pendidikan Kesetaraan</span><span className="version" aria-label={`Versi aplikasi ${APP_VERSION}`}>v{APP_VERSION}</span></footer>
+      <footer className="main-footer"><span>eRaporPK <span className="footer-dot">·</span> Pendidikan Kesetaraan</span><span className="version" aria-label={`Versi aplikasi ${APP_VERSION}`}>v{APP_VERSION}</span></footer>
       </main>
     </div>
     <nav className="mobile-dock" aria-label="Navigasi cepat seluler">
@@ -1509,13 +1609,23 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
       )}
       <button type="button" onClick={() => setMobile(true)}><Menu size={18} /><span>Menu</span></button>
     </nav>
-    {toast && <div className={`toast ${toast.error ? "toast-error" : ""}`} role={toast.error ? "alert" : "status"}>{toast.error ? <CircleHelp size={20} /> : <CheckCheck size={20} />}<span>{toast.message}</span><button className="icon-button" aria-label="Tutup notifikasi" onClick={() => setToast(null)}><X size={17} /></button></div>}
+    {toast && (
+      <div className={`toast-modern ${toast.error ? "is-error" : "is-success"}`} role={toast.error ? "alert" : "status"}>
+        <span className="tm-icon">{toast.error ? <TriangleAlert size={18} /> : <CheckCheck size={18} />}</span>
+        <div className="tm-body">
+          <strong>{toast.error ? "Perhatian" : /berhasil masuk/i.test(toast.message) ? "Selamat Datang di eRaporPK" : "Berhasil"}</strong>
+          <p>{toast.message}</p>
+        </div>
+        <button type="button" className="tm-close" aria-label="Tutup notifikasi" onClick={() => setToast(null)}><X size={15} /></button>
+        {!toast.error && <span className="tm-progress" aria-hidden="true" />}
+      </div>
+    )}
     {busy && <div className="busy-indicator" aria-live="polite"><LoaderCircle size={16} className="spin" />Memproses…</div>}
 
     <AlpineModal
       open={Boolean(editor)}
       onClose={() => { if (!busy) setEditor(null); }}
-      eyebrow="E-RAPOR"
+      eyebrow="ERAPORPK"
       title={editor?.title || ""}
       tone="primary"
       icon={editor?.record && "id" in editor.record ? "edit" : "add"}
@@ -1561,7 +1671,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     <AlpineModal
       open={Boolean(importRows)}
       onClose={() => setImportRows(null)}
-      eyebrow="IMPOR DATA · E-RAPOR"
+      eyebrow="IMPOR DATA · ERAPORPK"
       title="Pratinjau Impor Nilai"
       tone="primary"
       icon="generate"
@@ -1585,7 +1695,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     <AlpineModal
       open={Boolean(gtkRows)}
       onClose={() => setGtkRows(null)}
-      eyebrow="IMPOR GTK · E-RAPOR"
+      eyebrow="IMPOR GTK · ERAPORPK"
       title="Pratinjau Impor GTK"
       tone="primary"
       icon="generate"
@@ -1609,7 +1719,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     <AlpineModal
       open={Boolean(assignmentSubject && data.subjects.some(s => s.id === assignmentSubject.id))}
       onClose={() => { if (!busy) setAssignmentSubject(null); }}
-      eyebrow="PENUGASAN TUTOR · E-RAPOR"
+      eyebrow="PENUGASAN TUTOR · ERAPORPK"
       title={assignmentSubject ? `${assignmentSubject.name} · ${assignmentSubject.code}` : ""}
       tone="primary"
       icon="edit"
@@ -1728,7 +1838,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
     <AlpineModal
       open={passwordModal}
       onClose={() => { if (!busy) setPasswordModal(false); }}
-      eyebrow="KEAMANAN AKUN · E-RAPOR"
+      eyebrow="KEAMANAN AKUN · ERAPORPK"
       title="Ganti Kata Sandi"
       tone="warning"
       icon="security"
@@ -1756,6 +1866,109 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
           <button className="button primary" disabled={busy}><Check size={16} />Simpan kata sandi</button>
         </div>
       </form>
+    </AlpineModal>
+    <AlpineModal
+      open={Boolean(transferStudent)}
+      onClose={() => { if (!busy) setTransferStudentId(null); }}
+      eyebrow="MUTASI WARGA BELAJAR · ERAPORPK"
+      title={transferStudent ? `Mutasi · ${transferStudent.name}` : "Mutasi Warga Belajar"}
+      tone="info"
+      busy={busy}
+    >
+      {transferStudent && (
+        <div className="modal-body stack">
+          <p className="muted" style={{ margin: 0, fontSize: 13 }}>
+            Catatan mutasi otomatis mengisi halaman <strong>Pindah Keluar / Pindah Masuk</strong> pada Pelengkap Rapor dan <strong>Buku Induk</strong>. Riwayat lama tetap tersimpan.
+          </p>
+          {(transferStudent.transfers || []).length > 0 ? (
+            <div className="stack" style={{ gap: 8 }}>
+              {(transferStudent.transfers || []).map(tr => (
+                <div key={tr.id} className="card" style={{ padding: "10px 12px", display: "flex", justifyContent: "space-between", alignItems: "flex-start", gap: 10 }}>
+                  <div>
+                    <Badge color={tr.direction === "out" ? "amber" : "green"}>{tr.direction === "out" ? "Pindah Keluar" : "Pindah Masuk"}</Badge>
+                    <strong style={{ marginLeft: 8 }}>{tr.date || "Tanggal belum diisi"}</strong>
+                    <div className="muted" style={{ fontSize: 12, marginTop: 4 }}>
+                      Kelas: {tr.classLevel || "—"} {tr.schoolName ? `· Sekolah: ${tr.schoolName}` : ""} {tr.academicYear ? `· TA ${tr.academicYear}` : ""}
+                    </div>
+                    {tr.reason && <div style={{ fontSize: 12, marginTop: 2 }}>{tr.reason}</div>}
+                  </div>
+                  <button
+                    type="button"
+                    className="icon-button danger-icon"
+                    title="Hapus catatan mutasi"
+                    disabled={busy}
+                    onClick={() => void act({ action: "delete-student-transfer", studentId: transferStudent.id, transferId: tr.id }, "Catatan mutasi dihapus.")}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="field-note">Belum ada catatan mutasi untuk warga belajar ini.</div>
+          )}
+          <form
+            className="stack"
+            style={{ borderTop: "1px solid var(--border)", paddingTop: 12 }}
+            onSubmit={async e => {
+              e.preventDefault();
+              const fd = new FormData(e.currentTarget);
+              const ok = await act({
+                action: "save-student-transfer",
+                studentId: transferStudent.id,
+                transfer: {
+                  direction: String(fd.get("direction") || "out"),
+                  date: String(fd.get("date") || ""),
+                  classLevel: String(fd.get("classLevel") || ""),
+                  schoolName: String(fd.get("schoolName") || ""),
+                  academicYear: String(fd.get("academicYear") || ""),
+                  reason: String(fd.get("reason") || "")
+                }
+              }, "Catatan mutasi warga belajar disimpan.");
+              if (ok) (e.currentTarget as HTMLFormElement).reset();
+            }}
+          >
+            <strong style={{ fontSize: 13 }}>Tambah Catatan Mutasi</strong>
+            <div className="grid-form two-col">
+              <label>
+                Jenis Mutasi
+                <select name="direction" defaultValue="out" required>
+                  <option value="out">Pindah Keluar</option>
+                  <option value="in">Pindah Masuk</option>
+                </select>
+              </label>
+              <label>
+                Tanggal Mutasi
+                <input name="date" type="date" defaultValue={new Date().toISOString().slice(0, 10)} required />
+              </label>
+              <label>
+                Kelas (Ditinggalkan / Masuk)
+                <input name="classLevel" defaultValue={data.classrooms.find(c => c.id === transferStudent.classroomId)?.level || ""} placeholder="Contoh: 8 / 11" maxLength={80} required />
+              </label>
+              <label>
+                Tahun Pelajaran
+                <input name="academicYear" defaultValue={semester.replace(/\s+(Ganjil|Genap)$/i, "")} placeholder="Contoh: 2026/2027" maxLength={60} />
+              </label>
+            </div>
+            <label>
+              Nama Sekolah Asal / Tujuan (Opsional)
+              <input name="schoolName" placeholder="Contoh: PKBM Harapan Bangsa" maxLength={200} />
+            </label>
+            <label>
+              Sebab Pindah / Keterangan (Opsional)
+              <input name="reason" placeholder="Contoh: Ikut perpindahan domisili orang tua" maxLength={500} />
+            </label>
+            <div className="modal-footer" style={{ padding: 0, border: 0, marginTop: 4 }}>
+              <a className="button tiny secondary" target="_blank" href={`/cetak?student=${encodeURIComponent(transferStudent.id)}&type=induk`}>
+                <Printer size={13} />Cetak Buku Induk
+              </a>
+              <button type="submit" className="button primary" disabled={busy}>
+                <Plus size={15} />Simpan Mutasi
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AlpineModal>
   </div>;
 }

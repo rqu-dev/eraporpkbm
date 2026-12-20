@@ -2,7 +2,7 @@ import { all, get, institution, supplementSchoolSnapshot } from "./db";
 import { visibleClasses } from "./service";
 import { classMapping, subjectsForReport } from "./class-mapping";
 import { formatPersonName, KM_REPORT_TEMPLATE } from "./domain";
-import type { Account, Classroom, Grade, Homeroom, Report, Student, Subject } from "./types";
+import type { Account, Classroom, Grade, Homeroom, MidtermGrade, Report, Student, Subject } from "./types";
 
 export function liveWaliNamesMap(): Record<string, string> {
   const map: Record<string, string> = {};
@@ -98,6 +98,66 @@ function reportClassesFor(user: Account) {
   return waliOnly;
 }
 
+export function midtermReports(user: Account, studentId?: string | null, classroomId?: string | null): Report[] {
+  const classes = reportClassesFor(user);
+  const classMap = new Map(classes.map(c => [c.id, c]));
+  const profile = institution();
+  const semester = profile.semester;
+  const students = all<Student>("students")
+    .filter(s => classMap.has(s.classroomId) && classMap.get(s.classroomId)!.semester === semester)
+    .filter(s => (!studentId || s.id === studentId) && (!classroomId || s.classroomId === classroomId))
+    .sort((a, b) => a.name.localeCompare(b.name, "id"));
+  const allSubjects = all<Subject>("subjects");
+  const allMidterm = all<MidtermGrade>("midtermGrades").filter(g => g.semester === semester);
+  const allHomeroom = all<Homeroom>("homeroom").filter(h => h.semester === semester);
+  return students.map(student => {
+    const classroom = classMap.get(student.classroomId)!;
+    const subjects = subjectsForReport(allSubjects, classroom, semester);
+    const grades = allMidterm.filter(g => g.studentId === student.id);
+    const hr = allHomeroom.find(h => h.studentId === student.id) || {
+      id: `pts-hr:${student.id}`, version: 0, updatedAt: "", studentId: student.id, semester,
+      sick: 0, permitted: 0, absent: 0, note: "", extracurricular: "", cocurricular: "", achievement: "", decision: ""
+    };
+    const wali = classroom.waliId ? get<Account>("users", classroom.waliId) : undefined;
+    return {
+      id: `midterm:${student.id}`,
+      version: 0,
+      updatedAt: new Date().toISOString(),
+      studentId: student.id,
+      semester,
+      revision: 0,
+      status: "SUBMITTED",
+      reason: "",
+      checksum: "laporan-pts",
+      publishedAt: "",
+      snapshot: {
+        institution: profile,
+        ...supplementSchoolSnapshot(student.source),
+        student,
+        classroom,
+        homeroom: hr,
+        waliName: formatPersonName(wali),
+        waliNip: wali?.nip || "",
+        templateVersion: KM_REPORT_TEMPLATE,
+        grades: subjects.map(s => {
+          const g = grades.find(item => item.subjectId === s.id);
+          return {
+            id: g?.id || `pts-g:${student.id}:${s.id}`,
+            version: g?.version || 0,
+            updatedAt: g?.updatedAt || "",
+            studentId: student.id,
+            subjectId: s.id,
+            semester,
+            score: g?.score ?? null,
+            description: g?.description || "",
+            subject: s
+          };
+        })
+      }
+    };
+  });
+}
+
 export function previewReports(user: Account, studentId?: string | null, classroomId?: string | null): Report[] {
   const classes = reportClassesFor(user);
   const classMap = new Map(classes.map(c => [c.id, c]));
@@ -139,6 +199,23 @@ export function accessibleReports(user: Account, id?: string | null, classroomId
   for (const report of reports) if (!latest.has(report.studentId) || latest.get(report.studentId)!.revision < report.revision) latest.set(report.studentId, report);
   return [...latest.values()].map(applyDisplayMapping).sort((a, b) => a.snapshot.classroom.name.localeCompare(b.snapshot.classroom.name) || a.snapshot.student.name.localeCompare(b.snapshot.student.name));
 }
+export function studentHistoryMap(reports: Report[]): Record<string, Report[]> {
+  const studentIds = new Set(reports.map(r => r.studentId));
+  const published = all<Report>("reports").filter(r => studentIds.has(r.studentId) && r.status === "PUBLISHED");
+  const out: Record<string, Report[]> = {};
+  for (const sid of studentIds) {
+    const latestBySem = new Map<string, Report>();
+    for (const r of published) {
+      if (r.studentId !== sid) continue;
+      if (!latestBySem.has(r.semester) || latestBySem.get(r.semester)!.revision < r.revision) {
+        latestBySem.set(r.semester, r);
+      }
+    }
+    out[sid] = [...latestBySem.values()].map(applyDisplayMapping).sort((a, b) => a.semester.localeCompare(b.semester));
+  }
+  return out;
+}
+
 export function studentTranscriptReports(user: Account, studentId: string) {
   if (user.role === "siswa") {
     if (!user.studentId || user.studentId !== studentId) throw new Error("Warga belajar tidak ditemukan atau tidak termasuk akses Anda.");

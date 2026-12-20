@@ -1,4 +1,9 @@
+import type { Metadata } from "next";
 import { ArrowLeft, BookOpen, CheckCircle2, Download, GraduationCap, KeyRound, Printer, Settings2, ShieldCheck, UserCog, Users } from "lucide-react";
+
+export const metadata: Metadata = {
+  title: "Panduan — eRaporPK"
+};
 
 function Section({ icon: Icon, title, children }: { icon: React.ComponentType<{ size?: number }>; title: string; children: React.ReactNode }) {
   return (
@@ -35,9 +40,9 @@ export default function Guide() {
       </div>
 
       <div style={{ marginBottom: 20 }}>
-        <h1 style={{ display: "flex", alignItems: "center", gap: 10, margin: "0 0 8px", fontSize: 30 }}><BookOpen size={28} />Panduan e-Rapor PKBM</h1>
+        <h1 style={{ display: "flex", alignItems: "center", gap: 10, margin: "0 0 8px", fontSize: 30 }}><BookOpen size={28} />Panduan eRaporPK</h1>
         <p className="muted" style={{ margin: 0, fontSize: 15, lineHeight: 1.8 }}>
-          Panduan alur kerja e-Rapor PKBM (Ruang Rapor) untuk satu lembaga PKBM. Ikuti urutan sesuai peran agar data, nilai, dan rapor tersusun rapi.
+          Panduan alur kerja eRaporPK untuk satu lembaga PKBM. Ikuti urutan sesuai peran agar data, nilai, dan rapor tersusun rapi.
         </p>
       </div>
 

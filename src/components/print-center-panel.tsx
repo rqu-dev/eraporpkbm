@@ -1,11 +1,11 @@
 "use client";
-import { useState } from "react";
-import { ArrowDownToLine, ArrowRight, Calendar, Check, CheckCircle2, ChevronDown, ChevronUp, Download, Eye, EyeOff, FileSpreadsheet, FileText, Printer, Search, SlidersHorizontal, Users } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { AlertTriangle, ArrowDownToLine, ArrowRight, Award, BookOpen, Calendar, Check, CheckCircle2, ChevronDown, ChevronUp, Download, ExternalLink, Eye, EyeOff, FileCheck2, FileSpreadsheet, FileText, Printer, RotateCcw, Search, SlidersHorizontal, Users, X } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
 import { mappedSubjects, scoreDisplay } from "@/lib/domain";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
-export type PrintCenterMode = "leger" | "supplement" | "report" | "receipt";
+export type PrintCenterMode = "leger" | "supplement" | "report" | "receipt" | "midterm" | "documents";
 
 export function PrintCenterPanel({
   mode,
@@ -50,9 +50,72 @@ export function PrintCenterPanel({
   const [watermark, setWatermark] = useState<"none" | "logo">("logo");
   const [search, setSearch] = useState("");
   const [reportTab, setReportTab] = useState<"print" | "calendar">("print");
-  const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "published" | "draft">("all");
+  const [reportStatusFilter, setReportStatusFilter] = useState<"all" | "published" | "ready" | "incomplete">("all");
   const [showPrintSettings, setShowPrintSettings] = useState(false);
   const [showSupplementSettings, setShowSupplementSettings] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batchPublishing, setBatchPublishing] = useState(false);
+  const [previewModal, setPreviewModal] = useState<{ title: string; previewUrl: string; pdfUrl: string; completePdfUrl?: string } | null>(null);
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
+
+  // Persist print preferences in localStorage
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem("eraporpk_print_prefs_v1");
+      if (raw) {
+        const p = JSON.parse(raw) as Record<string, unknown>;
+        if (p.paper === "a4" || p.paper === "f4" || p.paper === "letter") setPaper(p.paper);
+        if (typeof p.format === "string") setFormat(p.format);
+        if (typeof p.ml === "number") setMl(p.ml);
+        if (typeof p.mr === "number") setMr(p.mr);
+        if (typeof p.mt === "number") setMt(p.mt);
+        if (typeof p.mb === "number") setMb(p.mb);
+        if (typeof p.pageStart === "number") setPageStart(p.pageStart);
+        if (typeof p.footer === "boolean") setFooter(p.footer);
+        if (p.sigMode === "none" || p.sigMode === "image") setSigMode(p.sigMode);
+        if (p.ksPos === "" || p.ksPos === "sejajar" || p.ksPos === "bawah-tengah") setKsPos(p.ksPos);
+        if (p.waliNameMode === "show" || p.waliNameMode === "blank") setWaliNameMode(p.waliNameMode);
+        if (p.nipMode === "hide" || p.nipMode === "show") setNipMode(p.nipMode);
+        if (p.watermark === "none" || p.watermark === "logo") setWatermark(p.watermark);
+      }
+    } catch { /* ignore */ }
+    setPrefsLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!prefsLoaded) return;
+    try {
+      window.localStorage.setItem("eraporpk_print_prefs_v1", JSON.stringify({
+        paper, format, ml, mr, mt, mb, pageStart, footer, sigMode, ksPos, waliNameMode, nipMode, watermark
+      }));
+    } catch { /* ignore */ }
+  }, [prefsLoaded, paper, format, ml, mr, mt, mb, pageStart, footer, sigMode, ksPos, waliNameMode, nipMode, watermark]);
+
+  useEffect(() => {
+    if (!previewModal) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setPreviewModal(null); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [previewModal]);
+
+  function applyPreset(preset: "f4" | "a4" | "binding" | "reset") {
+    if (preset === "f4" || preset === "reset") {
+      setPaper("f4"); setFormat("archive"); setMl(15); setMr(15); setMt(15); setMb(10);
+      setPageStart(1); setFooter(true); setKsPos(preset === "f4" ? "bawah-tengah" : ""); setWatermark("logo");
+    } else if (preset === "a4") {
+      setPaper("a4"); setMl(12); setMr(12); setMt(12); setMb(10);
+      setFooter(true); setKsPos("sejajar"); setWatermark("logo");
+    } else if (preset === "binding") {
+      setPaper("f4"); setMl(22); setMr(12); setMt(15); setMb(12);
+      setFooter(false); setKsPos("bawah-tengah"); setWatermark("logo");
+    }
+  }
+  const [docSubType, setDocSubType] = useState<"certificate" | "induk" | "active-letter">("certificate");
+  const [certMode, setCertMode] = useState<"rank" | "achievement" | "all">("rank");
+  const [certTitle, setCertTitle] = useState("");
+  const [certNote, setCertNote] = useState("");
+  const [letterNo, setLetterNo] = useState("");
+  const [letterPurpose, setLetterPurpose] = useState("");
   const canGenerate = ["admin", "wali", "kepala"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
   const canEditReportDate = data.user.role === "admin";
   const activeSubjectIds = new Set(activeSubjects.map(s => s.id));
@@ -67,11 +130,37 @@ export function PrintCenterPanel({
     .filter(s => !search.trim() || `${s.name} ${s.nisn} ${s.nis}`.toLowerCase().includes(search.trim().toLowerCase()));
   const classSubjects = (selectedClass ? mappedSubjects(activeSubjects, selectedClass, data.classMappings[selectedClass.id]) : [...activeSubjects])
     .sort((a, b) => (a.order ?? 999) - (b.order ?? 999) || ((a.reportName || a.name).localeCompare(b.reportName || b.name, "id")));
-  const publishedIdSet = new Set(activeReports.filter(r => r.status === "PUBLISHED").map(r => r.studentId));
+  const publishedIdSet = useMemo(() => new Set(activeReports.filter(r => r.status === "PUBLISHED").map(r => r.studentId)), [activeReports]);
+  const readinessByStudent = useMemo(() => {
+    const map = new Map<string, { filledCount: number; hasNote: boolean; hasNisn: boolean; readyToPublish: boolean; isPublished: boolean }>();
+    for (const st of allClassStudents) {
+      const isPublished = publishedIdSet.has(st.id);
+      const filledCount = classSubjects.filter(m => {
+        const g = data.grades.find(item => item.studentId === st.id && item.subjectId === m.id && item.semester === semester);
+        return g?.score != null && !!g.description.trim();
+      }).length;
+      const hasNote = Boolean(data.homeroom.find(h => h.studentId === st.id && h.semester === semester)?.note?.trim());
+      const hasNisn = Boolean(st.nisn);
+      const readyToPublish = classSubjects.length > 0 && filledCount === classSubjects.length && hasNote && hasNisn;
+      map.set(st.id, { filledCount, hasNote, hasNisn, readyToPublish, isPublished });
+    }
+    return map;
+  }, [allClassStudents, classSubjects, data.grades, data.homeroom, publishedIdSet, semester]);
+
+  const readyInClassCount = useMemo(
+    () => allClassStudents.filter(s => { const r = readinessByStudent.get(s.id); return r && !r.isPublished && r.readyToPublish; }).length,
+    [allClassStudents, readinessByStudent]
+  );
+  const incompleteInClassCount = useMemo(
+    () => allClassStudents.filter(s => { const r = readinessByStudent.get(s.id); return r && !r.isPublished && !r.readyToPublish; }).length,
+    [allClassStudents, readinessByStudent]
+  );
+
   const reportFilteredStudents = classStudents.filter(s => {
-    const isPub = publishedIdSet.has(s.id);
-    if (reportStatusFilter === "published") return isPub;
-    if (reportStatusFilter === "draft") return !isPub;
+    const r = readinessByStudent.get(s.id);
+    if (reportStatusFilter === "published") return Boolean(r?.isPublished);
+    if (reportStatusFilter === "ready") return Boolean(r && !r.isPublished && r.readyToPublish);
+    if (reportStatusFilter === "incomplete") return Boolean(r && !r.isPublished && !r.readyToPublish);
     return true;
   });
   const rosterPagination = useTablePagination(mode === "report" ? reportFilteredStudents : classStudents, 25);
@@ -108,7 +197,9 @@ export function PrintCenterPanel({
     leger: { title: "Leger Nilai Rapor", desc: "Pratinjau matriks leger per kelas, cetak PDF, atau unduh Excel sesuai pengaturan kertas dan tanda tangan.", docType: "leger" },
     supplement: { title: "Cetak Pelengkap Nilai Rapor Siswa", desc: "Atur kertas, margin, tanda tangan, dan kelola dokumen pelengkap rapor 5 halaman per peserta didik atau per kelas.", docType: "cover" },
     report: { title: "Cetak Nilai Rapor Siswa", desc: "Atur ukuran kertas, margin, halaman pertama, dan tanda tangan lalu pratinjau, generate, atau cetak PDF rapor langsung.", docType: "report" },
-    receipt: { title: "Cetak Tanda Terima Rapor", desc: "Cetak daftar tanda terima rapor untuk serah terima dokumen rapor per rombel.", docType: "receipt" }
+    receipt: { title: "Cetak Tanda Terima Rapor", desc: "Cetak daftar tanda terima rapor untuk serah terima dokumen rapor per rombel.", docType: "receipt" },
+    midterm: { title: "Cetak Rapor Tengah Semester (PTS)", desc: "Pratinjau dan cetak laporan hasil Penilaian Tengah Semester (PTS) per rombel atau per warga belajar.", docType: "midterm" },
+    documents: { title: "Piagam & Dokumen Pendukung", desc: "Cetak piagam penghargaan/prestasi, lembar Buku Induk warga belajar, dan Surat Keterangan Aktif Belajar siap cetak.", docType: "certificate" }
   };
 
   const meta = headingMeta[mode];
@@ -172,6 +263,432 @@ export function PrintCenterPanel({
       const noPhoto = classStudents.filter(s => !s.photo).length;
       if (noPhoto > 0) prePrintIssues.push(`${noPhoto} siswa belum memiliki pas foto 3×4 (akan dicetak kotak kosong)`);
     }
+  }
+
+  if (mode === "documents") {
+    const classSubjectIds = new Set(classSubjects.map(s => s.id));
+    const avgByStudent = new Map<string, number>();
+    for (const st of allClassStudents) {
+      const latestPub = activeReports.filter(r => r.studentId === st.id && r.status === "PUBLISHED").sort((a, b) => b.revision - a.revision)[0];
+      const scores = latestPub
+        ? latestPub.snapshot.grades.map(g => g.score).filter((v): v is number => v !== null)
+        : data.grades
+            .filter(g => g.studentId === st.id && g.semester === semester && classSubjectIds.has(g.subjectId) && g.score !== null)
+            .map(g => g.score as number);
+      if (scores.length) avgByStudent.set(st.id, scores.reduce((a, b) => a + b, 0) / scores.length);
+    }
+    const rankedList = [...avgByStudent.entries()].sort((a, b) => b[1] - a[1]);
+    const rankByStudent = new Map<string, number>();
+    let lastRank = 0;
+    rankedList.forEach(([sid, val], idx) => {
+      const rank = idx === 0 ? 1 : (val === rankedList[idx - 1][1] ? lastRank : idx + 1);
+      lastRank = rank;
+      rankByStudent.set(sid, rank);
+    });
+    const docExtraParams = (studentId?: string) => {
+      const extra: Record<string, string> = { type: docSubType };
+      if (studentId) extra.student = studentId;
+      else if (effectiveClassId) extra.classroom = effectiveClassId;
+      if (docSubType === "certificate") {
+        extra.certMode = studentId ? "all" : certMode;
+        if (certTitle.trim()) extra.certTitle = certTitle.trim();
+        if (certNote.trim()) extra.certNote = certNote.trim();
+      } else if (docSubType === "active-letter") {
+        if (letterNo.trim()) extra.letterNo = letterNo.trim();
+        if (letterPurpose.trim()) extra.letterPurpose = letterPurpose.trim();
+      }
+      return buildParams(extra);
+    };
+    const docLabel = docSubType === "certificate" ? "Piagam" : docSubType === "induk" ? "Buku Induk" : "Surat Aktif";
+    return (
+      <div className="stack">
+        <section className="card">
+          <div className="card-heading">
+            <div>
+              <h2 style={{ letterSpacing: "0.02em", textTransform: "uppercase", fontSize: "14px" }}>
+                Piagam &amp; Dokumen Pendukung Siap Cetak
+              </h2>
+              <p>Buat dan cetak Piagam Penghargaan/Prestasi (landscape), Lembar Buku Induk lintas semester, dan Surat Keterangan Aktif Belajar.</p>
+            </div>
+          </div>
+          <div className="form-panel">
+            <div className="subtab-bar" style={{ marginBottom: 12 }}>
+              <button type="button" className={`subtab-btn ${docSubType === "certificate" ? "active" : ""}`} onClick={() => setDocSubType("certificate")}>
+                <Award size={14} />Piagam Penghargaan / Prestasi
+              </button>
+              <button type="button" className={`subtab-btn ${docSubType === "induk" ? "active" : ""}`} onClick={() => setDocSubType("induk")}>
+                <BookOpen size={14} />Buku Induk Warga Belajar
+              </button>
+              <button type="button" className={`subtab-btn ${docSubType === "active-letter" ? "active" : ""}`} onClick={() => setDocSubType("active-letter")}>
+                <FileCheck2 size={14} />Surat Keterangan Aktif Belajar
+              </button>
+            </div>
+
+            <div className="supplement-class-row">
+              <label style={{ flex: "1 1 260px" }}>
+                Pilih Kelas :
+                <select value={effectiveClassId} onChange={e => { setClassroom(e.target.value); setSearch(""); }}>
+                  {activeClasses.map(c => (
+                    <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
+                  ))}
+                  {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
+                </select>
+              </label>
+              <div className="button-group" style={{ alignSelf: "flex-end" }}>
+                {hasRoster && classStudents.length <= 100 && (
+                  <a className="button primary" href={`/api/pdf?${docExtraParams()}`}>
+                    <Download size={15} />Unduh PDF {docLabel} Rombel
+                  </a>
+                )}
+                {hasRoster && (
+                  <a className="button secondary" target="_blank" href={`/cetak?${docExtraParams()}`}>
+                    <Printer size={15} />Pratinjau / Cetak Rombel
+                  </a>
+                )}
+                <button type="button" className="button secondary" onClick={() => setShowPrintSettings(v => !v)}>
+                  <SlidersHorizontal size={15} />{showPrintSettings ? "Sembunyikan Pengaturan" : "Pengaturan Cetak"}
+                </button>
+              </div>
+            </div>
+
+            {docSubType === "certificate" && (
+              <div className="supplement-settings-row" style={{ marginTop: 12 }}>
+                <label>
+                  Cakupan Cetak Rombel:
+                  <select value={certMode} onChange={e => setCertMode(e.target.value as "rank" | "achievement" | "all")}>
+                    <option value="rank">Peringkat 1–3 Kelas</option>
+                    <option value="achievement">Siswa dengan Catatan Prestasi</option>
+                    <option value="all">Semua Siswa di Rombel</option>
+                  </select>
+                </label>
+                <label style={{ flex: "1 1 200px" }}>
+                  Judul Piagam (Opsional):
+                  <input value={certTitle} maxLength={120} placeholder="Default: PIAGAM PENGHARGAAN" onChange={e => setCertTitle(e.target.value)} />
+                </label>
+                <label style={{ flex: "2 1 280px" }}>
+                  Keterangan / Kutipan Piagam (Opsional):
+                  <input value={certNote} maxLength={300} placeholder="Kosongkan untuk teks otomatis dari peringkat / prestasi wali" onChange={e => setCertNote(e.target.value)} />
+                </label>
+              </div>
+            )}
+
+            {docSubType === "active-letter" && (
+              <div className="supplement-settings-row" style={{ marginTop: 12 }}>
+                <label style={{ flex: "1 1 220px" }}>
+                  Nomor Surat (Opsional):
+                  <input value={letterNo} maxLength={80} placeholder="Contoh: 042/PKBM-CI/XII/2026" onChange={e => setLetterNo(e.target.value)} />
+                </label>
+                <label style={{ flex: "2 1 300px" }}>
+                  Keperluan Surat (Opsional):
+                  <input value={letterPurpose} maxLength={240} placeholder="Contoh: pengajuan bantuan pendidikan / administrasi" onChange={e => setLetterPurpose(e.target.value)} />
+                </label>
+              </div>
+            )}
+
+            {showPrintSettings && (
+              <div className="supplement-settings-row" style={{ marginTop: 12 }}>
+                <label>
+                  Ukuran Kertas:
+                  <select value={paper} onChange={e => setPaper(e.target.value as "a4" | "f4" | "letter")}>
+                    <option value="a4">A4</option>
+                    <option value="f4">F4 / Folio</option>
+                    <option value="letter">Letter</option>
+                  </select>
+                </label>
+                <label>
+                  Tanda Tangan Kepala:
+                  <select value={sigMode} onChange={e => setSigMode(e.target.value as "none" | "image")}>
+                    <option value="none">Tanpa Gambar TTD</option>
+                    <option value="image">Dengan Gambar TTD</option>
+                  </select>
+                </label>
+                <label>
+                  Tampil NIP:
+                  <select value={nipMode} onChange={e => setNipMode(e.target.value as "hide" | "show")}>
+                    <option value="hide">Tanpa NIP</option>
+                    <option value="show">Tampilkan NIP</option>
+                  </select>
+                </label>
+                <label>
+                  Watermark Logo:
+                  <select value={watermark} onChange={e => setWatermark(e.target.value as "none" | "logo")}>
+                    <option value="logo">Tampilkan</option>
+                    <option value="none">Tanpa Watermark</option>
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="supplement-toolbar">
+            <div className="search-field" style={{ maxWidth: 320 }}>
+              <Search size={15} />
+              <input
+                aria-label="Cari siswa"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Cari nama siswa, NISN, atau NIS..."
+              />
+            </div>
+          </div>
+          {classStudents.length ? (
+            <>
+              <div className="table-scroll">
+                <table className="responsive-table ta-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 52 }}>No</th>
+                      <th>Nama Warga Belajar</th>
+                      <th>NISN / NIS</th>
+                      <th style={{ width: 120 }}>Rata-rata / Rank</th>
+                      <th>Catatan Prestasi</th>
+                      <th style={{ width: 220 }}>Cetak {docLabel}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rosterPagination.paged.map((st, idx) => {
+                      const avg = avgByStudent.get(st.id);
+                      const rank = rankByStudent.get(st.id);
+                      const hr = data.homeroom.find(h => h.studentId === st.id && h.semester === semester);
+                      return (
+                        <tr key={st.id}>
+                          <td data-label="No" className="muted">{rosterPagination.startIdx + idx + 1}</td>
+                          <td data-label="Nama"><strong>{st.name}</strong></td>
+                          <td data-label="NISN / NIS" className="muted">{st.nisn || "—"} / {st.nis || "—"}</td>
+                          <td data-label="Rata-rata / Rank">
+                            {avg !== undefined ? (
+                              <span className={`badge ${rank && rank <= 3 ? "green" : "blue"}`}>
+                                {avg.toFixed(2)}{rank ? ` · #${rank}` : ""}
+                              </span>
+                            ) : (
+                              <span className="muted">—</span>
+                            )}
+                          </td>
+                          <td data-label="Catatan Prestasi" className="description-cell">
+                            {hr?.achievement?.trim() || <span className="muted">—</span>}
+                          </td>
+                          <td data-label={`Cetak ${docLabel}`}>
+                            <div className="row-actions">
+                              <a className="button tiny secondary" target="_blank" href={`/cetak?${docExtraParams(st.id)}`}>
+                                <Printer size={13} />Pratinjau
+                              </a>
+                              <a className="button tiny primary" href={`/api/pdf?${docExtraParams(st.id)}`}>
+                                <Download size={13} />PDF
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <TablePaginationBar
+                total={rosterPagination.total}
+                page={rosterPagination.page}
+                pageSize={rosterPagination.pageSize}
+                onPageChange={rosterPagination.setPage}
+                onPageSizeChange={rosterPagination.setPageSize}
+                label="siswa"
+              />
+            </>
+          ) : (
+            <div className="empty">
+              <div className="empty-icon"><Users size={26} strokeWidth={1.5} /></div>
+              <h3>Belum Ada Warga Belajar</h3>
+              <p>Pilih rombel yang memiliki warga belajar untuk mencetak piagam atau dokumen pendukung.</p>
+            </div>
+          )}
+        </section>
+      </div>
+    );
+  }
+
+  if (mode === "midterm") {
+    const allMidterm = (data.midtermGrades || []).filter(g => g.semester === semester);
+    const classSubjectIds = new Set(classSubjects.map(s => s.id));
+    const filledForStudent = (studentId: string) =>
+      allMidterm.filter(g => g.studentId === studentId && classSubjectIds.has(g.subjectId) && g.score !== null).length;
+    const avgForStudent = (studentId: string) => {
+      const nums = allMidterm
+        .filter(g => g.studentId === studentId && classSubjectIds.has(g.subjectId) && g.score !== null)
+        .map(g => g.score as number);
+      return nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(2) : "—";
+    };
+    const totalStudentsWithMidterm = allClassStudents.filter(s => filledForStudent(s.id) > 0).length;
+    return (
+      <div className="stack">
+        <section className="card">
+          <div className="card-heading">
+            <div>
+              <h2 style={{ letterSpacing: "0.02em", textTransform: "uppercase", fontSize: "14px" }}>
+                Cetak Rapor Tengah Semester (PTS)
+              </h2>
+              <p>Laporan kemajuan tengah semester terpisah dari rapor akhir; nilai PTS tidak mengubah nilai rapor akhir maupun snapshot terbit.</p>
+            </div>
+          </div>
+          <div className="form-panel">
+            <div className="supplement-class-row">
+              <label style={{ flex: "1 1 280px" }}>
+                Pilih Kelas :
+                <select value={effectiveClassId} onChange={e => { setClassroom(e.target.value); setSearch(""); }}>
+                  {activeClasses.map(c => (
+                    <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
+                  ))}
+                  {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
+                </select>
+              </label>
+              <div className="button-group" style={{ alignSelf: "flex-end" }}>
+                {hasRoster && classStudents.length <= 100 && (
+                  <a className="button primary" href={`/api/pdf?${buildParams({ type: "midterm", classroom: effectiveClassId })}`}>
+                    <Download size={15} />Unduh PDF PTS Rombel
+                  </a>
+                )}
+                {hasRoster && (
+                  <a className="button secondary" target="_blank" href={`/cetak?${buildParams({ type: "midterm", classroom: effectiveClassId })}`}>
+                    <Printer size={15} />Pratinjau / Cetak Rombel
+                  </a>
+                )}
+                <button type="button" className="button secondary" onClick={() => setShowPrintSettings(v => !v)}>
+                  <SlidersHorizontal size={15} />{showPrintSettings ? "Sembunyikan Pengaturan" : "Pengaturan Cetak"}
+                </button>
+              </div>
+            </div>
+            <div className="field-note" style={{ marginTop: 10 }}>
+              <strong>{selectedClass?.name || "—"}</strong> · {allClassStudents.length} siswa · {classSubjects.length} mapel · {totalStudentsWithMidterm} siswa memiliki nilai PTS terisi.
+            </div>
+
+            {showPrintSettings && (
+              <div className="supplement-settings-row" style={{ marginTop: 12 }}>
+                <label>
+                  Ukuran Kertas:
+                  <select value={paper} onChange={e => setPaper(e.target.value as "a4" | "f4" | "letter")}>
+                    <option value="a4">A4</option>
+                    <option value="f4">F4 / Folio</option>
+                    <option value="letter">Letter</option>
+                  </select>
+                </label>
+                <label>
+                  Margin Kiri (mm):
+                  <input type="number" min={5} max={50} value={ml} onChange={e => setMl(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                </label>
+                <label>
+                  Margin Kanan (mm):
+                  <input type="number" min={5} max={50} value={mr} onChange={e => setMr(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                </label>
+                <label>
+                  Margin Atas (mm):
+                  <input type="number" min={5} max={50} value={mt} onChange={e => setMt(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                </label>
+                <label>
+                  Margin Bawah (mm):
+                  <input type="number" min={5} max={50} value={mb} onChange={e => setMb(Math.min(50, Math.max(5, Number(e.target.value) || 0)))} />
+                </label>
+                <label>
+                  Tanda Tangan Kepala:
+                  <select value={sigMode} onChange={e => setSigMode(e.target.value as "none" | "image")}>
+                    <option value="none">Tanpa Gambar TTD</option>
+                    <option value="image">Dengan Gambar TTD</option>
+                  </select>
+                </label>
+                <label>
+                  Posisi Kepala PKBM:
+                  <select value={ksPos} onChange={e => setKsPos(e.target.value as "sejajar" | "bawah-tengah" | "")}>
+                    <option value="">Default Pengaturan</option>
+                    <option value="bawah-tengah">2 Baris (Tengah Bawah)</option>
+                    <option value="sejajar">Sejajar 3 Kolom</option>
+                  </select>
+                </label>
+                <label>
+                  Tampil NIP:
+                  <select value={nipMode} onChange={e => setNipMode(e.target.value as "hide" | "show")}>
+                    <option value="hide">Tanpa NIP</option>
+                    <option value="show">Tampilkan NIP</option>
+                  </select>
+                </label>
+              </div>
+            )}
+          </div>
+        </section>
+
+        <section className="card">
+          <div className="supplement-toolbar">
+            <div className="search-field" style={{ maxWidth: 320 }}>
+              <Search size={15} />
+              <input
+                aria-label="Cari siswa"
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Cari nama siswa, NISN, atau NIS..."
+              />
+            </div>
+          </div>
+          {classStudents.length ? (
+            <>
+              <div className="table-scroll">
+                <table className="responsive-table ta-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 52 }}>No</th>
+                      <th>Nama Warga Belajar</th>
+                      <th>NISN / NIS</th>
+                      <th style={{ width: 140 }}>Mapel PTS Terisi</th>
+                      <th style={{ width: 110 }}>Rata-rata</th>
+                      <th style={{ width: 220 }}>Aksi Cetak</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rosterPagination.paged.map((st, idx) => {
+                      const filled = filledForStudent(st.id);
+                      const avg = avgForStudent(st.id);
+                      return (
+                        <tr key={st.id}>
+                          <td data-label="No" className="muted">{rosterPagination.startIdx + idx + 1}</td>
+                          <td data-label="Nama"><strong>{st.name}</strong></td>
+                          <td data-label="NISN / NIS" className="muted">{st.nisn || "—"} / {st.nis || "—"}</td>
+                          <td data-label="Mapel PTS Terisi">
+                            <span className={`badge ${filled > 0 && filled >= classSubjects.length ? "green" : filled > 0 ? "blue" : "amber"}`}>
+                              {filled}/{classSubjects.length} mapel
+                            </span>
+                          </td>
+                          <td data-label="Rata-rata"><strong>{avg}</strong></td>
+                          <td data-label="Aksi Cetak">
+                            <div className="row-actions">
+                              <a className="button tiny secondary" target="_blank" href={`/cetak?${buildParams({ type: "midterm", student: st.id })}`}>
+                                <Printer size={13} />Pratinjau
+                              </a>
+                              <a className="button tiny primary" href={`/api/pdf?${buildParams({ type: "midterm", student: st.id })}`}>
+                                <Download size={13} />PDF PTS
+                              </a>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+              <TablePaginationBar
+                total={rosterPagination.total}
+                page={rosterPagination.page}
+                pageSize={rosterPagination.pageSize}
+                onPageChange={rosterPagination.setPage}
+                onPageSizeChange={rosterPagination.setPageSize}
+                label="siswa"
+              />
+            </>
+          ) : (
+            <div className="empty">
+              <div className="empty-icon"><Users size={26} strokeWidth={1.5} /></div>
+              <h3>Belum Ada Warga Belajar</h3>
+              <p>Pilih rombel yang memiliki warga belajar untuk mencetak Rapor Tengah Semester (PTS).</p>
+            </div>
+          )}
+        </section>
+      </div>
+    );
   }
 
   if (mode === "supplement") {
@@ -413,8 +930,29 @@ export function PrintCenterPanel({
 
   if (mode === "report") {
     const paperLabel = paper === "a4" ? "A4" : paper === "f4" ? "F4" : "Letter";
-    const ksLabel = !ksPos ? "TTD sesuai format rapor" : ksPos === "bawah-tengah" ? "TTD Kepala bawah tengah" : "TTD sejajar";
+    const ksLabel = !ksPos ? "TTD default" : ksPos === "bawah-tengah" ? "TTD 2 baris" : "TTD sejajar";
     const isSingleClassWali = activeClasses.length === 1 && (data.user.role === "wali" || data.user.role === "tutor");
+    const pubPct = allClassStudents.length ? Math.round((publishedInClass.length / allClassStudents.length) * 100) : 0;
+    const validSelectedIds = selectedIds.filter(id => allClassStudents.some(s => s.id === id));
+    const selectedUnpublished = validSelectedIds.filter(id => !publishedIdSet.has(id));
+    const pageStudentIds = rosterPagination.paged.map(s => s.id);
+    const allPageSelected = pageStudentIds.length > 0 && pageStudentIds.every(id => validSelectedIds.includes(id));
+
+    async function publishSelected() {
+      if (!selectedUnpublished.length || batchPublishing) return;
+      setBatchPublishing(true);
+      try {
+        let ok = 0;
+        for (const sid of selectedUnpublished) {
+          const success = await onAct({ action: "generate-report", studentId: sid });
+          if (success) ok++;
+        }
+        if (ok > 0) setSelectedIds([]);
+      } finally {
+        setBatchPublishing(false);
+      }
+    }
+
     return (
       <div className="stack print-reports-view">
         {canEditReportDate && reportTab === "calendar" ? (
@@ -423,7 +961,7 @@ export function PrintCenterPanel({
               <span className="muted" style={{ fontSize: 12.5 }}>
                 <strong>Pengaturan Admin:</strong> Tanggal penerbitan rapor &amp; ringkasan kesiapan semester {semester}.
               </span>
-              <button type="button" className="button secondary" onClick={() => setReportTab("print")}>
+              <button type="button" className="button tiny secondary" onClick={() => setReportTab("print")}>
                 <Printer size={14} />Kembali ke Cetak Rapor
               </button>
             </div>
@@ -472,7 +1010,7 @@ export function PrintCenterPanel({
                   </div>
                 </div>
                 <div className="table-scroll">
-                  <table className="responsive-table ta-table">
+                  <table className="responsive-table ta-table users-compact-table">
                     <thead>
                       <tr><th>Paket</th><th>Rombel</th><th>Warga</th><th>Mapel</th><th>Acuan CP</th></tr>
                     </thead>
@@ -505,103 +1043,134 @@ export function PrintCenterPanel({
           </>
         ) : (
           <section className="card">
-            {/* Header Tunggal Ultra-Simpel */}
-            <div className="print-top-bar">
-              <div className="print-top-left">
-                <div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
-                    {isSingleClassWali && selectedClass ? (
-                      <strong style={{ fontSize: 15 }}>
-                        {selectedClass.name} <span className="badge blue" style={{ marginLeft: 4 }}>Paket {selectedClass.program}</span>
-                      </strong>
-                    ) : (
-                      <label className="print-class-picker">
-                        <select
-                          aria-label="Pilih Kelas"
-                          value={effectiveClassId}
-                          onChange={e => { setClassroom(e.target.value); setSearch(""); setReportStatusFilter("all"); }}
-                        >
-                          {activeClasses.map(c => (
-                            <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
-                          ))}
-                          {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
-                        </select>
-                      </label>
-                    )}
-                    <span className={`ta-pill with-dot ${allClassStudents.length > 0 && draftInClassCount === 0 ? "green" : "amber"}`}>
-                      <i />
-                      {publishedInClass.length}/{allClassStudents.length} terbit
-                    </span>
-                  </div>
-                  <small className="muted" style={{ display: "block", marginTop: 4, fontSize: 11.5 }}>
-                    {paperLabel} · Margin {ml}/{mr}/{mt}/{mb} mm · {ksLabel} · Tanggal rapor {data.institution.reportDate || "—"}
-                    {prePrintIssues.length > 0 ? ` · Perhatian: ${prePrintIssues.join(", ")}` : ""}
-                  </small>
+            {/* Compact Pro Header Bar */}
+            <div className="pr-top-strip">
+              <div className="pr-top-row">
+                <div className="pr-class-group">
+                  {isSingleClassWali && selectedClass ? (
+                    <strong style={{ fontSize: 15 }}>
+                      {selectedClass.name} <span className="badge blue" style={{ marginLeft: 4 }}>Paket {selectedClass.program}</span>
+                    </strong>
+                  ) : (
+                    <select
+                      aria-label="Pilih Kelas"
+                      value={effectiveClassId}
+                      onChange={e => { setClassroom(e.target.value); setSearch(""); setReportStatusFilter("all"); setSelectedIds([]); }}
+                    >
+                      {activeClasses.map(c => (
+                        <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
+                      ))}
+                      {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
+                    </select>
+                  )}
+                  <span className={`ta-pill with-dot ${allClassStudents.length > 0 && draftInClassCount === 0 ? "green" : "amber"}`}>
+                    <i />{publishedInClass.length}/{allClassStudents.length} terbit
+                  </span>
+                </div>
+
+                <div className="button-group">
+                  {canGenerate && selectedClass && draftInClassCount > 0 && (
+                    <button
+                      type="button"
+                      className="button tiny primary"
+                      disabled={busy || batchPublishing}
+                      onClick={() => void onAct({ action: "batch-generate-reports", classroomId: selectedClass.id }, `Rapor rombel ${selectedClass.name} berhasil diterbitkan & siap dicetak.`)}
+                    >
+                      <CheckCircle2 size={14} />Terbitkan Kelas ({draftInClassCount})
+                    </button>
+                  )}
+                  {publishedInClass.length > 0 ? (
+                    <>
+                      <a
+                        className={`button tiny ${!canGenerate || draftInClassCount === 0 ? "primary" : "secondary"}`}
+                        href={`/api/pdf?${buildParams({ type: "report", classroom: effectiveClassId })}`}
+                      >
+                        <Download size={14} />PDF Kelas ({publishedInClass.length})
+                      </a>
+                      <button
+                        type="button"
+                        className="button tiny secondary"
+                        onClick={() => setPreviewModal({
+                          title: `Pratinjau Rapor Kelas ${selectedClass?.name || ""}`,
+                          previewUrl: `/cetak?${buildParams({ type: "report", classroom: effectiveClassId })}`,
+                          pdfUrl: `/api/pdf?${buildParams({ type: "report", classroom: effectiveClassId })}`
+                        })}
+                      >
+                        <Eye size={14} />Pratinjau
+                      </button>
+                    </>
+                  ) : hasRoster ? (
+                    <button
+                      type="button"
+                      className="button tiny secondary"
+                      onClick={() => setPreviewModal({
+                        title: `Pratinjau Draf Kelas ${selectedClass?.name || ""}`,
+                        previewUrl: `/cetak?${buildParams({ type: "report", classroom: effectiveClassId, preview: "1" })}`,
+                        pdfUrl: `/api/pdf?${buildParams({ type: "report", classroom: effectiveClassId, preview: "1" })}`
+                      })}
+                    >
+                      <Eye size={14} />Pratinjau Kelas
+                    </button>
+                  ) : null}
+                  <button
+                    type="button"
+                    className={`button tiny secondary ${showPrintSettings ? "is-open" : ""}`}
+                    aria-expanded={showPrintSettings}
+                    onClick={() => setShowPrintSettings(v => !v)}
+                    title="Atur ukuran kertas, margin, preset cetak, dan posisi tanda tangan"
+                  >
+                    <SlidersHorizontal size={13} />Kertas &amp; TTD
+                    {showPrintSettings ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+                  </button>
+                  {canEditReportDate && (
+                    <button
+                      type="button"
+                      className="button tiny secondary"
+                      onClick={() => setReportTab("calendar")}
+                      title="Atur tanggal rapor & kesiapan semester (khusus Admin)"
+                    >
+                      <Calendar size={13} />Tanggal Rapor &amp; Kesiapan Semester
+                    </button>
+                  )}
                 </div>
               </div>
 
-              <div className="button-group">
-                {canGenerate && selectedClass && draftInClassCount > 0 && (
-                  <button
-                    type="button"
-                    className="button primary"
-                    disabled={busy}
-                    onClick={() => void onAct({ action: "batch-generate-reports", classroomId: selectedClass.id }, `Rapor rombel ${selectedClass.name} berhasil diterbitkan & siap dicetak.`)}
-                  >
-                    <CheckCircle2 size={15} />Terbitkan ({draftInClassCount})
-                  </button>
-                )}
-                {publishedInClass.length > 0 ? (
-                  <>
-                    <a
-                      className={`button ${!canGenerate || draftInClassCount === 0 ? "primary" : "secondary"}`}
-                      href={`/api/pdf?${buildParams({ type: "report", classroom: effectiveClassId })}`}
-                    >
-                      <Download size={15} />PDF Kelas ({publishedInClass.length})
-                    </a>
-                    <a
-                      className="button secondary"
-                      target="_blank"
-                      href={`/cetak?${buildParams({ type: "report", classroom: effectiveClassId })}`}
-                    >
-                      <Printer size={15} />Cetak
-                    </a>
-                  </>
-                ) : (
-                  <a
-                    className="button secondary"
-                    target="_blank"
-                    href={`/cetak?${buildParams({ type: "report", classroom: effectiveClassId, preview: "1" })}`}
-                  >
-                    <Printer size={15} />Pratinjau Kelas
-                  </a>
-                )}
-                <button
-                  type="button"
-                  className={`button secondary ${showPrintSettings ? "is-open" : ""}`}
-                  aria-expanded={showPrintSettings}
-                  onClick={() => setShowPrintSettings(v => !v)}
-                  title="Atur ukuran kertas, margin, dan posisi tanda tangan"
-                >
-                  <SlidersHorizontal size={14} />Kertas &amp; TTD
-                  {showPrintSettings ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                </button>
-                {canEditReportDate && (
-                  <button
-                    type="button"
-                    className="button secondary"
-                    onClick={() => setReportTab("calendar")}
-                    title="Atur tanggal rapor & kesiapan semester (khusus Admin)"
-                  >
-                    <Calendar size={14} />Tanggal Rapor &amp; Kesiapan Semester
-                  </button>
+              {/* Compact Status & Settings Meta Strip */}
+              <div className="pr-meta-strip">
+                <span className="pr-prog-wrap">
+                  <span className="pr-prog-bar"><span style={{ width: `${pubPct}%` }} /></span>
+                  <strong>{pubPct}%</strong>
+                </span>
+                <span>{paperLabel} · {ml}/{mr}/{mt}/{mb} mm · {ksLabel}</span>
+                <span>Tgl rapor: <strong>{data.institution.reportDate || "—"}</strong></span>
+                {prePrintIssues.length > 0 && (
+                  <span className="pr-ready-dot warn" title={prePrintIssues.join(" · ")}>
+                    <AlertTriangle size={11} />{prePrintIssues[0]}{prePrintIssues.length > 1 ? ` (+${prePrintIssues.length - 1})` : ""}
+                  </span>
                 )}
               </div>
             </div>
 
-            {/* Drawer Pengaturan Kertas & TTD (Lipat) */}
+            {/* Collapsible Pro Print Settings Drawer with 1-Click Presets */}
             {showPrintSettings && (
               <div className="print-settings-drawer">
+                <div className="pr-preset-bar">
+                  <span className="muted" style={{ fontSize: 11.5, fontWeight: 700, marginRight: 4 }}>Preset Cepat:</span>
+                  <button type="button" className={`pr-preset-chip ${paper === "f4" && ml === 15 && footer ? "active" : ""}`} onClick={() => applyPreset("f4")}>
+                    Resmi F4 (PKBM)
+                  </button>
+                  <button type="button" className={`pr-preset-chip ${paper === "a4" && ml === 12 ? "active" : ""}`} onClick={() => applyPreset("a4")}>
+                    Hemat A4
+                  </button>
+                  <button type="button" className={`pr-preset-chip ${paper === "f4" && ml === 22 && !footer ? "active" : ""}`} onClick={() => applyPreset("binding")}>
+                    Penjilidan (Margin Kiri 22mm)
+                  </button>
+                  <button type="button" className="pr-preset-chip" onClick={() => applyPreset("reset")} title="Kembalikan ke pengaturan awal">
+                    <RotateCcw size={11} style={{ verticalAlign: "-1px", marginRight: 3 }} />Reset
+                  </button>
+                  <small className="muted" style={{ marginLeft: "auto", fontSize: 11 }}>Pengaturan tersimpan otomatis</small>
+                </div>
+
                 <div className="print-settings-section">
                   <span className="eyebrow">KERTAS, MARGIN &amp; HALAMAN</span>
                   <div className="print-settings-grid">
@@ -662,7 +1231,7 @@ export function PrintCenterPanel({
                     </label>
                     <label>
                       Posisi Tanda Tangan KS
-                      <select value={ksPos} onChange={e => setKsPos(e.target.value as "sejajar" | "bawah-tengah")}>
+                      <select value={ksPos} onChange={e => setKsPos(e.target.value as "sejajar" | "bawah-tengah" | "")}>
                         <option value="">Sesuai format rapor</option>
                         <option value="bawah-tengah">Di Bawah Tengah (Resmi 2 Baris)</option>
                         <option value="sejajar">Sejajar Wali Kelas</option>
@@ -699,36 +1268,27 @@ export function PrintCenterPanel({
               </div>
             )}
 
-            {/* Toolbar Filter & Pencarian dalam Kartu yang Sama */}
+            {/* Compact Filter Chips & Search Toolbar */}
             <div className="users-toolbar">
               <div className="users-toolbar-left">
                 <div className="users-filter-chips" role="group" aria-label="Filter status rapor">
-                  <button
-                    type="button"
-                    className={`users-chip ${reportStatusFilter === "all" ? "active" : ""}`}
-                    onClick={() => setReportStatusFilter("all")}
-                  >
+                  <button type="button" className={`users-chip ${reportStatusFilter === "all" ? "active" : ""}`} onClick={() => setReportStatusFilter("all")}>
                     Semua ({allClassStudents.length})
                   </button>
-                  <button
-                    type="button"
-                    className={`users-chip ${reportStatusFilter === "published" ? "active" : ""}`}
-                    onClick={() => setReportStatusFilter("published")}
-                  >
+                  <button type="button" className={`users-chip ${reportStatusFilter === "published" ? "active" : ""}`} onClick={() => setReportStatusFilter("published")}>
                     Terbit ({publishedInClass.length})
                   </button>
-                  <button
-                    type="button"
-                    className={`users-chip ${draftInClassCount > 0 ? "amber" : ""} ${reportStatusFilter === "draft" ? "active" : ""}`}
-                    onClick={() => setReportStatusFilter("draft")}
-                  >
-                    Belum ({draftInClassCount})
+                  <button type="button" className={`users-chip ${reportStatusFilter === "ready" ? "active" : ""}`} onClick={() => setReportStatusFilter("ready")}>
+                    Siap Terbit ({readyInClassCount})
+                  </button>
+                  <button type="button" className={`users-chip ${incompleteInClassCount > 0 ? "amber" : ""} ${reportStatusFilter === "incomplete" ? "active" : ""}`} onClick={() => setReportStatusFilter("incomplete")}>
+                    Belum Lengkap ({incompleteInClassCount})
                   </button>
                 </div>
               </div>
               <div className="users-toolbar-right">
                 <div className="search-field users-search">
-                  <Search size={15} />
+                  <Search size={14} />
                   <input
                     aria-label="Cari siswa rapor"
                     value={search}
@@ -736,23 +1296,54 @@ export function PrintCenterPanel({
                     placeholder="Cari nama atau NISN…"
                   />
                 </div>
-                <button type="button" className="text-button" onClick={onNavigateReports}>
-                  Progres <ArrowRight size={13} />
+                <button type="button" className="text-button" onClick={onNavigateReports} title="Buka halaman Status & Arsip ZIP">
+                  Progres &amp; ZIP <ArrowRight size={13} />
                 </button>
               </div>
             </div>
 
-            {/* Tabel Siswa Minimalis 4 Kolom */}
+            {/* Selection Batch Action Bar */}
+            {validSelectedIds.length > 0 && (
+              <div className="pr-batch-bar">
+                <span><strong>{validSelectedIds.length}</strong> warga belajar dipilih</span>
+                <div className="button-group">
+                  {canGenerate && selectedUnpublished.length > 0 && (
+                    <button type="button" className="button tiny primary" disabled={busy || batchPublishing} onClick={() => void publishSelected()}>
+                      <CheckCircle2 size={13} />{batchPublishing ? "Menerbitkan…" : `Terbitkan Terpilih (${selectedUnpublished.length})`}
+                    </button>
+                  )}
+                  <button type="button" className="button tiny secondary" onClick={() => setSelectedIds([])}>
+                    Batal Pilihan
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Ultra-Compact 1-Row Table */}
             {reportFilteredStudents.length ? (
               <>
                 <div className="table-scroll">
-                  <table className="responsive-table ta-table">
+                  <table className="responsive-table ta-table users-compact-table">
                     <thead>
                       <tr>
-                        <th style={{ width: 46 }}>No</th>
-                        <th>Siswa</th>
-                        <th style={{ width: 210 }}>Status</th>
-                        <th style={{ textAlign: "right" }}>Aksi</th>
+                        {canGenerate && (
+                          <th style={{ width: 34, textAlign: "center" }}>
+                            <input
+                              type="checkbox"
+                              aria-label="Pilih semua di halaman ini"
+                              checked={allPageSelected}
+                              onChange={e => {
+                                if (e.target.checked) setSelectedIds(prev => [...new Set([...prev, ...pageStudentIds])]);
+                                else setSelectedIds(prev => prev.filter(id => !pageStudentIds.includes(id)));
+                              }}
+                            />
+                          </th>
+                        )}
+                        <th style={{ width: 40 }}>No</th>
+                        <th>Warga Belajar</th>
+                        <th style={{ width: 215 }}>Kelengkapan</th>
+                        <th style={{ width: 120 }}>Status</th>
+                        <th style={{ textAlign: "right", width: 245 }}>Aksi Cetak</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -760,12 +1351,8 @@ export function PrintCenterPanel({
                         const latestPublished = activeReports
                           .filter(r => r.studentId === st.id && r.status === "PUBLISHED")
                           .sort((a, b) => b.revision - a.revision)[0];
-                        const filledCount = classSubjects.filter(m => {
-                          const g = data.grades.find(item => item.studentId === st.id && item.subjectId === m.id && item.semester === semester);
-                          return g?.score != null && !!g.description.trim();
-                        }).length;
-                        const hasNote = Boolean(data.homeroom.find(h => h.studentId === st.id && h.semester === semester)?.note?.trim());
-                        const readyToPublish = classSubjects.length > 0 && filledCount === classSubjects.length && hasNote && Boolean(st.nisn);
+                        const r = readinessByStudent.get(st.id) || { filledCount: 0, hasNote: false, hasNisn: Boolean(st.nisn), readyToPublish: false, isPublished: false };
+                        const checked = validSelectedIds.includes(st.id);
 
                         const previewUrl = latestPublished
                           ? `/cetak?${buildParams({ id: latestPublished.id, type: "report" })}`
@@ -779,57 +1366,79 @@ export function PrintCenterPanel({
 
                         return (
                           <tr key={st.id}>
+                            {canGenerate && (
+                              <td data-label="Pilih" style={{ textAlign: "center" }}>
+                                <input
+                                  type="checkbox"
+                                  aria-label={`Pilih ${st.name}`}
+                                  checked={checked}
+                                  onChange={e => setSelectedIds(prev => e.target.checked ? [...new Set([...prev, st.id])] : prev.filter(id => id !== st.id))}
+                                />
+                              </td>
+                            )}
                             <td data-label="No" className="ta-no-cell">{rosterPagination.startIdx + idx + 1}</td>
-                            <td data-label="Siswa">
-                              <strong className="ta-user-name">{st.name}</strong>
+                            <td data-label="Warga Belajar">
+                              <strong className="uc-name">{st.name}</strong>
                               <small className="cell-sub">NISN {st.nisn || "—"}{st.nis ? ` · NIS ${st.nis}` : ""}</small>
+                            </td>
+                            <td data-label="Kelengkapan">
+                              <div className="pr-ready-dots">
+                                <span className={`pr-ready-dot ${r.filledCount === classSubjects.length && classSubjects.length > 0 ? "ok" : "warn"}`} title="Mapel bernilai & berdeskripsi">
+                                  Mapel {r.filledCount}/{classSubjects.length}
+                                </span>
+                                <span className={`pr-ready-dot ${r.hasNote ? "ok" : "warn"}`} title="Catatan wali kelas">
+                                  {r.hasNote ? "Wali ✓" : "Wali ✕"}
+                                </span>
+                                {!r.hasNisn && <span className="pr-ready-dot warn">NISN ✕</span>}
+                              </div>
                             </td>
                             <td data-label="Status">
                               {latestPublished ? (
                                 <span className="ta-pill with-dot green"><i />Terbit v{latestPublished.revision}</span>
-                              ) : readyToPublish ? (
+                              ) : r.readyToPublish ? (
                                 <span className="ta-pill with-dot blue"><i />Siap terbit</span>
                               ) : (
-                                <span className="ta-pill with-dot amber">
-                                  <i />
-                                  {[
-                                    filledCount < classSubjects.length ? `Mapel ${filledCount}/${classSubjects.length}` : "",
-                                    !hasNote ? "Catatan kosong" : "",
-                                    !st.nisn ? "NISN kosong" : ""
-                                  ].filter(Boolean).join(" · ") || "Belum lengkap"}
-                                </span>
+                                <span className="ta-pill with-dot amber"><i />Draf</span>
                               )}
                             </td>
-                            <td data-label="Aksi" className="ta-actions-cell">
-                              <div className="row-actions" style={{ justifyContent: "flex-end" }}>
+                            <td data-label="Aksi Cetak" className="ta-actions-cell">
+                              <div className="row-actions uc-actions" style={{ justifyContent: "flex-end" }}>
+                                <button
+                                  type="button"
+                                  className="button tiny secondary"
+                                  title="Pratinjau cepat tanpa pindah tab"
+                                  onClick={() => setPreviewModal({ title: `${st.name} · ${selectedClass?.name || ""}`, previewUrl, pdfUrl, completePdfUrl })}
+                                >
+                                  <Eye size={13} />
+                                </button>
                                 {latestPublished ? (
                                   <>
-                                    <a className="button tiny primary" href={pdfUrl}>
+                                    <a className="button tiny primary" href={pdfUrl} title="Unduh PDF Nilai Rapor">
                                       <Download size={13} />PDF
-                                    </a>
-                                    <a className="button tiny secondary" target="_blank" href={previewUrl}>
-                                      <Printer size={13} />Cetak
                                     </a>
                                     {completePdfUrl && (
                                       <a className="button tiny secondary" href={completePdfUrl} title="Unduh Sampul + Identitas + Nilai Rapor">
                                         Lengkap
                                       </a>
                                     )}
+                                    <a className="button tiny secondary" target="_blank" href={previewUrl} title="Buka halaman cetak di tab baru">
+                                      <Printer size={13} />
+                                    </a>
                                   </>
                                 ) : (
                                   <>
                                     {canGenerate && (
                                       <button
                                         type="button"
-                                        className={`button tiny ${readyToPublish ? "primary" : "secondary"}`}
-                                        disabled={busy}
+                                        className={`button tiny ${r.readyToPublish ? "primary" : "secondary"}`}
+                                        disabled={busy || batchPublishing}
                                         onClick={() => void onAct({ action: "generate-report", studentId: st.id }, `Rapor ${st.name} berhasil diterbitkan & siap dicetak.`)}
                                       >
                                         <CheckCircle2 size={13} />Terbitkan
                                       </button>
                                     )}
-                                    <a className="button tiny secondary" target="_blank" href={previewUrl}>
-                                      <Printer size={13} />Pratinjau
+                                    <a className="button tiny secondary" target="_blank" href={previewUrl} title="Buka pratinjau di tab baru">
+                                      <Printer size={13} />
                                     </a>
                                   </>
                                 )}
@@ -858,6 +1467,34 @@ export function PrintCenterPanel({
               </div>
             )}
           </section>
+        )}
+
+        {/* Quick-Preview Modal */}
+        {previewModal && (
+          <div className="pr-preview-backdrop" role="dialog" aria-modal="true" aria-label={previewModal.title} onClick={() => setPreviewModal(null)}>
+            <div className="pr-preview-modal" onClick={e => e.stopPropagation()}>
+              <div className="pr-preview-head">
+                <strong style={{ fontSize: 13.5 }}>{previewModal.title}</strong>
+                <div className="button-group">
+                  <a className="button tiny primary" href={previewModal.pdfUrl}>
+                    <Download size={13} />Unduh PDF
+                  </a>
+                  {previewModal.completePdfUrl && (
+                    <a className="button tiny secondary" href={previewModal.completePdfUrl}>
+                      <FileText size={13} />PDF Lengkap
+                    </a>
+                  )}
+                  <a className="button tiny secondary" target="_blank" href={previewModal.previewUrl}>
+                    <ExternalLink size={13} />Tab Baru
+                  </a>
+                  <button type="button" className="button tiny secondary" onClick={() => setPreviewModal(null)} aria-label="Tutup pratinjau">
+                    <X size={14} />
+                  </button>
+                </div>
+              </div>
+              <iframe src={previewModal.previewUrl} title={previewModal.title} className="pr-preview-frame" />
+            </div>
+          </div>
         )}
       </div>
     );

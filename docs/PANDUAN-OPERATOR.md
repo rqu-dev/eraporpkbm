@@ -60,7 +60,7 @@ Backup menggunakan API online SQLite sehingga konsisten walaupun database memaka
 3. Jalankan:
 
 ```powershell
-npx.cmd tsx scripts/restore.ts backups/erapor-TANGGAL.sqlite --confirm
+npx.cmd tsx scripts/restore.ts backups/eraporpk-TANGGAL.sqlite --confirm
 ```
 
 Script memeriksa integritas dan tabel yang dibutuhkan, menyimpan salinan database lama, serta menghapus sesi lama. WAL/SHM aktif menyebabkan restore ditolak. Setelah restore selesai, mulai aplikasi dan masuk ulang. Jika environment database berbeda, set `DATABASE_PATH` untuk script.

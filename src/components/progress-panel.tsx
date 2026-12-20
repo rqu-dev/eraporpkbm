@@ -1,9 +1,10 @@
 "use client";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowDownToLine, FileSpreadsheet, FileText, GraduationCap, KeyRound, LoaderCircle, Printer, Search, Sparkles, TrendingUp, Users } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
 import { canTeach, mappedSubjects, scoreDisplay } from "@/lib/domain";
 import { compareSubjectOrder } from "@/lib/referensi";
+import { HorizontalCompareChart } from "./charts";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
 type ProgressTab = "leger" | "student";
@@ -12,12 +13,12 @@ function subjectTitle(s: Subject) {
   return (s.reportName || "").trim() || s.name;
 }
 
-function TrendLineSvg({ points }: { points: { label: string; value: number }[] }) {
+function TrendLineSvg({ points, classAvg }: { points: { label: string; value: number }[]; classAvg?: number | null }) {
   if (!points.length) return null;
-  const w = 520;
-  const h = 150;
-  const padX = 38;
-  const padY = 22;
+  const w = 540;
+  const h = 175;
+  const padX = 40;
+  const padY = 24;
   const plotW = w - padX * 2;
   const plotH = h - padY * 2;
   const coords = points.map((p, i) => {
@@ -26,24 +27,56 @@ function TrendLineSvg({ points }: { points: { label: string; value: number }[] }
     return { ...p, x, y };
   });
   const path = coords.map((c, i) => `${i === 0 ? "M" : "L"}${c.x.toFixed(1)} ${c.y.toFixed(1)}`).join(" ");
+  const baselineY = padY + plotH;
+  const areaPath = coords.length > 1
+    ? `${path} L${coords[coords.length - 1].x.toFixed(1)} ${baselineY} L${coords[0].x.toFixed(1)} ${baselineY} Z`
+    : "";
+  const classAvgY = classAvg != null ? padY + plotH - (Math.max(0, Math.min(100, classAvg)) / 100) * plotH : null;
+  const delta = points.length >= 2 ? Math.round((points[points.length - 1].value - points[points.length - 2].value) * 10) / 10 : null;
+
   return (
     <div className="trend-chart-wrap">
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginBottom: 6, fontSize: 12 }}>
+        <div style={{ display: "inline-flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><i className="an-dot" style={{ background: "var(--primary)" }} />Rerata Siswa</span>
+          {classAvg != null && <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><i className="an-dot" style={{ background: "#0ea5e9" }} />Rerata Kelas ({classAvg.toFixed(1)})</span>}
+          <span style={{ display: "inline-flex", alignItems: "center", gap: 5 }}><i className="an-dot" style={{ background: "#d97706" }} />Batas 70</span>
+        </div>
+        {delta !== null && (
+          <span className={`badge ${delta >= 0 ? "green" : "amber"}`}>
+            Tren: {delta >= 0 ? `+${delta.toFixed(1)}` : delta.toFixed(1)} poin
+          </span>
+        )}
+      </div>
       <svg viewBox={`0 0 ${w} ${h}`} className="trend-svg" role="img" aria-label="Grafik perkembangan nilai lintas semester">
+        <defs>
+          <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor="var(--primary)" stopOpacity="0.26" />
+            <stop offset="100%" stopColor="var(--primary)" stopOpacity="0.02" />
+          </linearGradient>
+        </defs>
         {[0, 50, 70, 85, 100].map(v => {
           const y = padY + plotH - (v / 100) * plotH;
           return (
             <g key={v}>
-              <line x1={padX} y1={y} x2={w - padX} y2={y} stroke="var(--border)" strokeDasharray={v === 70 ? "4 3" : undefined} />
-              <text x={padX - 6} y={y + 3} textAnchor="end" fontSize="9.5" fill="var(--muted)">{v}</text>
+              <line x1={padX} y1={y} x2={w - padX} y2={y} stroke={v === 70 ? "#d97706" : "var(--border)"} strokeDasharray={v === 70 ? "4 3" : undefined} strokeOpacity={v === 70 ? 0.8 : 1} />
+              <text x={padX - 6} y={y + 3} textAnchor="end" fontSize="9.5" fill={v === 70 ? "#d97706" : "var(--muted)"}>{v}</text>
             </g>
           );
         })}
-        {coords.length > 1 && <path d={path} fill="none" stroke="var(--primary)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />}
+        {classAvgY !== null && (
+          <g>
+            <line x1={padX} y1={classAvgY} x2={w - padX} y2={classAvgY} stroke="#0ea5e9" strokeDasharray="5 4" strokeWidth="1.4" />
+            <text x={w - padX + 4} y={classAvgY + 3} textAnchor="start" fontSize="9" fontWeight="700" fill="#0284c7">Kls</text>
+          </g>
+        )}
+        {areaPath && <path d={areaPath} fill="url(#trendAreaGrad)" />}
+        {coords.length > 1 && <path d={path} fill="none" stroke="var(--primary)" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" />}
         {coords.map((c, i) => (
           <g key={i}>
-            <circle cx={c.x} cy={c.y} r="4.5" fill="var(--primary)" stroke="var(--surface)" strokeWidth="2" />
-            <text x={c.x} y={c.y - 9} textAnchor="middle" fontSize="10.5" fontWeight="700" fill="var(--text)">{c.value.toFixed(1)}</text>
-            <text x={c.x} y={h - 4} textAnchor="middle" fontSize="9.5" fill="var(--muted)">{c.label}</text>
+            <circle cx={c.x} cy={c.y} r="4.8" fill="var(--primary)" stroke="var(--surface)" strokeWidth="2" />
+            <text x={c.x} y={Math.max(12, c.y - 10)} textAnchor="middle" fontSize="10.5" fontWeight="700" fill="var(--text)">{c.value.toFixed(1)}</text>
+            <text x={c.x} y={h - 5} textAnchor="middle" fontSize="9.5" fill="var(--muted)">{c.label}</text>
           </g>
         ))}
       </svg>
@@ -59,7 +92,8 @@ export function ProgressPanel({
   activeSubjects,
   classroomId,
   setClassroom,
-  onOpenPortal
+  onOpenPortal,
+  initialStudentId
 }: {
   data: Boot;
   semester: string;
@@ -69,9 +103,16 @@ export function ProgressPanel({
   classroomId: string;
   setClassroom: (id: string) => void;
   onOpenPortal?: (student: Student) => void;
+  initialStudentId?: string;
 }) {
-  const [tab, setTab] = useState<ProgressTab>("leger");
-  const [selectedStudentId, setSelectedStudentId] = useState("");
+  const [tab, setTab] = useState<ProgressTab>(initialStudentId ? "student" : "leger");
+  const [selectedStudentId, setSelectedStudentId] = useState(initialStudentId || "");
+  useEffect(() => {
+    if (initialStudentId) {
+      setSelectedStudentId(initialStudentId);
+      setTab("student");
+    }
+  }, [initialStudentId]);
   const [publishedOnly, setPublishedOnly] = useState(false);
   const [studentSearch, setStudentSearch] = useState("");
   const activeClasses = useMemo(() => suppliedClasses.filter(c => c.semester === semester &&
@@ -414,12 +455,33 @@ export function ProgressPanel({
                 </article>
               </div>
 
-              {studentHistory.trendPoints.length > 0 && (
-                <div className="card" style={{ padding: "14px 16px" }}>
-                  <h4 style={{ margin: "0 0 8px", fontSize: "13.5px" }}>Grafik perkembangan rata-rata nilai lintas semester</h4>
-                  <TrendLineSvg points={studentHistory.trendPoints} />
-                </div>
-              )}
+              {studentHistory.trendPoints.length > 0 && (() => {
+                const clsAvgs = legerRows.map(r => r.avg).filter((v): v is number => v !== null);
+                const clsAvg = clsAvgs.length ? Math.round((clsAvgs.reduce((a, b) => a + b, 0) / clsAvgs.length) * 10) / 10 : null;
+                return (
+                  <div className="an-charts-grid">
+                    <div className="card" style={{ padding: "14px 16px" }}>
+                      <h4 style={{ margin: "0 0 8px", fontSize: "13.5px" }}>Grafik perkembangan rata-rata lintas semester</h4>
+                      <TrendLineSvg points={studentHistory.trendPoints} classAvg={clsAvg} />
+                    </div>
+                    <div className="card" style={{ padding: "14px 16px" }}>
+                      <h4 style={{ margin: "0 0 8px", fontSize: "13.5px" }}>Profil nilai per mata pelajaran ({semester})</h4>
+                      <HorizontalCompareChart
+                        threshold={70}
+                        items={studentHistory.activeGrades
+                          .map(({ subject, grade }) => ({
+                            id: subject.id,
+                            label: subjectTitle(subject),
+                            sub: `${subject.skk} SKK`,
+                            value: grade?.score ?? null
+                          }))
+                          .sort((a, b) => (b.value ?? -1) - (a.value ?? -1))}
+                        emptyText="Belum ada nilai pada semester ini."
+                      />
+                    </div>
+                  </div>
+                );
+              })()}
 
               <div className="table-scroll">
                 <table className="responsive-table ta-table">

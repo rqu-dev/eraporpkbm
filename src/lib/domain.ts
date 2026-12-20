@@ -208,10 +208,30 @@ export function composeCompetencyDescription(subjectName: string, achieved: stri
 }
 
 export function isEvenSemester(semester: string) { return /genap/i.test(semester || ""); }
-export function isFinalLevel(level?: string) { return /^(6|9|12|13)$/.test((level || "").trim()); }
-export function decisionOptions(semester: string, level?: string) {
+export function isFinalLevel(level?: string, program?: "A" | "B" | "C") {
+  const clean = (level || "").trim();
+  if (program === "A") return clean === "6";
+  if (program === "B") return clean === "9";
+  if (program === "C") return clean === "12" || clean === "13";
+  return /^(6|9|12|13)$/.test(clean);
+}
+export function decisionOptions(semester: string, level?: string, program?: "A" | "B" | "C") {
   if (!isEvenSemester(semester)) return ["Lanjut ke Semester Berikutnya", "Perlu Pembinaan"];
-  return isFinalLevel(level) ? ["Lulus", "Belum Lulus"] : ["Naik Kelas", "Tinggal di Kelas"];
+  return isFinalLevel(level, program) ? ["Lulus", "Belum Lulus"] : ["Naik Kelas", "Tinggal di Kelas"];
+}
+export function validateDecision(decision: string, semester: string, program: "A" | "B" | "C", level?: string): string | null {
+  const text = (decision || "").trim();
+  if (!text) return null;
+  const isGrad = /^(lulus|belum lulus)$/i.test(text);
+  const isPromo = /^(naik kelas|tinggal di kelas)$/i.test(text);
+  if (!isEvenSemester(semester)) {
+    if (isGrad || isPromo) return `Keputusan "${text}" hanya dapat ditetapkan pada semester Genap.`;
+    return null;
+  }
+  const final = isFinalLevel(level, program);
+  if (final && isPromo) return `Tingkat akhir Paket ${program} (Kelas ${level || "—"}) menggunakan keputusan kelulusan (Lulus / Belum Lulus), bukan "${text}".`;
+  if (!final && isGrad) return `Tingkat non-akhir Paket ${program} (Kelas ${level || "—"}) menggunakan keputusan kenaikan kelas (Naik Kelas / Tinggal di Kelas), bukan "${text}".`;
+  return null;
 }
 export function recommendPromotion(values: { semester: string; average: number | null }[], level?: string) {
   const valid = values.filter(v => v.average !== null) as { semester: string; average: number }[];

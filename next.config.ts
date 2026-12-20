@@ -47,7 +47,7 @@ const config: NextConfig = {
       },
       ...(!isDev
         ? [{
-            source: "/((?!_next/static|_next/image|favicon.ico|icon.svg).*)",
+            source: "/((?!_next/static|_next/image|favicon.ico|icon.svg|manifest.webmanifest).*)",
             headers: noCacheHeaders
           }]
         : [])

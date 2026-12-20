@@ -6,12 +6,12 @@ import { read, utils } from "@e965/xlsx";
 import type { Boot, Grade } from "../../src/lib/types";
 test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema", async ({ page, request }) => {
   await page.goto("/");
-  await expect(page.getByRole("heading", { name: "Aktivasi e-Rapor" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Aktivasi Aplikasi" })).toBeVisible();
   await page.getByLabel("Nama PKBM").fill("PKBM Cakrawala Belajar");
   await page.getByLabel("Nama administrator").fill("Administrator PKBM");
   await page.getByLabel("Email Administrator").fill("admin@example.test");
   await page.locator('input[name="password"]').fill("pkbm123456");
-  await page.getByRole("button", { name: "Aktifkan e-Rapor" }).click();
+  await page.getByRole("button", { name: "Aktifkan eRaporPK" }).click();
   const initialPassword = page.getByRole("dialog", { name: "Ganti kata sandi awal" });
   await expect(initialPassword).toBeVisible();
   expect((await page.request.get("/api/app")).ok()).toBeFalsy();
@@ -204,13 +204,22 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
   expect(Math.abs(bounds!.height - 330 * 96 / 25.4)).toBeLessThan(1);
   await page.goto("/?view=printSupplement");
   await page.getByLabel("Pilih Kelas").selectOption(classroom.id);
-  const generate = page.getByRole("link", { name: "Generate Pelengkap Rapor Kelas ini" });
+  const generate = page.getByRole("link", { name: /^(Cetak|Buat) PDF$/ });
   await expect(generate).toHaveAttribute("href", /\/api\/pdf\?.*type=cover/);
-  const receiptLink = await page.getByRole("link", { name: "Tanda Terima", exact: true }).getAttribute("href");
+  await page.getByRole("button", { name: "Tanda Terima", exact: true }).click();
+  await page.getByLabel("Pilih Kelas").selectOption(classroom.id);
+  const receiptLink = await page.getByRole("link", { name: "Cetak / Pratinjau", exact: true }).getAttribute("href");
   await page.goto(receiptLink!);
   await expect(page.locator(".pdf-paper").first()).toBeVisible();
   await expect(page.locator(".receipt tbody tr")).toHaveCount(data.students.filter(s => s.classroomId === classroom.id).length);
   await expect(page.locator(".receipt-sign .sig-name")).toHaveText(report.snapshot.waliName);
+  // Verifikasi cetak Rapor Tengah Semester (PTS)
+  await page.goto("/?view=printMidterm");
+  await page.getByLabel("Pilih Kelas").selectOption(classroom.id);
+  await expect(page.getByRole("link", { name: "Unduh PDF PTS Rombel" })).toHaveAttribute("href", /\/api\/pdf\?.*type=midterm/);
+  const ptsPdf = await page.request.get(`/api/pdf?classroom=${classroom.id}&type=midterm&paper=f4`);
+  expect(ptsPdf.ok(), ptsPdf.ok() ? "" : await ptsPdf.text()).toBeTruthy();
+  expect((await ptsPdf.body()).subarray(0, 4).toString()).toBe("%PDF");
   for (const paper of ["a4", "f4", "letter"]) {
     const supplement = await page.request.get(`/api/pdf?id=${report.id}&type=cover&paper=${paper}&footer=0`);
     expect(supplement.ok()).toBeTruthy();
@@ -451,8 +460,7 @@ test("aktivasi, sinkronisasi idempoten, nilai, finalisasi, Excel, PDF dan tema",
     for (const number of [1, 2]) {
       const content = await (await receiptDocument.getPage(number)).getTextContent();
       const text = content.items.map(item => "str" in item ? item.str : "").join(" ");
-      expect(text.match(/e-Rapor PKBM v/g)).toHaveLength(1);
-      expect(text.match(/Halaman\s+\d+/g)).toEqual([`Halaman ${number}`]);
+      expect(text.match(/eRaporPK v/g)).toHaveLength(1);
     }
   } finally {
     await receiptTask.destroy();

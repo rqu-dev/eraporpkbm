@@ -428,6 +428,34 @@ export function ObjectivesPanel({
           </div>
         </div>
 
+        {/* Ringkasan KPI & Pengelompokan Pengalaman Belajar (Mobile-First -> Desktop) */}
+        <div className="ref-kpi-strip" aria-label="Ringkasan tujuan pembelajaran">
+          <div className="ref-kpi-item"><span>Total TP</span><strong>{visibleObjectives.length}</strong></div>
+          <div className="ref-kpi-item"><span>Mapel Terisi</span><strong>{expSummary.subjectsCovered}/{scopedSubjects.length}</strong></div>
+          <div className="ref-kpi-item"><span>Memahami / Aplikasi</span><strong>{expSummary.memahami} / {expSummary.mengaplikasi}</strong></div>
+          <div className="ref-kpi-item"><span>Merefleksi</span><strong>{expSummary.merefleksi}</strong></div>
+        </div>
+        <div className="users-toolbar">
+          <div className="users-toolbar-left">
+            <div className="users-filter-chips" role="group" aria-label="Kelompok pengalaman belajar">
+              {(["", "Memahami", "Mengaplikasi", "Merefleksi"] as const).map(exp => (
+                <button key={exp || "all"} type="button" className={`users-chip ${expFilter === exp ? "active" : ""}`} onClick={() => setExpFilter(exp)}>
+                  {exp || `Semua Pengalaman (${visibleObjectives.length})`}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="users-toolbar-right">
+            <div className="users-filter-chips" role="group" aria-label="Kelompok paket">
+              {(["", "A", "B", "C"] as const).map(p => (
+                <button key={p || "all"} type="button" className={`users-chip ${programFilter === p ? "active" : ""}`} onClick={() => setProgramFilter(p)}>
+                  {p ? `Paket ${p}` : "Semua Paket"}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+
         {/* Ringkasan KKTP Aktif Mapel */}
         {selectedSubject && (
           <div className="print-summary-line">
@@ -529,7 +557,7 @@ export function ObjectivesPanel({
                   />
                 </label>
                 <div className="table-scroll">
-                  <table className="responsive-table ta-table">
+                  <table className="responsive-table ta-table users-compact-table">
                     <thead>
                       <tr>
                         <th style={{ width: 90 }}>Min</th>
@@ -933,7 +961,7 @@ export function ObjectivesPanel({
         {visibleObjectives.length > 0 ? (
           <>
             <div className="table-scroll">
-              <table className="responsive-table ta-table">
+              <table className="responsive-table ta-table users-compact-table">
                 <thead>
                   <tr>
                     <th style={{ width: 48 }}>NO</th>

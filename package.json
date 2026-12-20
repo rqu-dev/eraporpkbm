@@ -1,5 +1,5 @@
 {
-  "name": "ruang-rapor-pkbm",
+  "name": "eraporpk",
   "version": "1.0.0",
   "private": true,
   "scripts": {
@@ -9,7 +9,8 @@
     "typecheck": "tsc --noEmit",
     "test": "tsx --test tests/domain.test.ts",
     "test:e2e": "playwright test",
-    "backup": "tsx scripts/backup.ts"
+    "backup": "tsx scripts/backup.ts",
+    "export:pg": "tsx scripts/export-postgres.ts"
   },
   "dependencies": {
     "@e965/xlsx": "0.20.3",

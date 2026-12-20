@@ -15,7 +15,7 @@ interface DraftValue {
   manualDescription?: boolean;
 }
 
-type GradeTab = "input" | "descriptions" | "saved";
+type GradeTab = "input" | "descriptions" | "saved" | "midterm";
 
 export function GradesPanel({
   data,
@@ -80,6 +80,7 @@ export function GradesPanel({
     setFocusStudentId("");
   }, [tab, focusStudentId]);
   const [drafts, setDrafts] = useState<Record<string, DraftValue>>({});
+  const [midtermDrafts, setMidtermDrafts] = useState<Record<string, { score: string; description: string }>>({});
   const [studentSearch, setStudentSearch] = useState("");
 
   // Urutkan nama siswa sesuai abjad A-Z secara konsisten
@@ -129,6 +130,23 @@ export function GradesPanel({
     }
     setDrafts(next);
   }, [classroomId, subjectId, semester, data.grades, filteredStudents]);
+
+  useEffect(() => {
+    if (!classroomId || !subjectId) {
+      setMidtermDrafts({});
+      return;
+    }
+    const list = data.midtermGrades || [];
+    const next: Record<string, { score: string; description: string }> = {};
+    for (const s of filteredStudents) {
+      const m = list.find(item => item.studentId === s.id && item.subjectId === subjectId && item.semester === semester);
+      next[s.id] = {
+        score: m?.score === null || m?.score === undefined ? "" : String(m.score),
+        description: m?.description || ""
+      };
+    }
+    setMidtermDrafts(next);
+  }, [classroomId, subjectId, semester, data.midtermGrades, filteredStudents]);
 
   function getDraft(studentId: string): DraftValue {
     if (drafts[studentId]) return drafts[studentId];
@@ -263,6 +281,36 @@ export function GradesPanel({
     if (!changedRecords.length) return;
     await onAct({ action: "batch-grades", records: changedRecords }, `${changedRecords.length} nilai & deskripsi berhasil disimpan.`);
   }
+
+  const midtermList = data.midtermGrades || [];
+  const changedMidtermRecords = canEdit && selectedSubject && selectedClass ? filteredStudents.flatMap(s => {
+    if (isLocked(s.id)) return [];
+    const cur = midtermDrafts[s.id];
+    if (!cur) return [];
+    const old = midtermList.find(g => g.studentId === s.id && g.subjectId === subjectId && g.semester === semester);
+    const nextScore = cur.score.trim() === "" ? null : Number(cur.score);
+    const nextDesc = cur.description.trim();
+    const oldScore = old?.score ?? null;
+    const oldDesc = (old?.description || "").trim();
+    if (nextScore === oldScore && nextDesc === oldDesc) return [];
+    return [{
+      ...(old ? { id: old.id, version: old.version } : {}),
+      studentId: s.id,
+      subjectId,
+      semester,
+      score: nextScore,
+      description: nextDesc
+    }];
+  }) : [];
+
+  async function saveMidtermChanges() {
+    if (!changedMidtermRecords.length) return;
+    await onAct({ action: "batch-midterm-grades", records: changedMidtermRecords }, `${changedMidtermRecords.length} nilai PTS berhasil disimpan.`);
+  }
+
+  const savedMidtermCount = classroomId && subjectId
+    ? filteredStudents.filter(s => midtermList.some(item => item.studentId === s.id && item.subjectId === subjectId && item.semester === semester && item.score !== null)).length
+    : 0;
 
   const assignedTutorId = selectedClass && selectedSubject
     ? (data.assignments.find(a => a.classroomId === selectedClass.id && a.subjectId === selectedSubject.id)?.userId || selectedSubject.teacherId)
@@ -408,6 +456,9 @@ export function GradesPanel({
             )}
             <button type="button" className={`subtab-btn ${tab === "saved" ? "active" : ""}`} onClick={() => setTab("saved")}>
               {canEdit ? "3. " : ""}Nilai Tersimpan ({savedGradesCount})
+            </button>
+            <button type="button" className={`subtab-btn ${tab === "midterm" ? "active" : ""}`} onClick={() => setTab("midterm")}>
+              {canEdit ? "4. " : ""}Nilai PTS ({savedMidtermCount})
             </button>
             {canEdit && tab === "input" && (
               <div className="button-group" style={{ marginLeft: "auto" }}>
@@ -736,6 +787,121 @@ export function GradesPanel({
             </div>
           )}
 
+          {tab === "midterm" && (
+            <>
+              <div className="field-note" style={{ margin: "12px 18px 0" }}>
+                <ClipboardCheck size={15} />
+                <span>
+                  <strong>Nilai Tengah Semester (PTS)</strong> dicatat terpisah dari nilai rapor akhir dan tidak otomatis dihitung ke nilai rapor. Nilai kosong (belum dinilai) berbeda dari 0.
+                </span>
+              </div>
+              <div className="table-scroll">
+                <table className="responsive-table ta-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 52 }}>No</th>
+                      <th>Nama Warga Belajar</th>
+                      <th style={{ width: 130 }}>Nilai PTS</th>
+                      <th>Catatan PTS (Opsional)</th>
+                      <th style={{ width: 130 }}>Status</th>
+                      <th style={{ width: 90 }}>Aksi</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {studentsPager.paged.map((s, idx) => {
+                      const locked = isLocked(s.id);
+                      const saved = midtermList.find(g => g.studentId === s.id && g.subjectId === subjectId && g.semester === semester);
+                      const cur = midtermDrafts[s.id] || {
+                        score: saved?.score === null || saved?.score === undefined ? "" : String(saved.score),
+                        description: saved?.description || ""
+                      };
+                      const numScore = cur.score.trim() === "" ? null : Number(cur.score);
+                      const invalidScore = numScore !== null && (!Number.isFinite(numScore) || numScore < 0 || numScore > 100);
+                      return (
+                        <tr key={s.id}>
+                          <td data-label="No" className="muted">{studentsPager.startIdx + idx + 1}</td>
+                          <td data-label="Warga Belajar">
+                            <strong>{s.name}</strong>
+                            <small className="muted" style={{ display: "block" }}>{s.nisn || s.nis || "—"}</small>
+                          </td>
+                          <td data-label="Nilai PTS">
+                            {canEdit && !locked ? (
+                              <input
+                                aria-label={`Nilai PTS ${s.name}`}
+                                inputMode="decimal"
+                                value={cur.score}
+                                placeholder="0–100"
+                                className={invalidScore ? "input-invalid" : undefined}
+                                style={{ width: 96 }}
+                                onChange={e => {
+                                  const val = normalizeScoreInput(e.target.value);
+                                  setMidtermDrafts(prev => ({ ...prev, [s.id]: { ...cur, score: val } }));
+                                }}
+                              />
+                            ) : (
+                              <strong>{scoreDisplay(saved?.score ?? null)}</strong>
+                            )}
+                          </td>
+                          <td data-label="Catatan PTS">
+                            {canEdit && !locked ? (
+                              <input
+                                aria-label={`Catatan PTS ${s.name}`}
+                                value={cur.description}
+                                maxLength={1500}
+                                placeholder="Catatan perkembangan tengah semester…"
+                                onChange={e => {
+                                  const val = e.target.value;
+                                  setMidtermDrafts(prev => ({ ...prev, [s.id]: { ...cur, description: val } }));
+                                }}
+                              />
+                            ) : (
+                              saved?.description || <span className="muted">—</span>
+                            )}
+                          </td>
+                          <td data-label="Status">
+                            {locked ? (
+                              <span className="badge neutral"><Lock size={11} />Terkunci rapor</span>
+                            ) : saved?.score != null ? (
+                              <span className="badge green">Tersimpan</span>
+                            ) : (
+                              <span className="badge amber">Belum diisi</span>
+                            )}
+                          </td>
+                          <td data-label="Aksi">
+                            {canEdit && !locked && saved ? (
+                              <button
+                                type="button"
+                                className="icon-button danger-icon"
+                                title="Hapus nilai PTS"
+                                aria-label={`Hapus nilai PTS ${s.name}`}
+                                disabled={busy}
+                                onClick={async () => {
+                                  if (await confirmAction({
+                                    title: "Hapus Nilai PTS?",
+                                    description: `Nilai PTS ${s.name} pada mata pelajaran ${selectedSubject?.name || ""} akan dihapus.`,
+                                    detail: `${s.name} · Nilai PTS: ${scoreDisplay(saved.score)}`,
+                                    variant: "danger",
+                                    icon: "delete",
+                                    confirmText: "Hapus Nilai PTS"
+                                  })) {
+                                    void onAct({ action: "delete", kind: "midtermGrades", id: saved.id }, "Nilai PTS dihapus.");
+                                  }
+                                }}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            ) : null}
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+                {!sortedStudents.length && <div className="padded muted">Tidak ada siswa yang cocok pada rombel ini.</div>}
+              </div>
+            </>
+          )}
+
           <TablePaginationBar
             total={studentsPager.total}
             page={studentsPager.page}
@@ -756,9 +922,9 @@ export function GradesPanel({
       {canEdit && classroomId && subjectId && tab !== "saved" && (
         <div className="bulk-save-bar">
           <span className="muted">
-            {changedRecords.length
-              ? `${changedRecords.length} perubahan belum disimpan.`
-              : "Seluruh data sudah sesuai dengan server."}
+            {tab === "midterm"
+              ? (changedMidtermRecords.length ? `${changedMidtermRecords.length} perubahan nilai PTS belum disimpan.` : "Seluruh nilai PTS sudah sesuai dengan server.")
+              : (changedRecords.length ? `${changedRecords.length} perubahan belum disimpan.` : "Seluruh data sudah sesuai dengan server.")}
           </span>
           <div className="button-group">
             {tab === "input" && (
@@ -766,9 +932,15 @@ export function GradesPanel({
                 Lanjut ke Deskripsi Rapor <ArrowRight size={14} />
               </button>
             )}
-            <button type="button" className="button primary" disabled={busy || !changedRecords.length} onClick={() => void saveChanges()}>
-              <Check size={15} />Simpan {changedRecords.length} perubahan
-            </button>
+            {tab === "midterm" ? (
+              <button type="button" className="button primary" disabled={busy || !changedMidtermRecords.length} onClick={() => void saveMidtermChanges()}>
+                <Check size={15} />Simpan {changedMidtermRecords.length} nilai PTS
+              </button>
+            ) : (
+              <button type="button" className="button primary" disabled={busy || !changedRecords.length} onClick={() => void saveChanges()}>
+                <Check size={15} />Simpan {changedRecords.length} perubahan
+              </button>
+            )}
           </div>
         </div>
       )}

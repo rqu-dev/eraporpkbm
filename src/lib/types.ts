@@ -1,7 +1,16 @@
 export type Role = "admin" | "operator" | "tutor" | "wali" | "kepala" | "siswa";
-export type Kind = "classrooms" | "students" | "subjects" | "objectives" | "assessments" | "assessmentScores" | "grades" | "homeroom" | "reports" | "users" | "assignments" | "extracurricularAssignments";
+export type Kind = "classrooms" | "students" | "subjects" | "objectives" | "assessments" | "assessmentScores" | "grades" | "midtermGrades" | "homeroom" | "reports" | "users" | "assignments" | "extracurricularAssignments";
 export interface Base { id: string; version: number; updatedAt: string; source?: string }
 export interface Classroom extends Base { name: string; program: "A" | "B" | "C"; phase: string; level: string; semester: string; tutorId: string; waliId: string }
+export interface StudentTransfer {
+  id: string;
+  direction: "out" | "in";
+  date: string;
+  classLevel: string;
+  schoolName?: string;
+  academicYear?: string;
+  reason?: string;
+}
 export interface Student extends Base {
   name: string;
   nisn: string;
@@ -29,6 +38,7 @@ export interface Student extends Base {
   guardianPhone?: string;
   guardianJob?: string;
   photo?: string;
+  transfers?: StudentTransfer[];
 }
 export interface Subject extends Base { name: string; shortName?: string; code: string; dapodikId?: string; program: "A" | "B" | "C"; group: "Umum" | "Pilihan" | "Pemberdayaan" | "Keterampilan"; skk: number; teacherId: string; semester: string; order?: number; reportName?: string }
 export type KktpApproach = "deskripsi" | "rubrik" | "interval";
@@ -81,6 +91,15 @@ export interface Grade extends Base {
   submittedAt?: string;
   reviewedBy?: string;
   reviewedAt?: string;
+}
+// Nilai Penilaian Tengah Semester (PTS): laporan kemajuan, terpisah dari nilai rapor akhir
+// dan tidak pernah dihitung otomatis ke nilai rapor maupun snapshot rapor terbit.
+export interface MidtermGrade extends Base {
+  studentId: string;
+  subjectId: string;
+  semester: string;
+  score: number | null;
+  description: string;
 }
 export type HabitCode = "K1" | "K2" | "K3" | "K4" | "K5" | "K6" | "K7";
 export type HabitRating = "SB" | "B" | "MB" | "PB" | "BT";
@@ -181,7 +200,7 @@ export interface Boot {
   classMappings: Record<string, ClassMapping>;
   user: Account; institution: Institution; classrooms: Classroom[]; students: Student[]; subjects: Subject[];
   curriculumVersions: CurriculumVersion[]; objectives: Objective[]; assessments: Assessment[]; assessmentScores: AssessmentScore[];
-  grades: Grade[]; homeroom: Homeroom[]; reports: Report[]; users: BootUser[]; assignments: Assignment[]; extracurricularAssignments: ExtracurricularAssignment[]; audit: Audit[];
+  grades: Grade[]; midtermGrades?: MidtermGrade[]; homeroom: Homeroom[]; reports: Report[]; users: BootUser[]; assignments: Assignment[]; extracurricularAssignments: ExtracurricularAssignment[]; audit: Audit[];
   connection: Connection;
   staged: { id: string; at: string; counts: Record<string, number>; warnings?: string[]; diff?: StageDiffSummary } | null;
   revisions?: Record<string, string>;

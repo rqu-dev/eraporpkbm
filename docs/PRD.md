@@ -1,112 +1,92 @@
-# PRD 1.2 - e-Rapor PKBM
+# PRD 2.0 - eRaporPK
 
-Tanggal pembaruan: 14 Desember 2026. Versi dokumen **1.2** berbeda dari versi aplikasi: nomor versi aplikasi mengikuti `package.json` melalui `src/lib/version.ts`.
+Tanggal pembaruan: 21 Desember 2026. Versi dokumen **2.0** berbeda dari versi aplikasi: nomor versi aplikasi mengikuti `package.json` melalui `src/lib/version.ts`.
 
 ## 1. Tujuan dan batas produk
-Mengelola hasil belajar pendidikan kesetaraan dari data akademik, TP, nilai, kelengkapan wali kelas, penerbitan, hingga distribusi rapor.
-Satu instalasi melayani satu PKBM. Paket aktif mengikuti rombel semester aktif; pengenalan Paket A/B/C pada login bukan bukti bahwa semua paket tersedia di lembaga.
-Data operasional tidak diisi data contoh otomatis. Pengujian menggunakan database terpisah.
+Mengelola hasil belajar pendidikan kesetaraan dari data akademik, Tujuan Pembelajaran (TP), penilaian formatif/sumatif/PTS, kelengkapan wali kelas, kokurikuler & 7 KAIH, analisis pembelajaran, penerbitan, hingga pencetakan rapor, piagam, dan dokumen pendukung PKBM.
+Satu instalasi melayani satu PKBM. Paket aktif mengikuti rombel semester aktif; pengenalan Paket A/B/C pada halaman masuk bukan bukti bahwa semua paket tersedia di lembaga.
+Data operasional tidak diisi data contoh otomatis. Pengujian menggunakan database terpisah dan tidak menghapus data operasional pengguna.
 
 ## 2. Pengguna dan kewenangan
 | Pengguna | Ruang kerja |
 | --- | --- |
-| Administrator | Profil, akun, penugasan, data akademik, Dapodik, penerbitan, cetak, audit, backup/restore; Login As untuk pemeriksaan akun lain. |
-| Operator | Administrasi lembaga, data akademik, Dapodik dan backup sesuai pemeriksaan server; tidak mengubah nilai. |
-| Tutor | TP dan nilai pada penugasan yang dimiliki. Tutor merangkap wali memperoleh akses perwalian. Tutor/pembina yang ditugaskan sebagai pembina ekstrakurikuler dapat menginput kegiatan ekstrakurikuler sesuai penugasan. |
-| Wali kelas | Kehadiran, ekskul, kokurikuler, catatan, keputusan, penerbitan dan cetak rombel perwalian. |
-| Kepala PKBM | Pemantauan, penerbitan, revisi dan cetak sesuai otorisasi server. |
-| Warga belajar/orang tua | Portal berkode akses sementara untuk melihat hasil belajar yang tersedia. |
+| Administrator | Profil PKBM, akun & peran, penugasan, data akademik, referensi, Dapodik, salin struktur semester, penerbitan, cetak, audit, backup/restore & ekspor PostgreSQL/model; Login As untuk pemeriksaan akun lain. |
+| Operator | Administrasi lembaga, data akademik, Dapodik, dan backup sesuai pemeriksaan server; tidak mengubah nilai rapor. |
+| Tutor | TP dan nilai (rapor akhir & PTS) pada penugasan rombel-mapel yang dimiliki. Tutor merangkap wali memperoleh akses perwalian hanya pada rombel perwaliannya. Pembina ekstrakurikuler yang ditugaskan dapat menginput kegiatan ekstrakurikuler sesuai penugasan. |
+| Wali kelas | Kehadiran, ekskul/prestasi, pemberdayaan, kokurikuler/8 DPL, 7 KAIH, mutasi digital, catatan, keputusan kolektif, penerbitan, dan cetak rombel perwalian. |
+| Kepala PKBM | Pemantauan analitik, penerbitan, revisi, dan cetak sesuai otorisasi server. |
+| Warga belajar / orang tua | Portal berkode akses sementara (`/portal` & `/siswa`) untuk melihat hasil belajar sesuai visibilitas pelengkap rapor yang diizinkan. |
 
-Menu bukan batas keamanan. Setiap mutasi diperiksa di server. Peran tambahan dan pergantian peran tidak boleh memperluas penugasan tanpa otorisasi.
+Menu dan UI bukan batas keamanan. Setiap mutasi diperiksa di server dengan validasi dan transaksi. Peran tambahan dan pergantian peran tidak boleh memperluas penugasan tanpa otorisasi.
 
-## 3. Alur masuk dan identitas visual
-1. Instalasi tanpa akun menampilkan **Aktivasi e-Rapor**: nama PKBM, administrator, email dan kata sandi. Aktivasi bukan sistem lisensi berbayar.
-2. Urutan halaman masuk: **Username → Password → PKBM → Semester → Masuk**.
-3. Setelah aktivasi atau login berhasil dengan kata sandi awal, dialog wajib meminta kata sandi pribadi dan konfirmasinya. Sesi belum dapat membuka data sampai perubahan berhasil. Akun yang sudah menggunakan kata sandi pribadi masuk seperti biasa.
-4. Setelah autentikasi berhasil, sistem menampilkan notifikasi berhasil masuk lalu langsung membuka dashboard sesuai peran (warga belajar ke portal siswa). Halaman pemilihan PKBM lama tidak dipakai karena instalasi ini satu PKBM.
-5. Perubahan semester mengikuti aturan hak akses server; pilihan login bukan izin bagi setiap peran untuk mengganti semester global.
-
-Login menggunakan desain mobile-first, kartu masuk, warna biru/navy, tema terang/gelap, kartu Paket A/B/C pada desktop, serta portal dan panduan. Mobile memprioritaskan form. Target satu layar untuk login normal pada viewport yang diuji; keyboard, zoom, pesan kesalahan dan aktivasi tetap harus dapat diakses meskipun membutuhkan scroll.
-
-Logo **Buku Setara**: buku terbuka, simbol setara dan PKBM, dengan wordmark e-Rapor di luar logo. Ini identitas produk, bukan lambang resmi pemerintah. Pedoman: `docs/IDENTITAS-VISUAL.md`.
-Footer login dan workspace mengambil versi dari satu sumber, bukan string versi manual.
+## 3. Alur masuk, notifikasi, dan identitas visual
+1. Instalasi tanpa akun menampilkan **Aktivasi Aplikasi** (nama PKBM, administrator, email, dan kata sandi). Aktivasi bukan sistem lisensi berbayar.
+2. Halaman masuk menggunakan desain ulang **Login v2** (Navy `#153B68` + Toska `#72E0CF`), mobile-first ke desktop, dukungan tema terang/gelap, serta akses cepat Portal & Panduan. Urutan isian: **Username → Password → PKBM → Semester → Masuk**.
+3. Setelah aktivasi atau login dengan kata sandi awal, dialog wajib meminta kata sandi pribadi dan konfirmasinya sebelum membuka ruang kerja.
+4. Setelah autentikasi berhasil maupun saat operasi selesai, sistem menampilkan **notifikasi toast mengambang modern** (`.toast-modern`) dengan bilah progres dan dukungan tema terang/gelap.
+5. Navigasi sidebar dikelompokkan mengikuti alur e-Rapor SMA/SMK dan relasi penugasan akun tutor, dengan sistem tata letak CoreUI **mobile-first → desktop-expanded** (toolbar compact, tabel 1 baris `.users-compact-table`, dan kartu responsif di mobile).
+6. Identitas merek menggunakan **eRaporPK** (`PK` / Buku Setara, `/icon.svg`, `/manifest.webmanifest`). Identitas produk ini bukan lambang resmi pemerintah. Pedoman: `docs/IDENTITAS-VISUAL.md`.
 
 ## 4. Inventaris implementasi
-“Tersedia” berarti ditemukan pada kode, bukan klaim UAT atau semua pengujian telah lulus.
+“Tersedia” berarti diimplementasikan pada kode dan tercakup pada pengujian otomatis yang relevan, bukan klaim UAT lapangan selesai pada semua instalasi.
 
 | Modul | Status dan bukti utama |
 | --- | --- |
-| Aktivasi, login, sesi | Tersedia; `auth-screen.tsx`, `api/auth`, `lib/auth.ts`. Pemeriksaan origin, validasi, hash sandi dan sesi server. |
-| Pemilihan PKBM | Tersedia setelah login; `pkbm-select-screen.tsx`, `app/page.tsx`. Hanya lembaga instalasi ini. |
-| Profil dan kepala PKBM | Tersedia; nama, NIP, jabatan, logo, spesimen tanda tangan dan aturan cetak pada pengaturan. |
-| Akun dan Login As | Tersedia; peran tambahan, generate/reset akun, impor GTK, audit dan kembali ke admin. |
-| Master akademik | Tersedia; siswa, rombel, mapel, sumber data, penugasan dan referensi. Mapel mendukung **nama singkat** (manual, bisa diedit cepat di tabel mapel/mapping) untuk tampilan leger/cetak yang sempit. |
-| Pas foto | Unggah satuan/massal sudah ditemukan di workspace dan operasi service. Foto lokal tidak diklaim berasal dari Web Service Dapodik. Verifikasi menyeluruh tetap diperlukan. |
-| Tujuan pembelajaran | Tersedia; fase, referensi, checklist dan generator AI sesuai kebijakan akses. |
-| Input nilai | Tersedia; nilai dan TP, deskripsi, nilai tersimpan serta Excel. Deskripsi otomatis disusun dari TP tercapai/perlu peningkatan dengan ragam kalimat yang berbeda tiap kombinasi. UI asesmen telah disederhanakan; mesin domain lama tetap ada. |
-| SKK | Dijelaskan sebagai Satuan Kredit Kompetensi/beban belajar, bukan nilai. Isi sesuai struktur kurikulum lembaga. |
-| Kelengkapan wali | Kehadiran, ekskul/prestasi, kokurikuler/8 DPL, catatan/keputusan dan rekap tersedia. Setiap kegiatan ekstrakurikuler memiliki kolom nama, predikat, dan keterangan; catatan lama tetap bisa dibuka. Admin dapat menetapkan **penugasan pembina ekstrakurikuler** per kegiatan/semester; pembina yang ditugaskan dapat menginput ekstrakurikuler. |
-| Perkembangan siswa | Grafik lintas semester, perbandingan mapel, kehadiran dan keputusan tersedia. Rekomendasi bukan keputusan otomatis. |
-| Pemberdayaan | Tersedia sebagai tab pada modul Kokurikuler; memilih rombel, menampilkan kegiatan pemberdayaan Dapodik beserta rujukan Tujuan Pembelajaran dan catatan capaian tiap warga belajar. Nilai dan deskripsi tetap ditulis lewat Input Nilai; catatan belum tersimpan ditandai sebagai pratinjau dari TP. |
-| Penerbitan | Draf lengkap dapat diterbitkan langsung oleh peran berwenang; tidak wajib persetujuan berjenjang kepala. |
-| Revisi | Snapshot dan checksum rapor lama dipertahankan; proses revisi membuka perubahan sesuai aturan. |
-| Cetak | Rapor, pelengkap lima lembar, leger, tanda terima, transkrip; opsi kertas/margin dan PDF. Renderer bersama di `printing.ts`. |
-| Portal | Kode akses, riwayat, foto/grafik dan kontrol pelengkap ditemukan di `app/portal/page.tsx` dan `lib/portal.ts`. PRD lama yang menyebut kontrol pelengkap belum terhubung sudah tidak mutakhir. |
-| Dapodik | Baca, staging, rekonsiliasi, profil/GTK/mapel dan pratinjau kirim tersedia. Alamat lembaga dari profil Dapodik disusun otomatis (jalan + desa/kelurahan; tanpa kecamatan/kabupaten) untuk menghindari alamat terlalu panjang/terpotong. UAT tulis nyata belum dinyatakan lulus. |
-| Antrean ZIP | Antrean/progres/retry tersedia; cakupan job belum sepenuhnya dibekukan saat eksekusi (lihat risiko). |
-| Backup dan audit | Backup SQLite, restore dan audit tersedia; pengamanan restore serentak bukan jaminan atomisitas seluruh proses. Log aktivitas dapat dibuka dari **Profil**: user melihat log sendiri, admin melihat semua log. |
+| Aktivasi, login v2, sesi | Tersedia; `auth-screen.tsx`, `api/auth`, `lib/auth.ts`. Validasi origin/Cloudflare Tunnel, hash sandi, sesi server, dan ganti sandi wajib. |
+| Profil, pengaturan & salin semester | Tersedia; `settings-panel.tsx`, `service.ts` (`copy-semester` atomik & idempoten menyalin rombel, mapel, mapping, dan penugasan tanpa mengubah arsip lama), pengaturan tanggal rapor per semester (khusus Admin), serta buka/tutup periode input nilai di server. |
+| Akun, peran & Login As | Tersedia; `users-panel.tsx` (tabel compact 1 baris, pengelompokan peran jelas), generate/reset akun, impor GTK, akses portal massal, audit, dan Login As. |
+| Data Referensi | Tersedia; `reference-panel.tsx` (referensi hasil sinkronisasi Dapodik ala e-Rapor SMA/SMK + tab panduan & katalog acuan CP/kurikulum berversi). |
+| Mata Pelajaran & Mapping | Tersedia; `app-workspace.tsx` (`/?view=subjects` ala e-Rapor SMA/SMK: kelompok, urutan, SKK, nama singkat rapor, relasi tutor). |
+| Tujuan Pembelajaran (TP) | Tersedia; `objectives-panel.tsx` (dikelompokkan per fase/mapel, pengalaman Pembelajaran Mendalam, batch TP, dan generator AI sesuai kebijakan akses). |
+| Input Nilai & Nilai PTS | Tersedia; `grades-panel.tsx`, `service.ts` (`batch-midterm-grades`). Nilai rapor akhir, checklist TP, deskripsi otomatis, Excel, dan tab **4. Nilai PTS** yang terpisah dari nilai rapor akhir (kosong ≠ nol, menghormati kunci jadwal & otorisasi). |
+| Pemberdayaan, Kokurikuler & 7 KAIH | Tersedia; `cocurricular-panel.tsx` (UI ringkas 1 toolbar dengan 3 tab: **1. Pemberdayaan**, **2. Kokurikuler & 8 DPL**, **3. 7 KAIH** K1–K7, legenda lipat, tabel compact 1 baris). |
+| Kelengkapan Wali, Keputusan & Mutasi | Tersedia; `homeroom-panel.tsx`, `service.ts`. Kehadiran S/I/A, ekskul terstruktur & pembina, prestasi, catatan, **keputusan kolektif dengan validasi server semester/paket/tingkat (`DEC-01`)**, serta **Mutasi Digital Warga Belajar** (pindah masuk/keluar yang tercetak pada Pelengkap Rapor halaman 4–5 dan Buku Induk). |
+| Analisis Pembelajaran & Leger | Tersedia; `analytics-panel.tsx`, `progress-panel.tsx`, `charts.tsx`. 6 KPI ringkas, histogram 6 rentang + statistik (rerata, median, simpangan baku, Q1–Q3, PTS vs Nilai Akhir), perbandingan rombel/mapel interaktif, radar 8 DPL, proporsi Pembelajaran Mendalam/kehadiran/rapor, 4 tab tabel dengan sorting & ekspor CSV, Analisis AI, serta grafik tren area lintas semester & profil mapel siswa. |
+| Pusat Cetak Pro & Dokumen Pendukung | Tersedia; `print-center-panel.tsx`, `printing.ts`, `api/pdf`, `cetak/page.tsx`. Cetak **Rapor Akhir**, **Rapor PTS**, **Pelengkap Rapor 5 halaman**, **Leger**, **Tanda Terima**, **Transkrip**, **Piagam Penghargaan/Prestasi (landscape)**, **Buku Induk Warga Belajar**, dan **Surat Keterangan Aktif Belajar**. Dilengkapi preset cetak 1-klik tersimpan di browser, pratinjau modal cepat, filter `Siap Terbit`, seleksi & terbit massal. |
+| Portal Siswa/Orang Tua | Tersedia; `app/portal/page.tsx`, `app/siswa/page.tsx`, `api/pdf`, `cetak/page.tsx`. Penegakan visibilitas pelengkap rapor & pemblokiran dokumen khusus staf untuk peran `siswa` di seluruh jalur cetak/PDF (`PORT-01`). |
+| Antrean ZIP PDF Persisten | Tersedia; `lib/jobs.ts`, `api/jobs`. Cakupan job dibekukan saat pembuatan dan izin diverifikasi ulang saat proses maupun unduh (`ZIP-01`), tahan terhadap parameter JSON rusak. |
+| Dapodik Bridge & Staging | Tersedia; `dapodik.ts`, `dapodik-panel.tsx`. Sinkronisasi baca, staging diff, commit, pratinjau kirim nilai, dan konfirmasi sinkron pusat. Tidak diklaim sebagai integrasi tulis resmi pemerintah sebelum UAT lapangan. |
+| Backup Model, PostgreSQL & Stabilitas | Tersedia; `lib/backup-model.ts`, `db/postgres/schema.sql`, `scripts/export-postgres.ts` (`npm run export:pg`), `api/backup/route.ts`, `api/health/route.ts`. Mendukung backup/restore SQLite, **JSON Model Bundle** (checksum SHA-256 + restore atomik), **Dump Migrasi PostgreSQL (`.sql`)**, dan **Paket Kompatibel e-Rapor** (JSON). Restore dilengkapi guard antrean job aktif, `PRAGMA integrity_check`, rollback otomatis dari cadangan keselamatan (`OPS-01`), global PDF render lock, dan endpoint `GET /api/health`. |
 
 ## 5. Aturan domain yang wajib dipertahankan
-- Nilai kosong berbeda dari nol; formatif tidak otomatis dihitung ke nilai rapor.
-- Identitas sumber, semester dan relasi nilai tidak boleh berubah diam-diam.
-- Semua mutasi memakai otorisasi, validasi dan transaksi sesuai operasi; perubahan record memakai versi.
-- Nilai terkunci saat proses pengajuan/terbit; revisi menjaga snapshot lama.
-- HTML cetak di-escape; gambar operasional harus raster tervalidasi.
-- Keputusan akhir semester ditetapkan manusia berwenang. Ambang rekomendasi yang ada pada kode bukan standar kelulusan nasional.
-- Pembelajaran Mendalam adalah pendekatan; CP/regulasi perlu versi dan verifikasi.
-- Struktur Paket A/B/C dan beban SKK harus sesuai dokumen kurikulum lembaga.
+- Nilai kosong berbeda dari nol; formatif dan PTS tidak otomatis dihitung ke nilai rapor akhir.
+- Identitas sumber, semester, dan relasi nilai tidak boleh berubah diam-diam.
+- Semua mutasi memakai otorisasi server, validasi skema, dan transaksi; pembaruan record memakai optimistic concurrency (`version`).
+- Nilai terkunci selama pengajuan/terbit; revisi mempertahankan snapshot dan checksum lama.
+- Semua HTML cetak melakukan escaping; logo dan pas foto hanya raster data URI tervalidasi.
+- Keputusan akhir semester ditetapkan manusia berwenang dengan validasi server (semester/paket/tingkat); rekomendasi bukan keputusan otomatis.
+- Pembelajaran Mendalam adalah pendekatan; referensi CP dan regulasi harus berversi.
+- Struktur Paket A/B/C dan beban SKK mengikuti dokumen kurikulum lembaga.
 
-## 6. Risiko dan pekerjaan belum selesai
-| ID | Prioritas | Temuan / penerimaan yang diperlukan |
+## 6. Status risiko dan tindak lanjut
+| ID | Prioritas | Status & catatan |
 | --- | --- | --- |
-| QA-01 | P0 | E2E terakhir terhenti pada locator “Generate Pelengkap Rapor (PDF)”. Cocokkan pengujian dengan UI sekarang, kemudian jalankan alur penuh sampai lulus. |
-| ZIP-01 | P1 | `createPdfZipJob` menyimpan role/semester/reportIds tetapi `runJob` masih menghitung `accessibleReports` dari kondisi terkini. Bekukan snapshot/cakupan dan periksa izin ulang saat proses serta unduh. |
-| OPS-01 | P1 | Restore web perlu atomisitas, koordinasi dengan request/worker, rollback saat gagal dan uji kegagalan terkontrol. |
-| RPT-01 | P1 | Audit `liveWaliNamesMap` pada cetak arsip: nama terkini jangan mengubah representasi dokumen historis tanpa kebijakan revisi eksplisit. |
-| DEC-01 | P1 | Verifikasi keputusan menurut semester, paket dan tingkat di server. Tinjau tingkat akhir dan ambang rekomendasi; jangan hanya mengandalkan dropdown UI. |
-| PORT-01 | P1 | Uji visibilitas pelengkap melalui seluruh jalur akses, bukan sekadar menyembunyikan tombol. |
-| DAP-01 | P1 | UAT kirim nilai pada instalasi tujuan, rekonsiliasi hasil dan persetujuan format cetak PKBM. |
-| QA-02 | P1 | Tambah cakupan login→PKBM, pergantian peran, foto, portal, kepala PKBM, input TP/nilai dan revisi; gunakan database terpisah. |
-| PERF-01 | P2 | Benchmark 2.000 siswa/20 pengguna belum dibuktikan. Batas 2.000 job bukan bukti kapasitas produksi. |
+| QA-01 | P0 | **Selesai** — Locator E2E dan overflow PDF pelengkap 5 halaman pada Letter diperbaiki; alur penuh termasuk PTS tercakup pada `tests/e2e/workflow.spec.ts`. |
+| ZIP-01 | P1 | **Dimitigasi** — Cakupan job dibekukan dan otorisasi diverifikasi ulang saat eksekusi serta pengunduhan ZIP (`lib/jobs.ts`, `tests/domain.test.ts`). |
+| OPS-01 | P1 | **Dimitigasi** — Restore memeriksa `isJobQueueRunning()`, menjalankan `PRAGMA integrity_check`, rollback otomatis dari `safetyPath` bila gagal, global PDF lock, serta `GET /api/health`. |
+| DEC-01 | P1 | **Dimitigasi** — Validasi keputusan berdasarkan semester/paket/tingkat dan `batch-decision` diberlakukan di server (`service.ts`, `tests/domain.test.ts`). |
+| PORT-01 | P1 | **Dimitigasi** — `portalSupplementVisible` dan pemblokiran dokumen staf bagi `siswa` ditegakkan pada `/api/pdf` dan `/cetak`. |
+| RPT-01 | P1 | **Terbuka** — Audit `liveWaliNamesMap` pada cetak arsip historis agar perubahan nama terkini tidak mengubah dokumen lama tanpa kebijakan revisi eksplisit. |
+| DAP-01 | P1 | **Terbuka** — UAT tulis/kirim nilai Dapodik nyata pada instalasi tujuan dan persetujuan format cetak PKBM tetap didokumentasikan terpisah. |
+| QA-02 | P1 | **Berjalan** — Perluasan cakupan E2E tambahan (pergantian peran, kepala PKBM, mutasi, backup/restore UI) pada database terpisah. |
+| PERF-01 | P2 | **Terbuka** — Benchmark beban 2.000 siswa/20 pengguna serentak dan evaluasi runtime PostgreSQL langsung untuk instalasi skala besar. |
 
-## 7. Roadmap dan kriteria penerimaan
-### Fase 1 — Stabilisasi operasional
-- Selesaikan QA-01/02, ZIP-01, OPS-01 dan PORT-01; pengujian izin, snapshot dan rollback harus lulus.
-- Konsistensi versi pada seluruh keluaran termasuk PDF massal; audit teks dan tautan yang masih tertinggal.
-- Jadwal buka/tutup nilai: server menolak perubahan di luar jadwal, termasuk lewat impor/API.
-- Ekskul terstruktur: referensi kegiatan, predikat dan deskripsi; migrasi mempertahankan teks lama.
-- Checklist pra-cetak serta kartu akses: distribusi kredensial tidak membuka sandi tersimpan.
-- UAT baca/tulis Dapodik dan persetujuan format cetak didokumentasikan terpisah.
+## 7. Roadmap lanjutan
+### Fase 1 — Selesai & pemeliharaan stabilitas
+- Seluruh risiko inti (`QA-01`, `ZIP-01`, `OPS-01`, `DEC-01`, `PORT-01`), PTS, Piagam/Buku Induk/Surat Aktif, Mutasi Digital, Salin Struktur Semester, Model Backup/PostgreSQL, dan upgrade UI modern mobile-first telah diimplementasikan.
+- Tindak lanjut berkala: audit `RPT-01` dan UAT lapangan Dapodik (`DAP-01`).
 
-### Fase 2 — Siklus semester dan kelulusan
-- Salin struktur lokal dan penugasan dengan pratinjau, transaksi dan pembatalan saat konflik.
-- Kenaikan/kelulusan kolektif dengan keputusan eksplisit; bukan otomatis dari rerata.
-- Mutasi digital mengisi halaman pindah masuk/keluar; riwayat lama tetap tersedia.
-- Buku induk, SKL/transkrip ijazah dan laporan tengah semester setelah format disetujui.
-- Penggabungan mapel dengan aturan bobot, jejak sumber dan versi yang jelas.
-
-### Fase 3 — Skala dan deployment
-- Ukur performa SQLite satu instance terlebih dahulu.
-- Evaluasi PostgreSQL/worker terpisah berdasarkan hasil benchmark.
-- Multi-PKBM membutuhkan PRD isolasi tenant tersendiri; tidak otomatis termasuk fase ini.
+### Fase 2 — Operasional PostgreSQL penuh & skala
+- Uji performa SQLite pada beban target (`PERF-01`).
+- Tambahkan driver koneksi runtime PostgreSQL (menggunakan `db/postgres/schema.sql` dan `export:pg` yang sudah tersedia) bagi PKBM yang memilih server database terpisah.
+- Isolasi multi-PKBM hanya dipertimbangkan melalui PRD arsitektur tenant tersendiri.
 
 ## 8. Strategi pengujian dan rilis
-- Typecheck untuk setiap perubahan kode; domain test untuk aturan; E2E untuk UI/API/alur; build untuk runtime/config.
-- Pengujian tidak menghapus atau mengubah data operasional.
-- UI: desktop/mobile, terang/gelap, keyboard, nama aksesibel, status sibuk/kosong/gagal.
-- Rilis diterima jika alur inti lulus, risiko P0 ditutup, serta temuan P1 memiliki keputusan dan bukti mitigasi.
-- Riwayat pengujian adalah hasil pada waktu tertentu, bukan jaminan keadaan terbaru. Jangan menulis “selesai 100%” dari satu tes.
+- `npm run typecheck` untuk setiap perubahan kode; `npm test` (41 pengujian domain) untuk aturan bisnis & stabilitas; `npm run test:e2e` untuk alur UI/API/PDF; `npm run build` untuk bundle produksi.
+- Pengujian menggunakan database terpisah dan tidak menghapus data operasional.
+- UI diuji pada desktop & mobile, tema terang & gelap, navigasi keyboard, serta status kosong/sibuk/galat.
+- Riwayat pengujian mencerminkan kondisi saat eksekusi, bukan jaminan permanen tanpa verifikasi ulang.
 
 ## 9. Dokumen terkait
 `DASAR-PENGEMBANGAN.md`, `FORMAT-CETAK.md`, `DAPODIK.md`, `PANDUAN-OPERATOR.md`, `IDENTITAS-VISUAL.md`, `AGENTS.md`.
-Versi aplikasi tidak dinaikkan hanya karena revisi PRD atau desain visual.
+Versi aplikasi mengikuti `package.json` dan tidak dinaikkan semata-mata karena pembaruan dokumen PRD.
