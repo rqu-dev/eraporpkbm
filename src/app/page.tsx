@@ -30,7 +30,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
 
   if (user.role === "siswa") redirect("/siswa");
   const view = (await searchParams).view || "dashboard";
-  if ((view === "grades" || view === "assessments") && !["tutor", "wali"].includes(user.role)) redirect("/?view=reports");
+  if ((view === "grades" || view === "assessments") && !["admin", "operator", "tutor", "wali", "kepala"].includes(user.role)) redirect("/?view=reports");
   if (view === "select-pkbm") {
     redirect("/");
   }

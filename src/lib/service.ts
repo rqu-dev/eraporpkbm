@@ -107,10 +107,14 @@ export function boot(user: Account): Boot {
   const canSeeHomeroom = !teachingRole || homeroomClassIds.size > 0 || isEkskulCoach;
   const revisions: Record<string, string> = {};
   if (canSeeHomeroom) {
+    const revisionRows = db().prepare("SELECT key, value FROM settings WHERE key LIKE ? OR key LIKE ?").all(`revision:%:${profile.semester}`, `revision-reason:%:${profile.semester}`) as { key: string; value: string }[];
+    const revMap = new Map(revisionRows.map(r => [r.key, r.value]));
     for (const s of students) {
       if (teachingRole && !homeroomStudentIds.has(s.id)) continue;
-      if (setting(`revision:${s.id}:${profile.semester}`, false)) {
-        revisions[s.id] = setting(`revision-reason:${s.id}:${profile.semester}`, "Revisi dibuka.");
+      const open = revMap.get(`revision:${s.id}:${profile.semester}`);
+      if (open === "true" || open === "1") {
+        const reasonRaw = revMap.get(`revision-reason:${s.id}:${profile.semester}`);
+        revisions[s.id] = reasonRaw ? JSON.parse(reasonRaw) : "Revisi dibuka.";
       }
     }
   }
@@ -1688,6 +1692,7 @@ export function studentPortalBoot(user: Account) {
   const student = get<Student>("students", user.studentId);
   if (!student) throw new Error("Data warga belajar tidak ditemukan.");
   const classroom = student.classroomId ? get<Classroom>("classrooms", student.classroomId) : undefined;
+  const wali = classroom?.waliId ? get<Account>("users", classroom.waliId) : undefined;
   const reports = all<Report>("reports")
     .filter(r => r.studentId === student.id && r.status === "PUBLISHED")
     .sort((a,b)=> a.semester.localeCompare(b.semester) || a.revision - b.revision);
@@ -1695,14 +1700,17 @@ export function studentPortalBoot(user: Account) {
   for (const r of reports) latestBySemester.set(r.semester, r);
   const finalReports = [...latestBySemester.values()];
   const currentSemester = institution().semester;
+  const supplementVisible = setting(`supplement-public:${student.id}`, false);
   return {
-    user: { id: user.id, name: user.name, role: user.role, username: user.username || user.nip || "" },
+    user: { id: user.id, name: user.name, role: user.role, username: user.username || user.nip || "", photo: student.photo || "" },
     institution: institution(),
     student,
     classroom,
+    waliName: wali ? formatPersonName(wali) : "",
     reports: finalReports,
     homeroom: finalReports.map(r => r.snapshot.homeroom),
     grades: finalReports.flatMap(r => r.snapshot.grades),
+    supplementVisible,
     currentSemester,
   };
 }
