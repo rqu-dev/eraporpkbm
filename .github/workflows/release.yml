@@ -40,6 +40,15 @@ jobs:
         shell: pwsh
         run: ./installer/build-full-bundle.ps1
 
+      - name: Embed full app-bundle.zip into Tauri v2 resources
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $zip = Get-ChildItem "installer/dist/eRaporPK-Full-v*.zip" | Sort-Object LastWriteTime -Descending | Select-Object -First 1
+          New-Item -ItemType Directory -Path "installer-tauri/src-tauri/resources" -Force | Out-Null
+          Copy-Item $zip.FullName "installer-tauri/src-tauri/resources/app-bundle.zip" -Force
+          Write-Host "Embedded: $($zip.FullName)"
+
       - name: Build Rust / Tauri v2 Desktop Installer
         working-directory: installer-tauri
         shell: pwsh
@@ -53,10 +62,11 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          generate_release_notes: true
+          name: "eRapor PK ${{ github.ref_name }}"
+          body_path: CHANGELOG.md
           files: |
-            installer/dist/eRaporPK-Setup-*.exe
-            installer/dist/eRaporPK-Full-*.zip
             installer-tauri/src-tauri/target/release/bundle/nsis/*.exe
             installer-tauri/src-tauri/target/release/bundle/msi/*.msi
+            installer/dist/eRaporPK-Setup-${{ github.ref_name }}.exe
+            installer/dist/eRaporPK-Full-${{ github.ref_name }}.zip
             CHANGELOG.md

@@ -2,6 +2,15 @@
 
 Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
 
+## [1.1.0] — 2027-01-02
+
+Rilis gabungan terpadu (**eRapor PK v1.1.0**) yang menyatukan seluruh pembaruan dari `v1.0.0`–`v1.0.2` dan memperbaiki masalah `package.json tidak ditemukan` pada installer Tauri v2:
+
+### Perbaikan Utama
+- **Bundle aplikasi lengkap langsung di dalam Installer Tauri v2:** `resources/app-bundle.zip` kini disematkan langsung di dalam `eRapor PK Setup_1.1.0_x64-setup.exe` dan `.msi`.
+- **Deteksi & ekstraksi otomatis:** pada komputer baru di mana `C:\eraporpkbm` belum ada, checklist **Berkas Proyek & Build** otomatis menampilkan status **Siap diekstrak otomatis**, dan saat tombol **Pasang / Perbarui eRapor PK** diklik, seluruh berkas aplikasi diekstrak otomatis tanpa menimpa folder `data/` maupun `.env.local`.
+- **Rilis tunggal terpadu:** seluruh aset installer sebelumnya (`v1.0.0`, `v1.0.1`, `v1.0.2`) disatukan dalam satu rilis bersih **`v1.1.0`**.
+
 ## [1.0.2] — 2027-01-02
 
 ### Diperbarui

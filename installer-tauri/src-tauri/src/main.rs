@@ -2,8 +2,9 @@
 
 use serde::Serialize;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
+use tauri::Manager;
 
 #[derive(Serialize)]
 struct CheckItem {
@@ -20,6 +21,20 @@ struct SystemReport {
     can_install: bool,
 }
 
+fn powershell_exe() -> String {
+    if let Ok(root) = std::env::var("SystemRoot") {
+        let p = Path::new(&root)
+            .join("System32")
+            .join("WindowsPowerShell")
+            .join("v1.0")
+            .join("powershell.exe");
+        if p.exists() {
+            return p.to_string_lossy().to_string();
+        }
+    }
+    "powershell.exe".into()
+}
+
 fn cmd_output(prog: &str, args: &[&str]) -> Option<String> {
     let out = Command::new(prog).args(args).output().ok()?;
     if !out.status.success() {
@@ -29,8 +44,26 @@ fn cmd_output(prog: &str, args: &[&str]) -> Option<String> {
     if s.is_empty() { None } else { Some(s) }
 }
 
+fn find_bundled_zip(app: &tauri::AppHandle) -> Option<PathBuf> {
+    if let Ok(res_dir) = app.path().resource_dir() {
+        let candidate1 = res_dir.join("resources").join("app-bundle.zip");
+        if candidate1.exists() {
+            return Some(candidate1);
+        }
+        let candidate2 = res_dir.join("app-bundle.zip");
+        if candidate2.exists() {
+            return Some(candidate2);
+        }
+    }
+    let local = PathBuf::from("resources").join("app-bundle.zip");
+    if local.exists() {
+        return Some(local);
+    }
+    None
+}
+
 #[tauri::command]
-fn check_system(project_dir: String) -> SystemReport {
+fn check_system(app: tauri::AppHandle, project_dir: String) -> SystemReport {
     let mut checks = Vec::new();
 
     // 1. Node.js LTS
@@ -101,15 +134,22 @@ fn check_system(project_dir: String) -> SystemReport {
         },
     });
 
-    // 4. Project Folder
+    // 4. Project Folder or Bundled Complete App Archive
     let pkg_path = Path::new(&project_dir).join("package.json");
-    let proj_ok = pkg_path.exists();
+    let has_bundle = find_bundled_zip(&app).is_some();
+    let proj_ok = pkg_path.exists() || has_bundle;
     checks.push(CheckItem {
         id: "project".into(),
         title: "Berkas Proyek & Build".into(),
         status: if proj_ok { "ok".into() } else { "error".into() },
-        detail: if proj_ok {
+        detail: if pkg_path.exists() {
             format!("package.json ditemukan di {}", project_dir)
+        } else if has_bundle {
+            format!(
+                "Paket lengkap v{} siap diekstrak otomatis ke {}",
+                env!("CARGO_PKG_VERSION"),
+                project_dir
+            )
         } else {
             format!("package.json tidak ditemukan di {}", project_dir)
         },
@@ -198,10 +238,26 @@ fn install_chrome() -> Result<String, String> {
 }
 
 #[tauri::command]
-fn run_install(project_dir: String, port: u16) -> Result<String, String> {
+fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> Result<String, String> {
     let proj = Path::new(&project_dir);
+
+    // 0. If package.json is missing, extract bundled app-bundle.zip automatically!
     if !proj.join("package.json").exists() {
-        return Err("package.json tidak ditemukan di folder proyek.".into());
+        let bundle = find_bundled_zip(&app)
+            .ok_or_else(|| format!("package.json tidak ditemukan di {} dan bundle aplikasi tidak tersedia.", project_dir))?;
+        fs::create_dir_all(proj).map_err(|e| format!("Gagal membuat folder {}: {}", project_dir, e))?;
+        let ps_cmd = format!(
+            "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+            bundle.to_string_lossy().replace('\'', "''"),
+            proj.to_string_lossy().replace('\'', "''")
+        );
+        let ex_status = Command::new(powershell_exe())
+            .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_cmd])
+            .status()
+            .map_err(|e| format!("Gagal mengekstrak paket eRapor PK: {}", e))?;
+        if !ex_status.success() || !proj.join("package.json").exists() {
+            return Err("Ekstraksi paket lengkap eRapor PK gagal.".into());
+        }
     }
 
     // 1. Install dependencies directly via npm.cmd
@@ -249,7 +305,7 @@ fn run_install(project_dir: String, port: u16) -> Result<String, String> {
         return Err("Build produksi (next build) gagal.".into());
     }
 
-    Ok(format!("Instalasi selesai! Siap di http://localhost:{}", port))
+    Ok(format!("Instalasi eRapor PK v{} selesai! Siap di http://localhost:{}", env!("CARGO_PKG_VERSION"), port))
 }
 
 #[tauri::command]
