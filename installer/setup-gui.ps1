@@ -383,7 +383,9 @@ $btnInstall.Add_Click({
 
     $argsList = @("-NoProfile", "-ExecutionPolicy", "Bypass", "-File", (Join-Path $destInst "install-windows.ps1"), "-Port", "$port")
     if (-not $chkShortcut.Checked) { $argsList += "-NoShortcut" }
-    $proc = Start-Process -FilePath "powershell.exe" -ArgumentList $argsList -WorkingDirectory $proj -Wait -PassThru
+    $psExe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+    if (-not (Test-Path $psExe)) { $psExe = "powershell.exe" }
+    $proc = Start-Process -FilePath $psExe -ArgumentList $argsList -WorkingDirectory $proj -Wait -PassThru
 
     $progress.Value = 100
     $lblPct.Text = "100%"

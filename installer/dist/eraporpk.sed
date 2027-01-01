@@ -21,7 +21,7 @@ AdminQuietInstCmd=%AdminQuietInstCmd%
 UserQuietInstCmd=%UserQuietInstCmd%
 SourceFiles=SourceFiles
 [Strings]
-InstallPrompt=Buka Installer eRapor PK v1.0.0 (Build 2027-01-02 02:44)?
+InstallPrompt=Buka Installer eRapor PK v1.0.0 (Build 2027-01-02 02:55)?
 DisplayLicense=
 FinishMessage=
 TargetName=D:\eraporpkbm\installer\dist\eRaporPK-Setup-v1.0.0.exe
