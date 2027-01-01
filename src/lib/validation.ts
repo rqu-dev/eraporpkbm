@@ -63,6 +63,7 @@ export const schemas = {
     criterion: z.string().max(3000),
     experience: z.enum(["Memahami", "Mengaplikasi", "Merefleksi"]),
     phase: z.union([z.enum(["A", "B", "C", "D", "E", "F"]), z.literal("")]).optional().transform(v => v || undefined),
+    level: z.string().trim().max(12).optional().transform(v => v || undefined),
     kktpType: z.enum(["deskripsi", "rubrik", "interval"]).optional(),
     kktpMinScore: z.union([z.coerce.number().min(0).max(100), z.null()]).optional(),
     learningOutcome: z.string().max(5000).optional(),
@@ -95,7 +96,68 @@ export const schemas = {
     cocurricular: z.string().max(3000), achievement: z.string().max(3000), decision: text }),
   users: z.object({ name: text.min(1), titlePrefix: z.string().trim().max(40).optional(), titleSuffix: z.string().trim().max(80).optional(), email: z.email().max(254).transform(s => s.toLowerCase()), username: z.string().trim().toLowerCase().max(64).regex(/^(?:[a-z0-9][a-z0-9._-]*)?$/, "Username hanya boleh berisi huruf kecil, angka, titik, garis bawah atau tanda hubung.").optional(), role: z.enum(["admin", "operator", "tutor", "wali", "kepala"]), active: z.boolean(), nip: z.string().trim().max(30).optional(), password: z.string().min(10).max(128).optional() }),
   assignments: z.object({ userId: id, subjectId: id, classroomId: id }),
-  extracurricularAssignments: z.object({ userId: id, activity: z.string().trim().min(1).max(120), semester: text.min(1) })
+  extracurricularAssignments: z.object({ userId: id, activity: z.string().trim().min(1).max(120), semester: text.min(1) }),
+  lessonPlans: z.object({
+    classroomId: id,
+    subjectId: id,
+    semester: text.min(1),
+    title: z.string().trim().min(1).max(240),
+    meetingCount: z.coerce.number().int().min(1).max(40),
+    durationJp: z.coerce.number().int().min(1).max(200),
+    learningMode: z.enum(["Tatap Muka", "Tutorial", "Mandiri", "Campuran"]),
+    objectiveIds: z.array(id).min(1).max(30),
+    dimensions: z.array(z.string().trim().min(1).max(120)).max(8),
+    studentReadiness: z.string().trim().max(3000),
+    materialCharacteristics: z.string().trim().max(3000),
+    pedagogicalPractice: z.string().trim().max(2000),
+    learningPartnership: z.string().trim().max(2000),
+    learningEnvironment: z.string().trim().max(2000),
+    digitalTools: z.string().trim().max(2000),
+    openingActivities: z.string().trim().max(4000),
+    understandActivities: z.string().trim().max(5000),
+    applyActivities: z.string().trim().max(5000),
+    reflectActivities: z.string().trim().max(4000),
+    closingActivities: z.string().trim().max(3000),
+    diagnosticAssessment: z.string().trim().max(3000),
+    formativeAssessment: z.string().trim().max(3000),
+    summativeAssessment: z.string().trim().max(3000),
+    lkpdNotes: z.string().trim().max(4000),
+    readingMaterials: z.string().trim().max(3000),
+    rubricNotes: z.string().trim().max(4000),
+    reflectionNotes: z.string().trim().max(3000).optional(),
+    mediaItems: z.array(z.object({
+      title: z.string().trim().min(1).max(180),
+      type: z.enum(["Video", "Dokumen/PDF", "Presentasi", "Tautan Web", "LKPD/Latihan", "Audio/Gambar"]),
+      url: z.string().trim().max(1000).refine(v => !v || /^https?:\/\/.+/i.test(v), "Tautan media harus diawali http:// atau https://"),
+      description: z.string().trim().max(400).optional()
+    })).max(20).optional()
+  }),
+  learningMedia: z.object({
+    classroomId: id,
+    subjectId: id,
+    semester: text.min(1),
+    title: z.string().trim().min(1).max(200),
+    type: z.enum(["Video", "Dokumen/PDF", "Presentasi", "Tautan Web", "LKPD/Latihan", "Audio/Gambar"]),
+    url: z.string().trim().min(1).max(1000).refine(v => /^https?:\/\/.+/i.test(v), "Tautan media harus diawali http:// atau https://"),
+    description: z.string().trim().max(1000),
+    lessonPlanId: z.string().trim().max(120).optional(),
+    objectiveIds: z.array(id).max(20).optional(),
+    publishedToStudent: z.boolean()
+  }),
+  attendanceSessions: z.object({
+    classroomId: id,
+    subjectId: z.string().trim().max(120),
+    semester: text.min(1),
+    date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Format tanggal harus YYYY-MM-DD"),
+    meetingNo: z.coerce.number().int().min(1).max(200),
+    topic: z.string().trim().min(1).max(500),
+    lessonPlanId: z.string().trim().max(120).optional(),
+    notes: z.string().trim().max(2000).optional(),
+    records: z.record(id, z.object({
+      status: z.enum(["H", "S", "I", "A"]),
+      note: z.string().trim().max(240).optional()
+    }))
+  })
 };
 // Kontrak baris impor GTK setelah pengelompokan per email pada /api/import.
 export const gtkRecordSchema = z.object({

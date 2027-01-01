@@ -27,6 +27,10 @@ export interface PrintOptions {
   certTitle?: string;
   certNote?: string;
   certMode?: "rank" | "achievement" | "all";
+  certBg?: string;
+  certTheme?: "classic" | "royal" | "emerald" | "minimal";
+  certLogoPos?: "center" | "left" | "hidden";
+  certSigLayout?: "both" | "head" | "blank";
   letterNo?: string;
   letterPurpose?: string;
   historyByStudent?: Record<string, Report[]>;
@@ -52,6 +56,12 @@ export function parsePrintOptions(source?: URLSearchParams | Record<string, stri
   const nipMode: PrintOptions["nipMode"] = rawNip === "show" ? "show" : "hide";
   const rawCertMode = get("certMode");
   const certMode: PrintOptions["certMode"] = rawCertMode === "rank" || rawCertMode === "achievement" ? rawCertMode : "all";
+  const rawCertTheme = get("certTheme");
+  const certTheme: PrintOptions["certTheme"] = rawCertTheme === "royal" || rawCertTheme === "emerald" || rawCertTheme === "minimal" || rawCertTheme === "classic" ? rawCertTheme : undefined;
+  const rawCertLogo = get("certLogoPos");
+  const certLogoPos: PrintOptions["certLogoPos"] = rawCertLogo === "left" || rawCertLogo === "hidden" || rawCertLogo === "center" ? rawCertLogo : undefined;
+  const rawCertSig = get("certSigLayout");
+  const certSigLayout: PrintOptions["certSigLayout"] = rawCertSig === "head" || rawCertSig === "blank" || rawCertSig === "both" ? rawCertSig : undefined;
   const cleanText = (k: string, max: number) => (get(k) || "").trim().slice(0, max);
   const certTitle = cleanText("certTitle", 120);
   const certNote = cleanText("certNote", 300);
@@ -74,6 +84,9 @@ export function parsePrintOptions(source?: URLSearchParams | Record<string, stri
     watermarkLogo: get("watermark") !== "none",
     qrCode: get("qr") === "1",
     certMode,
+    ...(certTheme ? { certTheme } : {}),
+    ...(certLogoPos ? { certLogoPos } : {}),
+    ...(certSigLayout ? { certSigLayout } : {}),
     ...(certTitle ? { certTitle } : {}),
     ...(certNote ? { certNote } : {}),
     ...(letterNo ? { letterNo } : {}),
@@ -146,9 +159,20 @@ thead{display:table-header-group}tr{break-inside:avoid}
 .signatures{display:flex;justify-content:space-between;gap:15px;margin-top:26px;break-inside:avoid}.signatures>div{text-align:center;width:31%;line-height:1.6}.signatures strong{display:block;margin-top:50px;text-decoration:underline}.signatures-official{margin-top:24px;break-inside:avoid}.sig-row{display:flex;justify-content:space-between;gap:24px}.sig-row>div{text-align:center;width:44%;line-height:1.6}.sig-center{text-align:center;width:48%;margin:20px auto 0;line-height:1.6}.sig-name{display:block;margin-top:50px;font-weight:700;text-decoration:underline}.sig-name-img{display:block;margin-top:6px;font-weight:700;text-decoration:underline}.sig-img{display:block;height:46px;max-width:155px;object-fit:contain;margin:4px auto 0}.sig-nip{display:block;font-size:9.5px;color:#334155}.doc-footer{display:flex;justify-content:flex-end;align-items:center;gap:8px;border-top:0.5px solid #cbd5e1;margin-top:14px;padding-top:4px;break-inside:avoid;font-size:7.5px;color:#64748b}.doc-footer-minimal{min-height:14px}.doc-id{display:inline-flex;align-items:center;gap:8px;line-height:1.2}.doc-ver{font-weight:500;color:#64748b}.doc-page{color:#94a3b8}.doc-qr{flex-shrink:0}.doc-qr svg{width:34px;height:34px;display:block}.doc-id-standalone{display:flex;justify-content:space-between;align-items:center;font-size:8px;color:#64748b;border-top:0.75px solid #cbd5e1;margin-top:16px;padding-top:6px}.print-version{margin-top:8px;padding-top:5px;border-top:0.75px solid #e2e8f0;font-size:8px;color:#64748b;text-align:right;break-inside:avoid}.supplement .print-version{margin-top:6mm;border-top-color:#cbd5e1}.draft{border:1.5px dashed #b45309;background:#fffbeb;text-align:center;padding:6px;letter-spacing:2.5px;color:#92400e;font-weight:700;margin-bottom:12px}.cover{text-align:center;padding-top:72px;min-height:940px;border:2px double #1e293b;padding-left:24px;padding-right:24px;padding-bottom:30px}.cover h1{font-size:23px;line-height:1.55;letter-spacing:1.8px}.cover h2{font-size:19px;margin:16px 0}.cover img{width:118px;height:118px;object-fit:contain;margin:48px auto}.cover .cover-placeholder{height:130px;display:flex;align-items:center;justify-content:center;color:#64748b;font-size:56px;margin:30px 0}.cover .student-box{border:1.5px solid #1e293b;max-width:340px;padding:18px 22px;margin:30px auto;border-radius:4px}.student-box strong{font-size:15px;display:block;margin:6px 0 8px}.report-long td{break-inside:auto}h2+table{break-before:avoid}
 .receipt{margin-top:12px}.receipt td{height:9mm;vertical-align:middle}.receipt th{text-align:center}.receipt-sign{margin:14mm 0 0 auto;width:42%;break-inside:avoid;line-height:1.7}.receipt-sign p{margin:0}.receipt-sign .sig-name{margin-top:16mm}
 .leger-sheet table{font-size:8.6px;table-layout:auto}.leger-sheet th,.leger-sheet td{padding:4px 5px}
-.cert-frame{border:4px double #153b68;outline:1.5px solid #94a3b8;outline-offset:-8px;padding:12mm 16mm;min-height:175mm;display:flex;flex-direction:column;justify-content:space-between;text-align:center;position:relative}
+.cert-frame{border:4px double #153b68;outline:1.5px solid #94a3b8;outline-offset:-8px;padding:12mm 16mm;min-height:175mm;display:flex;flex-direction:column;justify-content:space-between;text-align:center;position:relative;overflow:hidden;background:#fff}
+.cert-frame.has-bg{border:0;outline:0}
+.cert-bg-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:0;pointer-events:none}
+.cert-frame>*:not(.cert-bg-img){position:relative;z-index:1}
+.cert-frame.theme-royal{border-color:#1e3a8a;outline-color:#60a5fa}.cert-frame.theme-royal .cert-inst,.cert-frame.theme-royal .cert-title{color:#1e3a8a}.cert-frame.theme-royal .cert-divider{background:#2563eb}.cert-frame.theme-royal .cert-recipient{border-bottom-color:#1e3a8a}
+.cert-frame.theme-emerald{border-color:#065f46;outline-color:#6ee7b7}.cert-frame.theme-emerald .cert-inst,.cert-frame.theme-emerald .cert-title{color:#065f46}.cert-frame.theme-emerald .cert-divider{background:#059669}.cert-frame.theme-emerald .cert-recipient{border-bottom-color:#065f46}.cert-frame.theme-emerald .cert-badge{border-color:#059669;background:#ecfdf5;color:#065f46}
+.cert-frame.theme-minimal{border:1px solid #cbd5e1;outline:0}.cert-frame.theme-minimal .cert-inst,.cert-frame.theme-minimal .cert-title{color:#0f172a}.cert-frame.theme-minimal .cert-divider{background:#475569;height:2px}.cert-frame.theme-minimal .cert-recipient{border-bottom-color:#334155}
 .cert-header{display:flex;flex-direction:column;align-items:center;gap:4px}
+.cert-header.logo-left{flex-direction:row;align-items:center;justify-content:center;gap:14px;text-align:left}
+.cert-header.logo-left .cert-header-text{display:flex;flex-direction:column;gap:2px}
 .cert-header img{height:56px;max-width:74px;object-fit:contain;margin-bottom:4px}
+.cert-header.logo-left img{margin-bottom:0}
+.cert-sigs.sig-center{justify-content:center}
+.cert-sigs.sig-center>div{width:52%}
 .cert-inst{font-size:13px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:#153b68}
 .cert-subinst{font-size:9.5px;color:#475569}
 .cert-title{font-size:26px;font-weight:800;letter-spacing:3px;color:#153b68;margin:10px 0 4px;text-transform:uppercase}
@@ -943,6 +967,10 @@ export function certificateHtml(reports: Report[], opts?: PrintOptions) {
   }
   if (!selected.length) selected = reports;
   const titleText = opts?.certTitle || (mode === "achievement" ? "PIAGAM PRESTASI" : "PIAGAM PENGHARGAAN");
+  const certTheme = opts?.certTheme || "classic";
+  const certLogoPos = opts?.certLogoPos || "center";
+  const certSigLayout = opts?.certSigLayout || "both";
+  const safeBg = opts?.certBg && rasterDataUri.safeParse(opts.certBg).success ? opts.certBg : "";
   return selected.map((r, idx) => {
     const s = r.snapshot;
     const rankInfo = rankByStudent.get(r.studentId);
@@ -967,7 +995,17 @@ export function certificateHtml(reports: Report[], opts?: PrintOptions) {
     const waliNipLine = showNip(opts) && showWali && s.waliNip ? `<span class="sig-nip">NIP ${e(s.waliNip)}</span>` : "";
     const waliBlock = `${e(s.institution.city)}, ${e(date)}<br>Wali Kelas<span class="sig-name">${e(waliDisplay)}</span>${waliNipLine}`;
     const br = idx === 0 ? "" : "break-before:page;page-break-before:always;";
-    return `<div class="student-print-group" style="${br}"><section class="sheet leger-sheet">${watermark(r, opts)}<div class="cert-frame"><div class="cert-header">${s.institution.logo ? `<img src="${e(s.institution.logo)}" alt="Logo PKBM">` : ""}<div class="cert-inst">${e(s.institution.name)}</div><div class="cert-subinst">NPSN ${e(s.institution.npsn || "-")} · ${e(s.institution.city || s.institution.address || "")}</div></div><div><div class="cert-title">${e(titleText)}</div><div class="cert-divider"></div><p class="cert-lead">Diberikan dengan hormat kepada:</p><div class="cert-recipient">${e(s.student.name)}</div><div class="cert-meta">NISN ${e(s.student.nisn || "—")} · NIS ${e(s.student.nis || "—")} · ${e(s.classroom.name)} (Paket ${e(s.classroom.program)})</div>${badgeLabel ? `<div class="cert-badge">${e(badgeLabel)}</div>` : ""}<p class="cert-citation">${e(citation)}</p></div><div class="cert-sigs"><div>${headSignatureBlock(r, false, opts)}</div><div>${waliBlock}</div></div></div>${printVersion()}</section></div>`;
+    const logoImg = certLogoPos !== "hidden" && s.institution.logo ? `<img src="${e(s.institution.logo)}" alt="Logo PKBM">` : "";
+    const headerHtml = certLogoPos === "left"
+      ? `<div class="cert-header logo-left">${logoImg}<div class="cert-header-text"><div class="cert-inst">${e(s.institution.name)}</div><div class="cert-subinst">NPSN ${e(s.institution.npsn || "-")} · ${e(s.institution.city || s.institution.address || "")}</div></div></div>`
+      : `<div class="cert-header">${logoImg}<div class="cert-inst">${e(s.institution.name)}</div><div class="cert-subinst">NPSN ${e(s.institution.npsn || "-")} · ${e(s.institution.city || s.institution.address || "")}</div></div>`;
+    const sigsHtml = certSigLayout === "blank"
+      ? `<div class="cert-sigs" style="min-height:18mm"></div>`
+      : certSigLayout === "head"
+        ? `<div class="cert-sigs sig-center"><div>${headSignatureBlock(r, false, opts)}</div></div>`
+        : `<div class="cert-sigs"><div>${headSignatureBlock(r, false, opts)}</div><div>${waliBlock}</div></div>`;
+    const bgHtml = safeBg ? `<img class="cert-bg-img" src="${e(safeBg)}" alt="">` : "";
+    return `<div class="student-print-group" style="${br}"><section class="sheet leger-sheet">${safeBg ? "" : watermark(r, opts)}<div class="cert-frame theme-${e(certTheme)}${safeBg ? " has-bg" : ""}">${bgHtml}${headerHtml}<div><div class="cert-title">${e(titleText)}</div><div class="cert-divider"></div><p class="cert-lead">Diberikan dengan hormat kepada:</p><div class="cert-recipient">${e(s.student.name)}</div><div class="cert-meta">NISN ${e(s.student.nisn || "—")} · NIS ${e(s.student.nis || "—")} · ${e(s.classroom.name)} (Paket ${e(s.classroom.program)})</div>${badgeLabel ? `<div class="cert-badge">${e(badgeLabel)}</div>` : ""}<p class="cert-citation">${e(citation)}</p></div>${sigsHtml}</div>${printVersion()}</section></div>`;
   }).join("");
 }
 

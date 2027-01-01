@@ -4,7 +4,7 @@ import { requireUser } from "@/lib/auth";
 import { accessibleReports, liveWaliNamesMap, midtermReports, previewReports, studentHistoryMap, studentTranscriptReports } from "@/lib/report-access";
 import { portalSupplementVisible } from "@/lib/portal";
 import { htmlDocument, parsePrintOptions, printableHtml } from "@/lib/printing";
-import { audit } from "@/lib/db";
+import { audit, setting } from "@/lib/db";
 import { errorMessage } from "@/lib/validation";
 export const runtime = "nodejs";
 export const maxDuration = 120;
@@ -38,8 +38,18 @@ export async function GET(req: NextRequest) {
             : accessibleReports(user, null, req.nextUrl.searchParams.get("classroom"));
     if (!reports.length) throw new Error(type === "midterm" ? "Tidak ada data warga belajar untuk mencetak Rapor PTS." : isSupportingDoc ? "Tidak ada data warga belajar untuk dokumen ini." : "Tidak ada rapor terbit untuk dicetak.");
     if (reports.length > 100) throw new Error("Maksimal 100 rapor per PDF. Pilih rombel untuk memperkecil batch.");
+    const certTpl = type === "certificate"
+      ? setting<{ backgroundImage?: string; theme?: "classic" | "royal" | "emerald" | "minimal"; logoPos?: "center" | "left" | "hidden"; sigLayout?: "both" | "head" | "blank" }>("cert_template_v1", {})
+      : null;
+    const parsed = parsePrintOptions(req.nextUrl.searchParams);
     const opts = {
-      ...parsePrintOptions(req.nextUrl.searchParams),
+      ...parsed,
+      ...(certTpl ? {
+        ...(certTpl.backgroundImage ? { certBg: certTpl.backgroundImage } : {}),
+        certTheme: parsed.certTheme || certTpl.theme || "classic",
+        certLogoPos: parsed.certLogoPos || certTpl.logoPos || "center",
+        certSigLayout: parsed.certSigLayout || certTpl.sigLayout || "both"
+      } : {}),
       waliNames: liveWaliNamesMap(),
       landscape: isLandscape,
       ...(type === "induk" ? { historyByStudent: studentHistoryMap(reports) } : {})

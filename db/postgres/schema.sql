@@ -131,3 +131,44 @@ SELECT
   data->>'publishedAt' AS diterbitkan_pada
 FROM records
 WHERE kind = 'reports';
+
+CREATE OR REPLACE VIEW v_lesson_plans AS
+SELECT
+  id,
+  data->>'classroomId' AS classroom_id,
+  data->>'subjectId' AS subject_id,
+  data->>'teacherId' AS teacher_id,
+  data->>'semester' AS semester,
+  data->>'title' AS judul_rpp,
+  data->>'learningMode' AS moda,
+  (data->>'durationJp')::INTEGER AS jp,
+  (data->>'meetingCount')::INTEGER AS jumlah_pertemuan
+FROM records
+WHERE kind = 'lessonPlans';
+
+CREATE OR REPLACE VIEW v_attendance_sessions AS
+SELECT
+  id,
+  data->>'classroomId' AS classroom_id,
+  data->>'subjectId' AS subject_id,
+  data->>'teacherId' AS teacher_id,
+  data->>'semester' AS semester,
+  data->>'date' AS tanggal,
+  (data->>'meetingNo')::INTEGER AS pertemuan_ke,
+  data->>'topic' AS materi
+FROM records
+WHERE kind = 'attendanceSessions';
+
+CREATE OR REPLACE VIEW v_learning_media AS
+SELECT
+  id,
+  data->>'classroomId' AS classroom_id,
+  data->>'subjectId' AS subject_id,
+  data->>'teacherId' AS teacher_id,
+  data->>'semester' AS semester,
+  data->>'type' AS jenis_media,
+  data->>'title' AS judul_media,
+  data->>'url' AS tautan_url,
+  COALESCE((data->>'publishedToStudent')::BOOLEAN, FALSE) AS tampil_di_siswa
+FROM records
+WHERE kind = 'learningMedia';

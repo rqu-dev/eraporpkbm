@@ -179,8 +179,76 @@ export function verifyReport(report: Report | undefined, sum: string | undefined
   return createHash("sha256").update(JSON.stringify(report.snapshot)).digest("hex") === sum;
 }
 export function escapeHtml(value: unknown) { return String(value ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]!)); }
+export type GradeBand = {
+  letter: "A" | "B" | "C" | "D";
+  label: string;
+  tone: "green" | "blue" | "amber" | "red";
+};
+
+export function gradePredicate(score: number | null): GradeBand | null {
+  if (score === null || !Number.isFinite(score)) return null;
+  if (score >= 85) return { letter: "A", label: "Sangat Baik", tone: "green" };
+  if (score >= 75) return { letter: "B", label: "Baik", tone: "blue" };
+  if (score >= 65) return { letter: "C", label: "Cukup", tone: "amber" };
+  return { letter: "D", label: "Perlu Bimbingan", tone: "red" };
+}
+
+/**
+ * Memilih checklist TP tercapai (T) dan perlu peningkatan (R) secara otomatis
+ * berdasarkan rentang nilai dan pengalaman Pembelajaran Mendalam (Memahami -> Mengaplikasi -> Merefleksi).
+ * Nilai kosong (null) menghasilkan checklist kosong; nilai 0 sah dan masuk kategori Perlu Bimbingan.
+ */
+export function autoSelectObjectivesForScore(
+  score: number | null,
+  objectives: { id: string; experience?: string }[]
+): { achieved: string[]; improvement: string[] } {
+  if (score === null || !Number.isFinite(score) || !objectives.length) {
+    return { achieved: [], improvement: [] };
+  }
+  const expRank = (exp?: string) => (exp === "Memahami" ? 0 : exp === "Mengaplikasi" ? 1 : exp === "Merefleksi" ? 2 : 1);
+  const ordered = objectives
+    .map((o, idx) => ({ id: o.id, rank: expRank(o.experience), idx }))
+    .sort((a, b) => a.rank - b.rank || a.idx - b.idx);
+  const total = ordered.length;
+
+  // Grade A (>= 85): seluruh TP tercapai
+  if (score >= 85) {
+    return { achieved: ordered.map(o => o.id), improvement: [] };
+  }
+  // Grade B (75 - 84.99): mayoritas TP tercapai; bila >= 2 TP, 1 TP tingkat lanjut (Merefleksi/terakhir) jadi penguatan
+  if (score >= 75) {
+    if (total === 1) return { achieved: [ordered[0].id], improvement: [] };
+    const achievedCount = Math.max(1, Math.min(total - 1, Math.ceil(total * 0.75)));
+    return {
+      achieved: ordered.slice(0, achievedCount).map(o => o.id),
+      improvement: ordered.slice(achievedCount).map(o => o.id)
+    };
+  }
+  // Grade C (65 - 74.99): TP fondasi (Memahami / ~50%) tercapai, sisanya perlu peningkatan
+  if (score >= 65) {
+    if (total === 1) {
+      return score >= 70
+        ? { achieved: [ordered[0].id], improvement: [] }
+        : { achieved: [], improvement: [ordered[0].id] };
+    }
+    const achievedCount = Math.max(1, Math.floor(total * 0.5));
+    return {
+      achieved: ordered.slice(0, achievedCount).map(o => o.id),
+      improvement: ordered.slice(achievedCount).map(o => o.id)
+    };
+  }
+  // Grade D (< 65): seluruh TP perlu pendampingan; bila >= 3 TP dan nilai >= 55, 1 TP dasar tercapai
+  if (score >= 55 && total >= 3) {
+    return {
+      achieved: [ordered[0].id],
+      improvement: ordered.slice(1).map(o => o.id)
+    };
+  }
+  return { achieved: [], improvement: ordered.map(o => o.id) };
+}
+
 // Menyusun deskripsi capaian kompetensi ala e-Rapor SMA/SMP/SD dari TP tercapai (T) & perlu peningkatan (R).
-// Setiap kombinasi TP memakai ragam kalimat berbeda agar catatan warga belajar tidak terdengar seperti templat berulang.
+// Setiap rentang grade memakai ragam kalimat berbeda agar catatan warga belajar terasa natural dan pedagogis.
 export function composeCompetencyDescription(subjectName: string, achieved: string[], improvement: string[], score: number | null) {
   const clean = (list: string[]) => list.map(t => t.trim().replace(/\.+$/, "")).filter(Boolean).map(t => {
     const stripped = t.replace(/^(peserta didik|warga belajar)\s+(mampu|dapat)\s+/i, "");
@@ -190,19 +258,44 @@ export function composeCompetencyDescription(subjectName: string, achieved: stri
   const cap = (text: string) => (text ? text[0].toUpperCase() + text.slice(1) : text);
   const good = clean(achieved);
   const need = clean(improvement);
-  const tone = score === null ? "" : score >= 90 ? "sangat baik" : score >= 80 ? "baik" : score >= 70 ? "cukup baik" : "";
+  const band = gradePredicate(score);
+  const tone =
+    score === null
+      ? ""
+      : score >= 90
+        ? "sangat baik dan konsisten"
+        : score >= 85
+          ? "sangat baik"
+          : score >= 75
+            ? "baik"
+            : score >= 65
+              ? "cukup baik"
+              : "mulai berkembang";
+
   const parts: string[] = [];
   if (good.length && need.length) {
-    parts.push(`Pada ${subjectName}, ${joinId(good)} sudah dikuasai${tone ? ` dengan ${tone}` : ""}, sedangkan ${joinId(need)} masih perlu dilatih berulang sampai mantap.`);
+    if (band?.letter === "B") {
+      parts.push(`Menunjukkan penguasaan yang ${tone} pada ${subjectName} dalam ${joinId(good)}, namun perlu penguatan lanjutan dalam ${joinId(need)}.`);
+    } else if (band?.letter === "C") {
+      parts.push(`Pada ${subjectName}, warga belajar cukup mampu ${joinId(good)}, sedangkan pada aspek ${joinId(need)} masih perlu latihan terarah agar semakin mantap.`);
+    } else {
+      parts.push(`Pada ${subjectName}, ${joinId(good)} sudah dikuasai${tone ? ` dengan ${tone}` : ""}, sedangkan ${joinId(need)} masih perlu pendampingan dan latihan berulang.`);
+    }
   } else if (good.length) {
-    parts.push(`${cap(joinId(good))} sudah dikuasai${tone ? ` dengan ${tone}` : ""} pada ${subjectName}.`);
+    if (score !== null && score >= 90) {
+      parts.push(`Menunjukkan penguasaan yang sangat baik dan mendalam pada ${subjectName}, khususnya dalam ${joinId(good)}.`);
+    } else {
+      parts.push(`${cap(joinId(good))} sudah dikuasai${tone ? ` dengan ${tone}` : ""} pada ${subjectName}.`);
+    }
   } else if (need.length) {
-    parts.push(`Pada ${subjectName}, ${joinId(need)} belum mantap dan masih perlu pendampingan serta latihan lanjutan.`);
+    parts.push(`Pada ${subjectName}, masih memerlukan pendampingan dan latihan bertahap untuk ${joinId(need)}.`);
   }
   if (!parts.length && score !== null) {
-    if (score >= 85) return `Nilai akhir menunjukkan penguasaan ${subjectName} yang sangat baik.`;
-    if (score >= 70) return `Nilai akhir menunjukkan pemahaman ${subjectName} yang cukup baik, tinggal dipoles pada bagian yang belum mantap.`;
-    return `Masih memerlukan pendampingan lebih lanjut pada ${subjectName} agar penguasaannya meningkat.`;
+    if (score >= 90) return `Menunjukkan penguasaan yang sangat baik dan konsisten pada seluruh kompetensi ${subjectName}.`;
+    if (score >= 85) return `Menunjukkan penguasaan ${subjectName} yang sangat baik pada sebagian besar kompetensi inti.`;
+    if (score >= 75) return `Menunjukkan pemahaman ${subjectName} yang baik dan mampu menerapkan konsep secara mandiri.`;
+    if (score >= 65) return `Menunjukkan pemahaman ${subjectName} yang cukup baik, namun perlu latihan terarah agar semakin mantap.`;
+    return `Masih memerlukan pendampingan dan latihan bertahap pada ${subjectName} agar penguasaan kompetensi meningkat.`;
   }
   return parts.join(" ");
 }
@@ -252,3 +345,29 @@ export function recommendPromotion(values: { semester: string; average: number |
   return { label, tone, reason, trend, last, final };
 }
 export const KM_REPORT_TEMPLATE = "km-paket-2026.1";
+
+export function composePtsNote(
+  score: number | null,
+  subjectName: string,
+  objectives: { code: string; description: string }[]
+): string {
+  if (score === null || !Number.isFinite(score)) return "";
+  const tpPhrases = objectives
+    .slice(0, 2)
+    .map(o => (o.description || "").trim().replace(/\.+$/, ""))
+    .filter(Boolean);
+  const tpText = tpPhrases.length
+    ? tpPhrases.join(" serta ")
+    : `materi ${subjectName}`;
+
+  if (score >= 85) {
+    return `Capaian tengah semester sangat baik (A). Menunjukkan penguasaan optimal dalam ${tpText}. Pertahankan semangat belajar dan terus kembangkan potensi.`;
+  }
+  if (score >= 75) {
+    return `Capaian tengah semester baik (B). Mampu memahami dan menerapkan ${tpText}. Tingkatkan ketelitian dan latihan mandiri agar hasil semakin optimal.`;
+  }
+  if (score >= 65) {
+    return `Capaian tengah semester cukup (C). Mulai menguasai ${tpText}, namun masih perlu penguatan dan latihan tambahan pada konsep inti.`;
+  }
+  return `Capaian tengah semester perlu bimbingan (D), khususnya dalam ${tpText}. Disarankan mengikuti pendampingan dan latihan bertahap bersama tutor.`;
+}

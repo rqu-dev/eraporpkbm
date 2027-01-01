@@ -2,8 +2,8 @@ import type { Metadata, Viewport } from "next";
 import "./erapor-ui.css";
 
 export const metadata: Metadata = {
-  title: "eRaporPK — Pendidikan Kesetaraan",
-  description: "Sistem eRaporPK pengelolaan hasil belajar pendidikan kesetaraan Paket A, B, dan C."
+  title: "eRapor PK — Pendidikan Kesetaraan",
+  description: "Sistem eRapor PK pengelolaan hasil belajar dan mutu pendidikan kesetaraan Paket A, B, dan C."
 };
 
 export const viewport: Viewport = {

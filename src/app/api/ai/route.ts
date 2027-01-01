@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { isSameOrigin } from "@/lib/request";
 import { errorMessage } from "@/lib/validation";
-import { analyzeLearningWithAi, generateObjectivesWithAi, generateTutorReminderWithAi, getAiConfig, getRoleAiPolicy, saveAiConfig } from "@/lib/ai";
+import { analyzeInstitutionDecisionWithAi, analyzeLearningWithAi, analyzePromotionWithAi, generateLessonPlanWithAi, generateMediaSuggestionsWithAi, generateObjectivesWithAi, generateTutorReminderWithAi, getAiConfig, getRoleAiPolicy, saveAiConfig } from "@/lib/ai";
 
 export const runtime = "nodejs";
 
@@ -37,13 +37,29 @@ export async function POST(req: NextRequest) {
       const result = await generateObjectivesWithAi(user, body);
       return NextResponse.json({ ok: true, ...result });
     }
+    if (action === "generate-lesson-plan") {
+      const result = await generateLessonPlanWithAi(user, body);
+      return NextResponse.json({ ok: true, ...result });
+    }
+    if (action === "generate-media") {
+      const result = await generateMediaSuggestionsWithAi(user, body);
+      return NextResponse.json({ ok: true, ...result });
+    }
     if (action === "analyze-learning") {
       const report = await analyzeLearningWithAi(user, body);
+      return NextResponse.json({ ok: true, report });
+    }
+    if (action === "analyze-promotion") {
+      const report = await analyzePromotionWithAi(user, body);
       return NextResponse.json({ ok: true, report });
     }
     if (action === "tutor-reminder") {
       const result = await generateTutorReminderWithAi(user, body);
       return NextResponse.json({ ok: true, ...result });
+    }
+    if (action === "executive-brief") {
+      const report = await analyzeInstitutionDecisionWithAi(user, body);
+      return NextResponse.json({ ok: true, report });
     }
     return NextResponse.json({ error: "Tindakan AI tidak dikenal." }, { status: 400 });
   } catch (e) {

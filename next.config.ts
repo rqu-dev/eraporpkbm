@@ -23,10 +23,12 @@ const cspDirectives = [
   "frame-ancestors 'none'"
 ].join("; ");
 
+const sameOriginCspDirectives = cspDirectives.replace("frame-ancestors 'none'", "frame-ancestors 'self'");
+
 const config: NextConfig = {
   poweredByHeader: false,
   allowedDevOrigins: ["erapor.pkbmcahayailmu.sch.id", "*.pkbmcahayailmu.sch.id", "localhost", "127.0.0.1", ...extraOrigins],
-  serverExternalPackages: ["playwright", "read-excel-file", "write-excel-file"],
+  serverExternalPackages: ["playwright", "read-excel-file", "write-excel-file", "@e965/xlsx"],
   experimental: { serverActions: { bodySizeLimit: "5mb" } },
   async headers() {
     return [
@@ -43,6 +45,20 @@ const config: NextConfig = {
           { key: "Content-Security-Policy", value: cspDirectives },
           ...(!isDev ? [{ key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" }] : []),
           ...(isDev ? noCacheHeaders : [])
+        ]
+      },
+      {
+        source: "/cetak",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: sameOriginCspDirectives }
+        ]
+      },
+      {
+        source: "/api/teaching/:path*",
+        headers: [
+          { key: "X-Frame-Options", value: "SAMEORIGIN" },
+          { key: "Content-Security-Policy", value: sameOriginCspDirectives }
         ]
       },
       ...(!isDev

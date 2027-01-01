@@ -11,7 +11,7 @@ import { getAiConfig, getRoleAiPolicy } from "./ai";
 import { classMappingInput, gtkRecordSchema, institutionSchema, rasterDataUri, schemas, studentTransferSchema } from "./validation";
 import { classMapping, saveClassMapping, subjectsForReport } from "./class-mapping";
 import { gradingLockReason as gradingLockReasonShared } from "./grading-lock";
-import type { Account, Assessment, AssessmentScore, Assignment, Audit, Base, Boot, CentralSyncConfirmation, Classroom, Connection, ExtracurricularAssignment, Grade, GradingLock, Homeroom, KktpConfig, MidtermGrade, Objective, Report, Role, Student, StudentTransfer, Subject } from "./types";
+import type { Account, Assessment, AssessmentScore, Assignment, AttendanceSession, Audit, Base, Boot, CentralSyncConfirmation, Classroom, Connection, ExtracurricularAssignment, Grade, GradingLock, Homeroom, KktpConfig, LearningMedia, LessonPlan, MidtermGrade, Objective, Report, Role, Student, StudentTransfer, Subject } from "./types";
 
 export const DEFAULT_EXTRACURRICULAR_CATALOG = [
   "Pramuka",
@@ -168,6 +168,27 @@ export function boot(user: Account): Boot {
     extracurricularAssignments: adminRoles.includes(user.role)
       ? all<ExtracurricularAssignment>("extracurricularAssignments")
       : all<ExtracurricularAssignment>("extracurricularAssignments").filter(a => a.userId === user.id),
+    lessonPlans: all<LessonPlan>("lessonPlans").filter(lp => {
+      const c = classMap.get(lp.classroomId);
+      const s = subjectMap.get(lp.subjectId);
+      if (!c || !s) return false;
+      // Tutor (termasuk yang merangkap wali) hanya dapat mengakses RPP untuk mapel yang benar-benar diampunya.
+      return !teachingRole || canTeach(user, s, c, assignments);
+    }),
+    learningMedia: all<LearningMedia>("learningMedia").filter(m => {
+      const c = classMap.get(m.classroomId);
+      const s = subjectMap.get(m.subjectId);
+      if (!c || !s) return false;
+      return !teachingRole || canTeach(user, s, c, assignments);
+    }),
+    attendanceSessions: all<AttendanceSession>("attendanceSessions").filter(att => {
+      const c = classMap.get(att.classroomId);
+      if (!c) return false;
+      if (!teachingRole || c.waliId === user.id) return true;
+      if (!att.subjectId) return c.waliId === user.id || c.tutorId === user.id;
+      const s = subjectMap.get(att.subjectId);
+      return !!s && canTeach(user, s, c, assignments);
+    }),
     audit: adminRoles.includes(user.role)
       ? db().prepare("SELECT * FROM audit ORDER BY at DESC LIMIT 100").all().map(row => ({ ...row })) as unknown as Audit[]
       : db().prepare("SELECT * FROM audit WHERE actor=? ORDER BY at DESC LIMIT 100").all(user.name).map(row => ({ ...row })) as unknown as Audit[],
@@ -488,6 +509,62 @@ export function saveRecord(user: Account, kind: string, raw: Record<string, unkn
     audit(user.name, id ? "Ubah akun" : "Tambah akun", account.email);
     return result;
   }
+  if (key === "lessonPlans") {
+    assertRole(user, ["admin", "tutor", "wali", "kepala"]);
+    const lp = parsed as Omit<LessonPlan, keyof Base | "teacherId">;
+    const classroom = get<Classroom>("classrooms", lp.classroomId);
+    const subject = get<Subject>("subjects", lp.subjectId);
+    if (!classroom || !subject) throw new Error("Rombel atau mata pelajaran tidak ditemukan.");
+    if (classroom.semester !== lp.semester || subject.semester !== lp.semester || subject.program !== classroom.program) {
+      throw new Error("Rombel, mapel, dan semester rencana pembelajaran tidak sesuai.");
+    }
+    if (["tutor", "wali"].includes(user.role) && !canTeach(user, subject, classroom, all<Assignment>("assignments"))) {
+      throw new Error("Anda hanya dapat membuat atau menyunting rencana pembelajaran pada mata pelajaran yang Anda ampu.");
+    }
+    const validObjIds = new Set(all<Objective>("objectives").filter(o => o.subjectId === subject.id).map(o => o.id));
+    if (lp.objectiveIds.some(oid => !validObjIds.has(oid))) {
+      throw new Error("Tujuan pembelajaran yang dipilih tidak sesuai mata pelajaran.");
+    }
+    record.teacherId = (previous?.teacherId as string | undefined) || user.id;
+  }
+  if (key === "learningMedia") {
+    assertRole(user, ["admin", "tutor", "wali", "kepala"]);
+    const media = parsed as Omit<LearningMedia, keyof Base | "teacherId">;
+    const classroom = get<Classroom>("classrooms", media.classroomId);
+    const subject = get<Subject>("subjects", media.subjectId);
+    if (!classroom || !subject) throw new Error("Rombel atau mata pelajaran tidak ditemukan.");
+    if (classroom.semester !== media.semester || subject.semester !== media.semester || subject.program !== classroom.program) {
+      throw new Error("Rombel, mapel, dan semester media pembelajaran tidak sesuai.");
+    }
+    if (["tutor", "wali"].includes(user.role) && !canTeach(user, subject, classroom, all<Assignment>("assignments"))) {
+      throw new Error("Anda hanya dapat mengelola media pembelajaran pada mata pelajaran yang Anda ampu.");
+    }
+    record.teacherId = (previous?.teacherId as string | undefined) || user.id;
+  }
+  if (key === "attendanceSessions") {
+    assertRole(user, ["admin", "tutor", "wali", "kepala"]);
+    const att = parsed as Omit<AttendanceSession, keyof Base | "teacherId">;
+    const classroom = get<Classroom>("classrooms", att.classroomId);
+    if (!classroom || classroom.semester !== att.semester) throw new Error("Rombel atau semester absensi tidak sesuai.");
+    if (att.subjectId) {
+      const subject = get<Subject>("subjects", att.subjectId);
+      if (!subject || subject.program !== classroom.program || subject.semester !== att.semester) {
+        throw new Error("Mata pelajaran absensi tidak sesuai paket/semester.");
+      }
+      if (["tutor", "wali"].includes(user.role) && classroom.waliId !== user.id && !canTeach(user, subject, classroom, all<Assignment>("assignments"))) {
+        throw new Error("Anda tidak memiliki penugasan untuk mencatat absensi pada rombel-mapel ini.");
+      }
+    } else if (["tutor", "wali"].includes(user.role) && classroom.waliId !== user.id && classroom.tutorId !== user.id) {
+      throw new Error("Absensi harian rombel hanya dapat dicatat oleh wali kelas atau admin.");
+    }
+    const memberIds = new Set(all<Student>("students").filter(s => s.classroomId === classroom.id).map(s => s.id));
+    const filteredRecords: AttendanceSession["records"] = {};
+    for (const [sid, entry] of Object.entries(att.records || {})) {
+      if (memberIds.has(sid)) filteredRecords[sid] = entry;
+    }
+    record.records = filteredRecords;
+    record.teacherId = (previous?.teacherId as string | undefined) || user.id;
+  }
   if (key === "assignments") {
     assertRole(user, ["admin"]);
     const a = parsed as Omit<Assignment, keyof Base>;
@@ -608,6 +685,44 @@ export function generateReport(user: Account, studentId: string) {
   audit(user.name, "Generate & terbitkan rapor", `${student.name} · revisi ${report.revision}`);
   return report;
 }
+function finalizeOpenRevisions(user: Account, lockedClassIds?: string[]) {
+  const profile = institution();
+  const classSet = lockedClassIds && lockedClassIds.length ? new Set(lockedClassIds) : null;
+  const targetClasses = all<Classroom>("classrooms").filter(
+    c => c.semester === profile.semester && (!classSet || classSet.has(c.id))
+  );
+  const classById = new Map(targetClasses.map(c => [c.id, c]));
+  const students = all<Student>("students").filter(s => classById.has(s.classroomId));
+
+  let completed = 0;
+  const pending: { studentId: string; name: string; classroom: string; reason: string }[] = [];
+
+  for (const student of students) {
+    if (!setting(`revision:${student.id}:${profile.semester}`, false)) continue;
+    try {
+      generateReport(user, student.id);
+      completed++;
+    } catch (e) {
+      const cls = classById.get(student.classroomId);
+      pending.push({
+        studentId: student.id,
+        name: student.name,
+        classroom: cls?.name || "",
+        reason: e instanceof Error ? e.message.replace(/\n+/g, " · ") : "Data belum lengkap."
+      });
+    }
+  }
+
+  if (completed > 0 || pending.length > 0) {
+    audit(
+      user.name,
+      "Finalisasi revisi otomatis saat tutup penilaian",
+      `${completed} selesai${pending.length ? ` · ${pending.length} belum lengkap` : ""}`
+    );
+  }
+  return { completed, pending };
+}
+
 export function transitionReport(user: Account, id: string, action: string, reason: string) {
   if (action === "revise") assertRole(user, ["admin", "kepala", "tutor", "wali"]);
   else assertRole(user, ["admin", "kepala"]);
@@ -1139,6 +1254,53 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       audit(user.name, "Simpan nilai PTS", `${saved.length} nilai tengah semester`);
       return saved;
     }
+    if (action === "sync-attendance-homeroom") {
+      assertRole(user, ["admin", "wali", "tutor", "kepala"]);
+      const classroomId = z.string().min(1).parse(data.classroomId);
+      const subjectId = typeof data.subjectId === "string" ? data.subjectId.trim() : "";
+      const classroom = get<Classroom>("classrooms", classroomId);
+      if (!classroom) throw new Error("Rombel tidak ditemukan.");
+      if (["tutor", "wali"].includes(user.role) && classroom.waliId !== user.id) {
+        throw new Error("Sinkronisasi rekap S/I/A ke catatan wali hanya dapat dilakukan oleh wali kelas atau admin.");
+      }
+      const semester = classroom.semester;
+      const sessions = all<AttendanceSession>("attendanceSessions").filter(s =>
+        s.classroomId === classroomId && s.semester === semester && (!subjectId || s.subjectId === subjectId)
+      );
+      if (!sessions.length) throw new Error("Belum ada catatan pertemuan absensi pada rombel ini.");
+      const members = all<Student>("students").filter(s => s.classroomId === classroomId);
+      let updated = 0;
+      let skippedLocked = 0;
+      for (const st of members) {
+        try { assertEditable(st.id, semester, user); } catch { skippedLocked++; continue; }
+        let sick = 0; let permitted = 0; let absent = 0;
+        for (const ses of sessions) {
+          const rec = ses.records[st.id];
+          if (!rec) continue;
+          if (rec.status === "S") sick++;
+          else if (rec.status === "I") permitted++;
+          else if (rec.status === "A") absent++;
+        }
+        const existing = all<Homeroom>("homeroom").find(h => h.studentId === st.id && h.semester === semester);
+        saveRecord(user, "homeroom", {
+          ...(existing || {
+            studentId: st.id,
+            semester,
+            note: "",
+            extracurricular: "",
+            cocurricular: "",
+            achievement: "",
+            decision: ""
+          }),
+          sick,
+          permitted,
+          absent
+        });
+        updated++;
+      }
+      audit(user.name, "Sinkron rekap absensi ke wali", `${classroom.name} · ${sessions.length} pertemuan · ${updated} siswa${skippedLocked ? ` · ${skippedLocked} terkunci` : ""}`);
+      return { classroomId, sessions: sessions.length, updated, skippedLocked };
+    }
     if (action === "batch-assessment-scores") {
       if (!Array.isArray(data.records) || !data.records.length || data.records.length > 500) throw new Error("Masukkan 1–500 skor asesmen sekaligus.");
       return data.records.map(r => saveRecord(user, "assessmentScores", r as Record<string, unknown>));
@@ -1186,6 +1348,15 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
         : { ...current, locked: false, lockedClassIds: [], openDate: "", closeDate: "", lockDate: "" };
       setSetting("gradingLock", next);
       audit(user.name, locked ? "Tutup input nilai" : "Buka input nilai", locked ? "Seluruh rombel dikunci" : "Semua kunci periode dibuka");
+      if (locked) {
+        const autoFinalize = finalizeOpenRevisions(user);
+        const notice = autoFinalize.pending.length
+          ? `Penilaian ditutup. ${autoFinalize.completed} revisi diselesaikan otomatis, ${autoFinalize.pending.length} siswa belum lengkap: ${autoFinalize.pending.slice(0, 3).map(p => p.name).join(", ")}${autoFinalize.pending.length > 3 ? "…" : ""}.`
+          : autoFinalize.completed > 0
+            ? `Penilaian ditutup. Seluruh ${autoFinalize.completed} revisi rapor otomatis diselesaikan dan diterbitkan.`
+            : "Penilaian ditutup. Tidak ada revisi rapor yang tertunda.";
+        return { ...next, autoFinalize, message: notice };
+      }
       return next;
     }
     if (action === "save-grading-lock") {
@@ -1204,6 +1375,17 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
       setSetting("gradingLock", next);
       const closeDate = next.closeDate || next.lockDate;
       audit(user.name, next.locked ? "Tutup periode input nilai" : "Atur periode input nilai", next.locked ? "Seluruh rombel dikunci" : next.openDate || closeDate ? `Jadwal: ${next.openDate || "?"} s.d. ${closeDate || "?"}` : next.lockedClassIds.length ? `${next.lockedClassIds.length} rombel dikunci` : "Terbuka untuk seluruh rombel");
+      const todayWib = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+      const periodEnded = next.locked || Boolean(closeDate && todayWib > closeDate);
+      if (periodEnded || next.lockedClassIds.length > 0) {
+        const autoFinalize = finalizeOpenRevisions(user, periodEnded ? undefined : next.lockedClassIds);
+        const notice = autoFinalize.pending.length
+          ? `${autoFinalize.completed} revisi diselesaikan otomatis, namun ${autoFinalize.pending.length} siswa belum lengkap: ${autoFinalize.pending.slice(0, 3).map(p => p.name).join(", ")}${autoFinalize.pending.length > 3 ? "…" : ""}.`
+          : autoFinalize.completed > 0
+            ? `Seluruh ${autoFinalize.completed} revisi rapor otomatis diselesaikan dan diterbitkan.`
+            : undefined;
+        return { ...next, autoFinalize, ...(notice ? { message: notice } : {}) };
+      }
       return next;
     }
     if (action === "save-student-photo") {
@@ -1475,6 +1657,46 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
         audit(user.name, "Hapus nilai draft", `${subject.name} · ${grade.studentId}`);
         return;
       }
+      if (kind === "learningMedia") {
+        assertRole(user, ["admin", "tutor", "wali", "kepala"]);
+        const media = get<LearningMedia>("learningMedia", recordId);
+        if (!media) throw new Error("Media pembelajaran tidak ditemukan.");
+        const classroom = get<Classroom>("classrooms", media.classroomId);
+        const subject = get<Subject>("subjects", media.subjectId);
+        if (["tutor", "wali"].includes(user.role) && (!classroom || !subject || !canTeach(user, subject, classroom, all<Assignment>("assignments")))) {
+          throw new Error("Tidak memiliki izin menghapus media pembelajaran ini.");
+        }
+        db().prepare("DELETE FROM records WHERE kind='learningMedia' AND id=?").run(recordId);
+        audit(user.name, "Hapus media pembelajaran", media.title);
+        return;
+      }
+      if (kind === "lessonPlans") {
+        assertRole(user, ["admin", "tutor", "wali", "kepala"]);
+        const lp = get<LessonPlan>("lessonPlans", recordId);
+        if (!lp) throw new Error("Rencana pembelajaran tidak ditemukan.");
+        const classroom = get<Classroom>("classrooms", lp.classroomId);
+        const subject = get<Subject>("subjects", lp.subjectId);
+        if (["tutor", "wali"].includes(user.role) && (!classroom || !subject || !canTeach(user, subject, classroom, all<Assignment>("assignments")))) {
+          throw new Error("Tidak memiliki izin menghapus rencana pembelajaran ini.");
+        }
+        db().prepare("DELETE FROM records WHERE kind='lessonPlans' AND id=?").run(recordId);
+        audit(user.name, "Hapus rencana pembelajaran", lp.title);
+        return;
+      }
+      if (kind === "attendanceSessions") {
+        assertRole(user, ["admin", "tutor", "wali", "kepala"]);
+        const att = get<AttendanceSession>("attendanceSessions", recordId);
+        if (!att) throw new Error("Sesi absensi tidak ditemukan.");
+        const classroom = get<Classroom>("classrooms", att.classroomId);
+        if (["tutor", "wali"].includes(user.role)) {
+          const subject = att.subjectId ? get<Subject>("subjects", att.subjectId) : undefined;
+          const allowed = classroom && (classroom.waliId === user.id || (subject && canTeach(user, subject, classroom, all<Assignment>("assignments"))));
+          if (!allowed) throw new Error("Tidak memiliki izin menghapus sesi absensi ini.");
+        }
+        db().prepare("DELETE FROM records WHERE kind='attendanceSessions' AND id=?").run(recordId);
+        audit(user.name, "Hapus sesi absensi", `${att.date} · ${att.topic}`);
+        return;
+      }
       if (kind === "midtermGrades") {
         assertRole(user, ["tutor", "wali", "kepala"]);
         const midterm = get<MidtermGrade>("midtermGrades", recordId);
@@ -1593,6 +1815,55 @@ export function mutate(user: Account, action: string, data: Record<string, unkno
     if (action === "batch-gtk") return importGtk(user, data.records);
     if (action === "submit") return submitReport(user, String(data.studentId));
     if (action === "generate-report") return generateReport(user, String(data.studentId));
+    if (action === "finish-all-reports") {
+      assertRole(user, ["admin", "kepala", "wali", "tutor"]);
+      const profile = institution();
+      const progFilter = typeof data.program === "string" && ["A", "B", "C"].includes(data.program) ? data.program : "";
+      const classFilter = typeof data.classroomId === "string" ? data.classroomId : "";
+      const targetClasses = all<Classroom>("classrooms").filter(c => {
+        if (c.semester !== profile.semester) return false;
+        if (progFilter && c.program !== progFilter) return false;
+        if (classFilter && c.id !== classFilter) return false;
+        if (user.role === "admin" || user.role === "kepala") return true;
+        return c.waliId === user.id || c.tutorId === user.id;
+      });
+      const classIds = new Set(targetClasses.map(c => c.id));
+      const classById = new Map(targetClasses.map(c => [c.id, c]));
+      const reports = all<Report>("reports").filter(r => r.semester === profile.semester);
+      const candidates = all<Student>("students").filter(s => {
+        if (!classIds.has(s.classroomId)) return false;
+        const hasPub = reports.some(r => r.studentId === s.id && r.status === "PUBLISHED");
+        if (hasPub && !setting(`revision:${s.id}:${profile.semester}`, false)) return false;
+        return true;
+      });
+      if (!candidates.length) {
+        return { completed: 0, pending: [], message: "Seluruh rapor warga belajar sudah terbit dan tuntas." };
+      }
+      let completed = 0;
+      const pending: { studentId: string; name: string; classroom: string; reason: string }[] = [];
+      for (const s of candidates) {
+        try {
+          generateReport(user, s.id);
+          completed++;
+        } catch (e) {
+          pending.push({
+            studentId: s.id,
+            name: s.name,
+            classroom: classById.get(s.classroomId)?.name || "",
+            reason: e instanceof Error ? e.message.replace(/\n+/g, " · ") : "Data belum lengkap."
+          });
+        }
+      }
+      audit(
+        user.name,
+        "Selesaikan semua rapor",
+        `${completed} diterbitkan${pending.length ? ` · ${pending.length} belum lengkap` : ""}`
+      );
+      const message = pending.length
+        ? `${completed} rapor berhasil diselesaikan, ${pending.length} belum lengkap: ${pending.slice(0, 3).map(p => p.name).join(", ")}${pending.length > 3 ? "…" : ""}.`
+        : `Seluruh ${completed} rapor berhasil digenerate & diselesaikan.`;
+      return { completed, pending, message };
+    }
     if (action === "batch-generate-reports") {
       const classId = z.string().min(1).parse(data.classroomId);
       const classroom = get<Classroom>("classrooms", classId);
@@ -1701,6 +1972,13 @@ export function studentPortalBoot(user: Account) {
   const finalReports = [...latestBySemester.values()];
   const currentSemester = institution().semester;
   const supplementVisible = setting(`supplement-public:${student.id}`, false);
+  const subjectById = new Map(all<Subject>("subjects").map(s => [s.id, s]));
+  const learningMedia = classroom
+    ? all<LearningMedia>("learningMedia")
+        .filter(m => m.classroomId === classroom.id && m.semester === currentSemester && m.publishedToStudent)
+        .map(m => ({ ...m, subjectName: subjectById.get(m.subjectId)?.reportName || subjectById.get(m.subjectId)?.name || "Mapel" }))
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+    : [];
   return {
     user: { id: user.id, name: user.name, role: user.role, username: user.username || user.nip || "", photo: student.photo || "" },
     institution: institution(),
@@ -1710,6 +1988,7 @@ export function studentPortalBoot(user: Account) {
     reports: finalReports,
     homeroom: finalReports.map(r => r.snapshot.homeroom),
     grades: finalReports.flatMap(r => r.snapshot.grades),
+    learningMedia,
     supplementVisible,
     currentSemester,
   };

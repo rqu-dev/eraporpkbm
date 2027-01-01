@@ -87,6 +87,7 @@ export function ObjectivesPanel({
   const [sortDir, setSortDir] = useState<"asc" | "desc">("asc");
   const [programFilter, setProgramFilter] = useState<"" | "A" | "B" | "C">("");
   const [phaseFilter, setPhaseFilter] = useState<"" | "A" | "B" | "C" | "D" | "E" | "F">("");
+  const [levelFilter, setLevelFilter] = useState("");
   const [expFilter, setExpFilter] = useState<"" | "Memahami" | "Mengaplikasi" | "Merefleksi">("");
   const [statusFilter, setStatusFilter] = useState<"" | "used" | "unused">("");
   const [quickOpen, setQuickOpen] = useState(false);
@@ -189,6 +190,7 @@ export function ObjectivesPanel({
     return allScopedObjectives
       .filter(o => {
         if (phaseFilter && (o.phase || phaseFromClassroom(selectedClass, subjectMap.get(o.subjectId)?.program)) !== phaseFilter) return false;
+        if (levelFilter && (o.level || "") !== levelFilter) return false;
         if (expFilter && o.experience !== expFilter) return false;
         if (statusFilter === "used" && !usedObjectiveIds.has(o.id)) return false;
         if (statusFilter === "unused" && usedObjectiveIds.has(o.id)) return false;
@@ -213,7 +215,7 @@ export function ObjectivesPanel({
         const cmp = ka.localeCompare(kb, "id", { numeric: true }) || pa.localeCompare(pb) || sa.localeCompare(sb, "id") || (a.code || "").localeCompare(b.code || "", "id", { numeric: true });
         return sortDir === "asc" ? cmp : -cmp;
       });
-  }, [allScopedObjectives, expFilter, phaseFilter, search, selectedClass, sortDir, sortKey, statusFilter, subjectMap, usedObjectiveIds]);
+  }, [allScopedObjectives, expFilter, levelFilter, phaseFilter, search, selectedClass, sortDir, sortKey, statusFilter, subjectMap, usedObjectiveIds]);
 
   const pager = useTablePagination(visibleObjectives, 15);
   const selectedSubject = subjectMap.get(subjectId);
@@ -225,11 +227,12 @@ export function ObjectivesPanel({
       setKktpOpen(false);
     }
   }, [subjectId, subjectMap, setSubject]);
-  const hasActiveFilters = Boolean(programFilter || phaseFilter || classroomId || subjectId || expFilter || statusFilter || search.trim());
+  const hasActiveFilters = Boolean(programFilter || phaseFilter || levelFilter || classroomId || subjectId || expFilter || statusFilter || search.trim());
 
   function resetAllFilters() {
     setProgramFilter("");
     setPhaseFilter("");
+    setLevelFilter("");
     setClassroom("");
     setSubject("");
     setExpFilter("");
@@ -428,35 +431,7 @@ export function ObjectivesPanel({
           </div>
         </div>
 
-        {/* Ringkasan KPI & Pengelompokan Pengalaman Belajar (Mobile-First -> Desktop) */}
-        <div className="ref-kpi-strip" aria-label="Ringkasan tujuan pembelajaran">
-          <div className="ref-kpi-item"><span>Total TP</span><strong>{visibleObjectives.length}</strong></div>
-          <div className="ref-kpi-item"><span>Mapel Terisi</span><strong>{expSummary.subjectsCovered}/{scopedSubjects.length}</strong></div>
-          <div className="ref-kpi-item"><span>Memahami / Aplikasi</span><strong>{expSummary.memahami} / {expSummary.mengaplikasi}</strong></div>
-          <div className="ref-kpi-item"><span>Merefleksi</span><strong>{expSummary.merefleksi}</strong></div>
-        </div>
-        <div className="users-toolbar">
-          <div className="users-toolbar-left">
-            <div className="users-filter-chips" role="group" aria-label="Kelompok pengalaman belajar">
-              {(["", "Memahami", "Mengaplikasi", "Merefleksi"] as const).map(exp => (
-                <button key={exp || "all"} type="button" className={`users-chip ${expFilter === exp ? "active" : ""}`} onClick={() => setExpFilter(exp)}>
-                  {exp || `Semua Pengalaman (${visibleObjectives.length})`}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="users-toolbar-right">
-            <div className="users-filter-chips" role="group" aria-label="Kelompok paket">
-              {(["", "A", "B", "C"] as const).map(p => (
-                <button key={p || "all"} type="button" className={`users-chip ${programFilter === p ? "active" : ""}`} onClick={() => setProgramFilter(p)}>
-                  {p ? `Paket ${p}` : "Semua Paket"}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Ringkasan KKTP Aktif Mapel */}
+        {/* Ringkasan KKTP Aktif Mapel (hanya saat 1 mapel dipilih) */}
         {selectedSubject && (
           <div className="print-summary-line">
             <span>
@@ -472,9 +447,11 @@ export function ObjectivesPanel({
           </div>
         )}
 
-        {/* Panel Pengaturan KKTP Lengkap (Deskripsi / Rubrik / Interval) */}
+        {/* Popup Modal Pengaturan KKTP */}
         {kktpOpen && selectedSubject && (
-          <form className="quick-tp-panel" onSubmit={saveKktpSettings}>
+          <div className="pr-preview-backdrop" role="dialog" aria-modal="true" aria-label="Pengaturan KKTP" onClick={() => setKktpOpen(false)}>
+            <div className="pr-preview-modal" style={{ height: "auto", maxHeight: "90vh", maxWidth: 820, overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+              <form className="quick-tp-panel" style={{ border: 0, margin: 0, borderRadius: 0 }} onSubmit={saveKktpSettings}>
             <div className="card-heading" style={{ padding: "0 0 12px" }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: "15px", display: "flex", alignItems: "center", gap: 6 }}>
@@ -616,15 +593,17 @@ export function ObjectivesPanel({
                 </button>
               </div>
             </div>
-          </form>
+              </form>
+            </div>
+          </div>
         )}
 
-        {/* Baris filter terstruktur dengan label jelas */}
-        <fieldset className="tp-filters" disabled={aiBusy} aria-label="Filter tujuan pembelajaran">
-          <div className="tp-filter-grid">
+        {/* Baris filter rapi dalam 1 baris sejajar */}
+        <fieldset className="tp-filters" disabled={aiBusy} aria-label="Filter tujuan pembelajaran" style={{ padding: "10px 14px" }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(145px, 1fr))", gap: 8, alignItems: "end" }}>
             {programs.length > 1 && (
-              <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
-                Jenjang Paket
+              <label style={{ margin: 0, fontSize: 11.5, fontWeight: 600, color: "var(--muted)" }}>
+                Paket
                 <select
                   aria-label="Filter paket"
                   value={programFilter}
@@ -632,6 +611,7 @@ export function ObjectivesPanel({
                     const nextProg = e.target.value as "" | "A" | "B" | "C";
                     setProgramFilter(nextProg);
                     setPhaseFilter("");
+                    setLevelFilter("");
                     if (nextProg) {
                       if (selectedClass && selectedClass.program !== nextProg) setClassroom("");
                       if (selectedSubject && selectedSubject.program !== nextProg) {
@@ -648,8 +628,8 @@ export function ObjectivesPanel({
               </label>
             )}
 
-            <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
-              {isTutorRole ? "Kelas Diampu" : "Rombel / Kelas"}
+            <label style={{ margin: 0, fontSize: 11.5, fontWeight: 600, color: "var(--muted)" }}>
+              Kelas
               <select
                 aria-label="Filter kelas"
                 value={classroomId}
@@ -657,6 +637,7 @@ export function ObjectivesPanel({
                   const nextClassId = e.target.value;
                   setClassroom(nextClassId);
                   setPhaseFilter("");
+                  setLevelFilter("");
                   const nextCls = taughtClasses.find(c => c.id === nextClassId);
                   if (nextCls) {
                     setProgramFilter(nextCls.program);
@@ -672,14 +653,14 @@ export function ObjectivesPanel({
                 <option value="">Semua Kelas ({filteredClasses.length})</option>
                 {filteredClasses.map(c => (
                   <option key={c.id} value={c.id}>
-                    {c.name} · Paket {c.program}{c.phase ? ` (Fase ${c.phase})` : ""}
+                    {c.name} · Paket {c.program}
                   </option>
                 ))}
               </select>
             </label>
 
-            <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
-              Mata Pelajaran
+            <label style={{ margin: 0, fontSize: 11.5, fontWeight: 600, color: "var(--muted)" }}>
+              Mapel
               <select
                 aria-label="Filter mata pelajaran"
                 value={subjectId}
@@ -700,14 +681,14 @@ export function ObjectivesPanel({
                   const count = tpCountBySubject.get(s.id) || 0;
                   return (
                     <option key={s.id} value={s.id}>
-                      {s.reportName || s.name} · Paket {s.program} ({count} TP)
+                      {s.reportName || s.name} ({count})
                     </option>
                   );
                 })}
               </select>
             </label>
 
-            <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
+            <label style={{ margin: 0, fontSize: 11.5, fontWeight: 600, color: "var(--muted)" }}>
               Fase
               <select
                 aria-label="Filter fase"
@@ -721,46 +702,57 @@ export function ObjectivesPanel({
               </select>
             </label>
 
-            <label style={{ margin: 0, fontSize: 12, fontWeight: 600, color: "var(--muted)" }}>
-              Cari Kode / Deskripsi
+            <label style={{ margin: 0, fontSize: 11.5, fontWeight: 600, color: "var(--muted)" }}>
+              Tingkat
+              <select
+                aria-label="Filter Tingkat Kelas"
+                value={levelFilter}
+                onChange={e => setLevelFilter(e.target.value)}
+              >
+                <option value="">Semua Tingkat</option>
+                {[...new Set(taughtClasses.filter(c => !programFilter || c.program === programFilter).map(c => c.level).filter(Boolean))]
+                  .sort((a, b) => a.localeCompare(b, "id", { numeric: true }))
+                  .map(lv => (
+                    <option key={lv} value={lv}>Kelas {lv}</option>
+                  ))}
+              </select>
+            </label>
+
+            <label style={{ margin: 0, fontSize: 11.5, fontWeight: 600, color: "var(--muted)" }}>
+              Cari
               <div className="search-field" style={{ marginTop: 4 }}>
-                <Search size={15} />
+                <Search size={14} />
                 <input
                   aria-label="Cari tujuan pembelajaran"
                   value={search}
                   onChange={e => setSearch(e.target.value)}
-                  placeholder="Cari TP, kriteria, mapel…"
+                  placeholder="Cari TP / kode…"
                 />
               </div>
             </label>
           </div>
 
-          {hasActiveFilters && <button type="button" className="text-button" style={{ justifySelf: "start" }} onClick={resetAllFilters}><RotateCcw size={13} />Reset filter</button>}
-          <details className="tp-extra-filters">
-            <summary>Filter lainnya{expFilter || statusFilter ? " (aktif)" : ""}</summary>
-            <div className="tp-filter-grid">
-              <label>Pengalaman belajar
-                <select value={expFilter} onChange={e => setExpFilter(e.target.value as typeof expFilter)}>
-                  <option value="">Semua pengalaman</option>
-                  <option value="Memahami">Memahami ({expSummary.memahami})</option>
-                  <option value="Mengaplikasi">Mengaplikasi ({expSummary.mengaplikasi})</option>
-                  <option value="Merefleksi">Merefleksi ({expSummary.merefleksi})</option>
-                </select>
-              </label>
-              <label>Status pemakaian
-                <select aria-label="Filter status pemakaian TP" value={statusFilter} onChange={e => setStatusFilter(e.target.value as typeof statusFilter)}>
-                  <option value="">Semua status</option>
-                  <option value="used">Sudah dipakai</option>
-                  <option value="unused">Siap pakai</option>
-                </select>
-              </label>
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, marginTop: 8 }}>
+            <div className="users-filter-chips" role="group" aria-label="Filter pengalaman belajar">
+              {(["", "Memahami", "Mengaplikasi", "Merefleksi"] as const).map(exp => (
+                <button key={exp || "all"} type="button" className={`users-chip ${expFilter === exp ? "active" : ""}`} onClick={() => setExpFilter(exp)}>
+                  {exp || `Semua (${allScopedObjectives.length})`}
+                </button>
+              ))}
             </div>
-          </details>
+            {hasActiveFilters && (
+              <button type="button" className="text-button" onClick={resetAllFilters}>
+                <RotateCcw size={13} />Reset filter
+              </button>
+            )}
+          </div>
         </fieldset>
 
-        {/* Panel AI Generator TP */}
+        {/* Popup Modal AI Generator TP */}
         {aiOpen && subjectId && selectedSubject && (
-          <form className="quick-tp-panel ai-panel" onSubmit={runAiGenerate}>
+          <div className="pr-preview-backdrop" role="dialog" aria-modal="true" aria-label="Generate TP AI" onClick={() => setAiOpen(false)}>
+            <div className="pr-preview-modal" style={{ height: "auto", maxHeight: "90vh", maxWidth: 740, overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+              <form className="quick-tp-panel ai-panel" style={{ border: 0, margin: 0, borderRadius: 0 }} onSubmit={runAiGenerate}>
             <div className="card-heading" style={{ padding: "0 0 12px" }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: "15px", display: "flex", alignItems: "center", gap: 6 }}>
@@ -822,12 +814,16 @@ export function ObjectivesPanel({
                 {aiBusy ? "Menyusun TP…" : "Buat Draf TP"}
               </button>
             </div>
-          </form>
+              </form>
+            </div>
+          </div>
         )}
 
-        {/* Panel Tambah TP Cepat / Pratinjau Draf AI */}
+        {/* Popup Modal Tambah TP Cepat / Pratinjau Draf AI */}
         {quickOpen && subjectId && (
-          <form className="quick-tp-panel" onSubmit={submitQuickRows}>
+          <div className="pr-preview-backdrop" role="dialog" aria-modal="true" aria-label="Tambah Tujuan Pembelajaran" onClick={() => setQuickOpen(false)}>
+            <div className="pr-preview-modal" style={{ height: "auto", maxHeight: "90vh", maxWidth: 1020, overflowY: "auto" }} onClick={e => e.stopPropagation()}>
+              <form className="quick-tp-panel" style={{ border: 0, margin: 0, borderRadius: 0 }} onSubmit={submitQuickRows}>
             <div className="card-heading" style={{ padding: "0 0 12px" }}>
               <div>
                 <h3 style={{ margin: 0, fontSize: "15px" }}>
@@ -954,7 +950,9 @@ export function ObjectivesPanel({
                 </button>
               </div>
             </div>
-          </form>
+              </form>
+            </div>
+          </div>
         )}
 
         {/* Tabel Daftar TP */}
@@ -993,59 +991,55 @@ export function ObjectivesPanel({
                 </thead>
                 <tbody>
                   {(() => {
-                    let lastPhase = "";
+                    let lastGroup = "";
                     return pager.paged.flatMap((o, idx) => {
                       const isUsed = usedObjectiveIds.has(o.id);
                       const subj = subjectMap.get(o.subjectId);
                       const phase = (o.phase || phaseFromClassroom(selectedClass, subj?.program) || "").toUpperCase();
                       const phaseLabel = PHASES.find(p => p.value === phase)?.label || (phase ? `Fase ${phase}` : "Fase belum ditetapkan");
-                      const showPhaseHeader = phase !== lastPhase;
-                      lastPhase = phase;
-                      const phaseRow = showPhaseHeader ? (
-                        <tr key={`phase-${phase || "none"}-${o.id}`} className="tp-phase-row">
-                          <td colSpan={canEdit ? 6 : 5} style={{ background: "var(--surface-alt)", fontWeight: 700, fontSize: 12, color: "var(--text)", padding: "8px 12px", borderTop: "1px solid var(--border)" }}>
-                            {phaseLabel}
+                      const lvLabel = o.level ? `Kelas ${o.level}` : "Semua Kelas";
+                      const groupKey = `${phase}|${o.level || ""}`;
+                      const showGroupHeader = groupKey !== lastGroup;
+                      lastGroup = groupKey;
+                      const phaseRow = showGroupHeader ? (
+                        <tr key={`group-${groupKey}-${o.id}`} className="tp-phase-row">
+                          <td colSpan={canEdit ? 6 : 5} style={{ background: "color-mix(in srgb, var(--primary) 8%, var(--surface-alt))", fontWeight: 700, fontSize: 12, color: "var(--primary)", padding: "7px 12px", borderTop: "1px solid var(--border)", borderLeft: "3px solid var(--primary)" }}>
+                            {phaseLabel} · <span style={{ color: o.level ? "var(--text)" : "var(--muted)", fontWeight: o.level ? 700 : 600 }}>{lvLabel}</span>
                           </td>
                         </tr>
                       ) : null;
+                      const detailTooltip = [
+                        o.kktpType ? `KKTP: ${o.kktpType === "interval" ? `Interval${o.kktpMinScore != null ? ` >=${o.kktpMinScore}` : ""}` : o.kktpType === "rubrik" ? "Rubrik" : "Deskripsi"}` : "",
+                        o.criterion ? `Kriteria: ${o.criterion}` : "",
+                        o.learningOutcome ? `CP: ${o.learningOutcome}` : ""
+                      ].filter(Boolean).join("\n");
                       const row = (
                         <tr key={o.id}>
-                          <td data-label="No" className="ta-no-cell">{pager.startIdx + idx + 1}</td>
-                          <td data-label={selectedSubject ? "Kode" : "Kode & Mapel"}>
-                            <code>{o.code}</code>
-                            {!selectedSubject && (
-                              <>
-                                <strong style={{ display: "block", marginTop: 3, fontSize: 13 }}>{subj?.reportName || subj?.name || "-"}</strong>
-                                {subj && <small className="cell-sub">Paket {subj.program} / {subj.group}</small>}
-                              </>
-                            )}
-                          </td>
-                          <td data-label="Tujuan Pembelajaran" className="description-cell">
-                            <div style={{ fontWeight: 500, color: "var(--text)", lineHeight: 1.45 }}>
-                              {o.description}
-                              {o.kktpType && (
-                                <span style={{ marginLeft: 6, display: "inline-flex", gap: 4, verticalAlign: "middle" }}>
-                                  <span className="badge blue">
-                                    KKTP: {o.kktpType === "interval" ? `Interval${o.kktpMinScore != null ? ` >=${o.kktpMinScore}` : ""}` : o.kktpType === "rubrik" ? "Rubrik" : "Deskripsi"}
-                                  </span>
-                                </span>
-                              )}
+                          <td data-label="No" className="ta-no-cell" style={{ padding: "8px 10px", verticalAlign: "top" }}>{pager.startIdx + idx + 1}</td>
+                          <td data-label={selectedSubject ? "Kode" : "Kode & Mapel"} style={{ padding: "8px 10px", verticalAlign: "top", whiteSpace: "normal", overflowWrap: "anywhere" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 4, flexWrap: "wrap" }}>
+                              <code>{o.code}</code>
+                              {o.level && <span className="badge blue" style={{ fontSize: 10 }}>Kls {o.level}</span>}
                             </div>
-                            {o.criterion && (
-                              <small className="cell-sub"><strong>KKTP:</strong> {o.criterion}</small>
-                            )}
-                            {o.learningOutcome && (
-                              <small className="cell-sub"><strong>CP:</strong> {o.learningOutcome}</small>
+                            {!selectedSubject && (
+                              <strong style={{ display: "block", marginTop: 2, fontSize: 12, lineHeight: 1.35 }}>
+                                {subj?.reportName || subj?.name || "-"}
+                              </strong>
                             )}
                           </td>
-                          <td data-label="Pengalaman">
+                          <td data-label="Tujuan Pembelajaran" className="description-cell" style={{ padding: "8px 10px", verticalAlign: "top", whiteSpace: "normal", overflowWrap: "break-word", wordBreak: "break-word", minWidth: 260, maxWidth: 520 }} title={detailTooltip || undefined}>
+                            <div style={{ fontWeight: 500, color: "var(--text)", lineHeight: 1.48, fontSize: 12.5 }}>
+                              {o.description}
+                            </div>
+                          </td>
+                          <td data-label="Pengalaman" style={{ padding: "8px 10px", verticalAlign: "top" }}>
                             <span className={`badge ${o.experience === "Memahami" ? "blue" : o.experience === "Mengaplikasi" ? "green" : "purple"}`}>
                               {o.experience}
                             </span>
                           </td>
-                          <td data-label="Status">
+                          <td data-label="Status" style={{ padding: "7px 10px" }}>
                             <span className={`badge ${isUsed ? "green" : "neutral"}`}>
-                              {isUsed ? "Dipakai" : "Siap pakai"}
+                              {isUsed ? "Dipakai" : "Siap"}
                             </span>
                           </td>
                           {canEdit && (

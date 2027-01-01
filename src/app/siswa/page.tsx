@@ -126,6 +126,37 @@ export default async function SiswaPage({ searchParams }: { searchParams: Promis
           </section>
         </div>
 
+        {boot.learningMedia && boot.learningMedia.length > 0 && (
+          <section style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 20, padding: 18, marginBottom: 18 }}>
+            <div style={{ display: "flex", justifyContent: "space-between", gap: 10, alignItems: "center", marginBottom: 12, flexWrap: "wrap" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 18 }}>Media &amp; Bahan Pembelajaran</h2>
+                <p style={{ margin: "4px 0 0", color: "#64748b", fontSize: 13 }}>Materi, video, modul, dan tautan belajar dari tutor untuk rombel Anda pada semester {boot.currentSemester}.</p>
+              </div>
+              <Badge tone="blue">{boot.learningMedia.length} media</Badge>
+            </div>
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 12 }}>
+              {boot.learningMedia.map(m => (
+                <a
+                  key={m.id}
+                  href={m.url}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{ textDecoration: "none", color: "inherit", border: "1px solid #e2e8f0", borderRadius: 14, padding: 14, display: "grid", gap: 6, background: "#f8fafc" }}
+                >
+                  <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
+                    <Badge tone="blue">{m.type}</Badge>
+                    <span style={{ fontSize: 11.5, color: "#64748b", fontWeight: 600 }}>{m.subjectName}</span>
+                  </div>
+                  <strong style={{ fontSize: 14, color: "#0f172a" }}>{m.title}</strong>
+                  {m.description && <span style={{ fontSize: 12.5, color: "#475569", lineHeight: 1.4 }}>{m.description}</span>}
+                  <span style={{ fontSize: 12, color: "#2563eb", fontWeight: 700, marginTop: 2 }}>Buka Media →</span>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
         <section style={{ background: "#fff", border: "1px solid #e5e7eb", borderRadius: 20, overflow: "hidden" }}>
           <div style={{ padding: 18, borderBottom: "1px solid #eef2f7", display: "flex", justifyContent: "space-between", gap: 12, alignItems: "center", flexWrap: "wrap" }}>
             <div>

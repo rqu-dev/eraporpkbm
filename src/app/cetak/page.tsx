@@ -3,6 +3,7 @@ import { currentUser } from "@/lib/auth";
 import { accessibleReports, liveWaliNamesMap, midtermReports, previewReports, studentHistoryMap, studentTranscriptReports } from "@/lib/report-access";
 import { portalSupplementVisible } from "@/lib/portal";
 import { paperCss, parsePrintOptions, printableHtml, printStyles } from "@/lib/printing";
+import { setting } from "@/lib/db";
 import { PrintToolbar } from "@/components/print-toolbar";
 import { PdfPaperPreview } from "@/components/pdf-paper-preview";
 export const dynamic = "force-dynamic";
@@ -34,8 +35,18 @@ export default async function PrintPage({ searchParams }: { searchParams: Promis
             ? previewReports(user, params.student, params.classroom)
             : accessibleReports(user, null, params.classroom);
     if (!reports.length) return <main className="guide-page"><h1>{isMidterm ? "Belum ada data Rapor PTS" : isSupportingDoc ? "Belum ada data dokumen" : "Belum ada rapor terbit"}</h1><p>{isMidterm ? "Pastikan rombel aktif memiliki warga belajar sebelum mencetak Rapor Tengah Semester (PTS)." : isSupportingDoc ? "Pastikan rombel aktif memiliki warga belajar sebelum mencetak piagam atau dokumen pendukung." : "Generate rapor terlebih dahulu pada menu Cetak Nilai Rapor untuk mencetak dokumen resmi."}</p><a href={isMidterm ? "/?view=printMidterm" : isSupportingDoc ? "/?view=printDocuments" : "/?view=printReports"} className="button primary">{isMidterm ? "Kembali ke cetak PTS" : isSupportingDoc ? "Kembali ke Piagam & Dokumen" : "Kembali ke cetak nilai"}</a></main>;
+    const certTpl = params.type === "certificate"
+      ? setting<{ backgroundImage?: string; theme?: "classic" | "royal" | "emerald" | "minimal"; logoPos?: "center" | "left" | "hidden"; sigLayout?: "both" | "head" | "blank" }>("cert_template_v1", {})
+      : null;
+    const parsed = parsePrintOptions(params);
     const opts = {
-      ...parsePrintOptions(params),
+      ...parsed,
+      ...(certTpl ? {
+        ...(certTpl.backgroundImage ? { certBg: certTpl.backgroundImage } : {}),
+        certTheme: parsed.certTheme || certTpl.theme || "classic",
+        certLogoPos: parsed.certLogoPos || certTpl.logoPos || "center",
+        certSigLayout: parsed.certSigLayout || certTpl.sigLayout || "both"
+      } : {}),
       waliNames: liveWaliNamesMap(),
       landscape: params.type === "leger" || params.type === "certificate",
       ...(params.type === "induk" ? { historyByStudent: studentHistoryMap(reports) } : {})

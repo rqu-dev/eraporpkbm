@@ -264,7 +264,7 @@ export function AlpineModal({
   open,
   onClose,
   title,
-  eyebrow = "ERAPORPK",
+  eyebrow = "eRapor PK",
   subtitle,
   tone = "primary",
   icon = "edit",

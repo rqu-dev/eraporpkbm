@@ -169,8 +169,9 @@ export async function POST(req: NextRequest) {
       audit(user.name, "Masuk aplikasi", chosenSemester ? `Peran: ${user.role} · Semester: ${chosenSemester}` : `Peran: ${user.role}`, device);
     }
 
+    const remember = body.action === "login" && (body.remember === true || body.remember === "on" || body.remember === "true" || body.remember === "1");
     db().prepare("DELETE FROM attempts WHERE key IN (?, ?)").run(key, `auth-ip:${ip}`);
-    await createSession(user.id);
+    await createSession(user.id, null, remember);
     (await cookies()).delete("erapor_role");
     const afterLogin = !user.mustChangePassword && user.role === "siswa" ? "/siswa" : "/";
     return isForm ? NextResponse.redirect(new URL(afterLogin, publicOrigin(req)), 303) : NextResponse.json({ ok: true, redirect: afterLogin }, { headers: { "Cache-Control": "no-store" } });

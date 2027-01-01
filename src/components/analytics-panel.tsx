@@ -15,8 +15,11 @@ import {
   StackedRatioBar
 } from "./charts";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
+import { AiExecutiveBriefCard } from "./ai-executive-brief-card";
 
 type AnalyticsTab = "subjects" | "objectives" | "atRisk" | "students";
+type MainGroupTab = "academic" | "students";
+type StudentRiskFilter = "all" | "risk" | "high";
 type CompareMode = "classrooms" | "subjects";
 type SubjectSort = "avg_desc" | "avg_asc" | "fill_asc" | "name_asc";
 type ExpFilter = "ALL" | "Memahami" | "Mengaplikasi" | "Merefleksi";
@@ -101,6 +104,8 @@ export function AnalyticsPanel({
 }) {
   const canAiAnalyze = Boolean(data.aiPolicy?.enabled && data.aiPolicy?.analyzeLearning);
   const [tab, setTab] = useState<AnalyticsTab>("subjects");
+  const [riskFilter, setRiskFilter] = useState<StudentRiskFilter>("all");
+  const mainGroup: MainGroupTab = tab === "subjects" || tab === "objectives" ? "academic" : "students";
   const [compareMode, setCompareMode] = useState<CompareMode>("classrooms");
   const [subjectSort, setSubjectSort] = useState<SubjectSort>("avg_desc");
   const [expFilter, setExpFilter] = useState<ExpFilter>("ALL");
@@ -579,35 +584,35 @@ export function AnalyticsPanel({
         {aiError && <div className="field-note" style={{ margin: "10px 14px 12px", color: "#b91c1c" }}>{aiError}</div>}
       </section>
 
-      {/* 6 Compact KPI Cards */}
+      {/* 6 Compact Color-Accented KPI Cards */}
       <section className="an-kpi-grid">
-        <article className="an-kpi-card">
+        <article className="an-kpi-card tone-blue">
           <div className="an-kpi-head"><span>Rerata Nilai</span><TrendingUp size={15} color="var(--blue)" /></div>
           <div className="an-kpi-val">{avgScore !== null ? scoreDisplay(avgScore) : "—"}</div>
           <div className="an-kpi-sub">{medianScore !== null ? `Median ${scoreDisplay(medianScore)} · ${scoreDisplay(minScore)}–${scoreDisplay(maxScore)}` : "Belum ada nilai"}</div>
         </article>
-        <article className="an-kpi-card">
+        <article className="an-kpi-card tone-green">
           <div className="an-kpi-head"><span>Ketuntasan ≥ 70</span><CheckCircle2 size={15} color="#16a34a" /></div>
           <div className="an-kpi-val">{masteryPct}%</div>
           <div className="an-kpi-sub">{highCount} ≥85 · {midCount} baik · {lowCount} &lt;70</div>
         </article>
-        <article className="an-kpi-card">
+        <article className="an-kpi-card tone-purple">
           <div className="an-kpi-head"><span>Keterisian Nilai</span><ClipboardCheck size={15} color="var(--purple)" /></div>
           <div className="an-kpi-val">{fillPct}%</div>
-          <div className="an-kpi-sub">{scoredGrades.length}/{expectedSlots} slot terisi</div>
+          <div className="an-kpi-sub">{scoredGrades.length}/{expectedSlots} entri terisi</div>
         </article>
-        <article className="an-kpi-card">
+        <article className="an-kpi-card tone-indigo">
           <div className="an-kpi-head"><span>Rapor Terbit</span><FileCheck2 size={15} color="var(--primary)" /></div>
           <div className="an-kpi-val">{reportStats.publishedPct}%</div>
           <div className="an-kpi-sub">{reportStats.published}/{reportStats.total} warga terbit</div>
         </article>
-        <article className="an-kpi-card">
-          <div className="an-kpi-head"><span>Absensi (Alpha)</span><CalendarClock size={15} color="#0284c7" /></div>
+        <article className="an-kpi-card tone-teal">
+          <div className="an-kpi-head"><span>Absensi (Alpa)</span><CalendarClock size={15} color="#0284c7" /></div>
           <div className="an-kpi-val">{homeroomStats.absent} hr</div>
           <div className="an-kpi-sub">{homeroomStats.sick}S · {homeroomStats.permitted}I · {homeroomStats.rubricStudents} DPL</div>
         </article>
         <article
-          className="an-kpi-card is-clickable"
+          className="an-kpi-card tone-amber is-clickable"
           onClick={() => setTab("atRisk")}
           title="Klik untuk melihat daftar warga belajar perlu pendampingan"
         >
@@ -616,6 +621,67 @@ export function AnalyticsPanel({
           <div className="an-kpi-sub">{highRiskCount} prioritas tinggi · Klik detail</div>
         </article>
       </section>
+
+      {/* Smart Automated Insights & Quick Actions */}
+      {scoredGrades.length > 0 && (() => {
+        const rankedSubjs = [...subjectRows].filter(r => r.avg !== null).sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0));
+        const topSubj = rankedSubjs[0];
+        const lowSubj = rankedSubjs.length > 1 ? rankedSubjs[rankedSubjs.length - 1] : null;
+        const recommendation = highRiskCount > 0
+          ? `Prioritaskan pendampingan ${highRiskCount} warga belajar risiko tinggi dan evaluasi metode belajar pada ${lowSubj ? subjectTitle(lowSubj.subject) : "mapel nilai terendah"}.`
+          : lowCount > 0
+            ? `Fokuskan penguatan/remedial pada ${lowCount} capaian di bawah 70 untuk mengangkat ketuntasan ke 100%.`
+            : fillPct < 100
+              ? `Lengkapi sisa ${expectedSlots - scoredGrades.length} slot nilai agar analisis dan penerbitan rapor tuntas.`
+              : `Seluruh capaian sangat baik (${masteryPct}% tuntas). Pertahankan konsistensi dan lanjutkan pengayaan.`;
+        return (
+          <section className="card" style={{ padding: "12px 14px", display: "grid", gap: 10 }}>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+                <Sparkles size={15} color="var(--primary)" />
+                <strong style={{ fontSize: 13 }}>Analisis Cerdas &amp; Rekomendasi</strong>
+              </div>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11.5 }}>
+                {topSubj && (
+                  <span className="badge green">Terkuat: {subjectTitle(topSubj.subject)} ({scoreDisplay(topSubj.avg)})</span>
+                )}
+                {lowSubj && (
+                  <span className="badge amber">Perlu Penguatan: {subjectTitle(lowSubj.subject)} ({scoreDisplay(lowSubj.avg)})</span>
+                )}
+                <span className="badge blue">Rentang {scoreDisplay(minScore)}–{scoreDisplay(maxScore)}</span>
+              </div>
+            </div>
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "8px 12px", borderRadius: 10, background: "var(--surface-alt)", fontSize: 12.5 }}>
+              <span>{recommendation}</span>
+              <div className="button-group">
+                {lowSubj && (classroomId || scopedClasses[0]?.id) && (
+                  <button type="button" className="button tiny secondary" onClick={() => onOpenGrades(classroomId || scopedClasses[0].id, lowSubj.subject.id)}>
+                    Buka {subjectTitle(lowSubj.subject).slice(0, 14)} <ArrowRight size={12} />
+                  </button>
+                )}
+                {atRiskRows.length > 0 && (
+                  <button type="button" className="button tiny primary" onClick={() => { setTab("atRisk"); setRiskFilter("risk"); }}>
+                    Tinjau {atRiskRows.length} Risiko
+                  </button>
+                )}
+              </div>
+            </div>
+          </section>
+        );
+      })()}
+
+      {/* System-Wide AI Core Executive Decision Brief */}
+      {["admin", "kepala", "operator", "wali", "tutor"].includes(data.user.role) && (
+        <AiExecutiveBriefCard
+          semester={semester}
+          program={program}
+          onNavigate={view => {
+            if (view === "homeroom" && classroomId) onOpenHomeroom(classroomId);
+            else if (view === "grades" && classroomId && subjectId) onOpenGrades(classroomId, subjectId);
+            else window.location.href = `/?view=${view}`;
+          }}
+        />
+      )}
 
       {/* AI Analysis Result */}
       {report && (
@@ -785,24 +851,37 @@ export function AnalyticsPanel({
         </div>
       </section>
 
-      {/* 4-Tab Detailed Analytics Table */}
+      {/* Unified 2-Tab Analytics Table (Akademik: Mapel & TP | Siswa & Deteksi Dini) */}
       <section className="card">
         <div className="users-toolbar">
-          <div className="users-toolbar-left">
+          <div className="users-toolbar-left" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent" }}>
-              <button type="button" className={`subtab-btn ${tab === "subjects" ? "active" : ""}`} onClick={() => { setTab("subjects"); setTableSearch(""); }}>
-                Mapel ({subjectRows.length})
+              <button type="button" className={`subtab-btn ${mainGroup === "academic" ? "active" : ""}`} onClick={() => { setTab("subjects"); setTableSearch(""); }}>
+                Akademik ({subjectRows.length + objectiveRows.length})
               </button>
-              <button type="button" className={`subtab-btn ${tab === "objectives" ? "active" : ""}`} onClick={() => { setTab("objectives"); setTableSearch(""); }}>
-                TP ({objectiveRows.length})
-              </button>
-              <button type="button" className={`subtab-btn ${tab === "atRisk" ? "active" : ""}`} onClick={() => { setTab("atRisk"); setTableSearch(""); }}>
-                Deteksi Dini ({atRiskRows.length})
-              </button>
-              <button type="button" className={`subtab-btn ${tab === "students" ? "active" : ""}`} onClick={() => { setTab("students"); setTableSearch(""); }}>
-                Rekap Siswa ({studentRankRows.length})
+              <button type="button" className={`subtab-btn ${mainGroup === "students" ? "active" : ""}`} onClick={() => { setTab(riskFilter === "all" ? "students" : "atRisk"); setTableSearch(""); }}>
+                Warga Belajar ({studentRankRows.length})
               </button>
             </div>
+            {mainGroup === "academic" ? (
+              <div className="adm-seg" role="tablist" aria-label="Tampilan akademik">
+                <button type="button" role="tab" aria-selected={tab === "subjects"} className={tab === "subjects" ? "is-active" : ""} onClick={() => { setTab("subjects"); setTableSearch(""); }}>
+                  Mapel ({subjectRows.length})
+                </button>
+                <button type="button" role="tab" aria-selected={tab === "objectives"} className={tab === "objectives" ? "is-active" : ""} onClick={() => { setTab("objectives"); setTableSearch(""); }}>
+                  TP ({objectiveRows.length})
+                </button>
+              </div>
+            ) : (
+              <div className="adm-seg" role="tablist" aria-label="Filter risiko siswa">
+                <button type="button" role="tab" aria-selected={tab === "students"} className={tab === "students" ? "is-active" : ""} onClick={() => { setRiskFilter("all"); setTab("students"); setTableSearch(""); }}>
+                  Semua ({studentRankRows.length})
+                </button>
+                <button type="button" role="tab" aria-selected={tab === "atRisk"} className={tab === "atRisk" ? "is-active" : ""} onClick={() => { setRiskFilter("risk"); setTab("atRisk"); setTableSearch(""); }}>
+                  Deteksi Dini ({atRiskRows.length})
+                </button>
+              </div>
+            )}
           </div>
           <div className="users-toolbar-right">
             {tab === "subjects" && (
@@ -1041,59 +1120,112 @@ export function AnalyticsPanel({
           </div>
         )}
 
-        {tab === "students" && (
+        {tab === "students" && (() => {
+          const riskByStudent = new Map(atRiskRows.map(r => [r.student.id, r]));
+          const allMidterm = data.midtermGrades || [];
+          return (
           <div className="table-scroll">
             <table className="responsive-table ta-table users-compact-table">
               <thead>
                 <tr>
-                  <th style={{ width: 46 }}>Rank</th>
+                  <th style={{ width: 42 }}>Rank</th>
                   <th>Warga Belajar</th>
-                  <th style={{ width: 120 }}>Rombel</th>
-                  <th style={{ textAlign: "center", width: 84 }}>Rerata</th>
-                  <th style={{ textAlign: "center", width: 88 }}>Terisi</th>
-                  <th style={{ textAlign: "center", width: 84 }}>S/I/A</th>
-                  <th style={{ textAlign: "center", width: 96 }}>Rapor</th>
-                  <th style={{ width: 90 }}>Aksi</th>
+                  <th style={{ width: 100 }}>Rombel</th>
+                  <th style={{ textAlign: "center", width: 74 }}>PTS</th>
+                  <th style={{ textAlign: "center", width: 78 }}>Semester</th>
+                  <th style={{ textAlign: "center", width: 82 }}>Δ Tren</th>
+                  <th style={{ minWidth: 145 }}>Kuat / Perlu Bantuan</th>
+                  <th style={{ textAlign: "center", width: 78 }}>S/I/A</th>
+                  <th style={{ textAlign: "center", width: 88 }}>Status</th>
+                  <th style={{ width: 76 }}>Aksi</th>
                 </tr>
               </thead>
               <tbody>
-                {studentPager.paged.map((row, idx) => (
-                  <tr key={row.student.id}>
-                    <td data-label="Rank" className="ta-no-cell">{studentPager.startIdx + idx + 1}</td>
-                    <td data-label="Warga belajar">
-                      <strong className="uc-name">{row.student.name}</strong>
-                      <small className="cell-sub">{row.student.nisn || "NISN kosong"}</small>
-                    </td>
-                    <td data-label="Rombel">{className(row.student.classroomId)}</td>
-                    <td data-label="Rerata" style={{ textAlign: "center" }}>
-                      {row.avg !== null ? (
-                        <span className={`badge ${row.avg >= 85 ? "green" : row.avg >= 70 ? "blue" : "amber"}`}>
-                          {scoreDisplay(row.avg)}
-                        </span>
-                      ) : "—"}
-                    </td>
-                    <td data-label="Terisi" style={{ textAlign: "center" }}>{row.filledCount}/{row.totalSubjects}</td>
-                    <td data-label="S/I/A" style={{ textAlign: "center" }}>{row.sick}/{row.permitted}/{row.absent}</td>
-                    <td data-label="Rapor" style={{ textAlign: "center" }}>
-                      <span className={`badge ${row.reportStatus === "PUBLISHED" ? "green" : row.reportStatus === "BELUM" ? "neutral" : "purple"}`}>
-                        {row.reportStatus === "PUBLISHED" ? "Terbit" : row.reportStatus === "BELUM" ? "Belum" : "Proses"}
-                      </span>
-                    </td>
-                    <td data-label="Aksi">
-                      {onOpenStudentProgress && (
-                        <button type="button" className="text-button" onClick={() => onOpenStudentProgress(row.student.id, row.student.classroomId)}>
-                          Grafik <ArrowRight size={13} />
-                        </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                {studentPager.paged.map((row, idx) => {
+                  const stClass = sortedClasses.find(c => c.id === row.student.classroomId);
+                  const stSubjs = stClass ? classSubjects(stClass) : [];
+                  const stSubjIds = new Set(stSubjs.map(s => s.id));
+                  const ptsScores = allMidterm
+                    .filter(m => m.studentId === row.student.id && m.semester === semester && stSubjIds.has(m.subjectId) && m.score !== null)
+                    .map(m => m.score as number);
+                  const ptsAvg = ptsScores.length ? ptsScores.reduce((a, b) => a + b, 0) / ptsScores.length : null;
+                  const delta = ptsAvg !== null && row.avg !== null ? row.avg - ptsAvg : null;
+
+                  const semEntries = data.grades
+                    .filter(g => g.studentId === row.student.id && g.semester === semester && stSubjIds.has(g.subjectId) && g.score !== null)
+                    .map(g => ({ name: subjectTitle(stSubjs.find(s => s.id === g.subjectId)!), score: g.score as number }))
+                    .filter(e => Boolean(e.name))
+                    .sort((a, b) => b.score - a.score);
+                  const bestSubj = semEntries[0];
+                  const weakSubj = semEntries.length > 1 ? semEntries[semEntries.length - 1] : null;
+                  const risk = riskByStudent.get(row.student.id);
+
+                  return (
+                    <tr key={row.student.id}>
+                      <td data-label="Rank" className="ta-no-cell">{studentPager.startIdx + idx + 1}</td>
+                      <td data-label="Warga belajar">
+                        <strong className="uc-name">{row.student.name}</strong>
+                        <small className="cell-sub">{row.student.nisn || "NISN —"} · {row.filledCount}/{row.totalSubjects} mapel</small>
+                      </td>
+                      <td data-label="Rombel">{className(row.student.classroomId)}</td>
+                      <td data-label="PTS" style={{ textAlign: "center" }}>
+                        {ptsAvg !== null ? <span style={{ fontWeight: 700 }}>{ptsAvg.toFixed(1)}</span> : <span className="muted">—</span>}
+                      </td>
+                      <td data-label="Semester" style={{ textAlign: "center" }}>
+                        {row.avg !== null ? (
+                          <span className={`badge ${row.avg >= 85 ? "green" : row.avg >= 70 ? "blue" : "amber"}`}>
+                            {scoreDisplay(row.avg)}
+                          </span>
+                        ) : "—"}
+                      </td>
+                      <td data-label="Δ Tren" style={{ textAlign: "center" }}>
+                        {delta !== null ? (
+                          <span
+                            className={`badge ${delta > 0.5 ? "green" : delta < -0.5 ? "red" : "neutral"}`}
+                            style={delta < -0.5 ? { background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" } : undefined}
+                          >
+                            {delta > 0 ? `+${delta.toFixed(1)} ↑` : delta < 0 ? `${delta.toFixed(1)} ↓` : "0.0 →"}
+                          </span>
+                        ) : (
+                          <span className="muted">—</span>
+                        )}
+                      </td>
+                      <td data-label="Kuat / Perlu Bantuan">
+                        <div style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11.5 }}>
+                          {bestSubj && <span style={{ color: "#15803d" }}>▲ {bestSubj.name.slice(0, 14)} ({bestSubj.score})</span>}
+                          {weakSubj && <span style={{ color: weakSubj.score < 70 ? "#dc2626" : "#b45309" }}>▼ {weakSubj.name.slice(0, 14)} ({weakSubj.score})</span>}
+                          {!bestSubj && <span className="muted">—</span>}
+                        </div>
+                      </td>
+                      <td data-label="S/I/A" style={{ textAlign: "center", fontSize: 12 }}>{row.sick}/{row.permitted}/{row.absent}</td>
+                      <td data-label="Status" style={{ textAlign: "center" }}>
+                        {risk ? (
+                          <span className={`badge ${risk.severity === "high" ? "red" : "amber"}`} title={risk.reasons.join(" · ")}>
+                            {risk.severity === "high" ? "Risiko" : "Pantau"}
+                          </span>
+                        ) : (
+                          <span className={`badge ${row.reportStatus === "PUBLISHED" ? "green" : "blue"}`}>
+                            {row.reportStatus === "PUBLISHED" ? "Terbit" : "Aman"}
+                          </span>
+                        )}
+                      </td>
+                      <td data-label="Aksi">
+                        {onOpenStudentProgress && (
+                          <button type="button" className="text-button" onClick={() => onOpenStudentProgress(row.student.id, row.student.classroomId)}>
+                            Grafik <ArrowRight size={13} />
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
             {!studentRankRows.length && <p className="muted padded">Belum ada warga belajar pada cakupan ini.</p>}
             <TablePaginationBar total={studentPager.total} page={studentPager.page} pageSize={studentPager.pageSize} onPageChange={studentPager.setPage} onPageSizeChange={studentPager.setPageSize} label="warga belajar" />
           </div>
-        )}
+          );
+        })()}
       </section>
     </div>
   );

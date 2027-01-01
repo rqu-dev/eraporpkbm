@@ -25,7 +25,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ v
       ...all<Subject>("subjects").map(s => s.semester),
       ...all<Report>("reports").map(r => r.semester)
     ].map(s => s.trim()).filter(Boolean))].sort((a, b) => b.localeCompare(a, "id"));
-    return <AuthScreen setup={setup} semesters={semesters} semester={profile.semester} institutionName={profile.name} />;
+    return <AuthScreen setup={setup} semesters={semesters} semester={profile.semester} institutionName={profile.name} institutionLogo={profile.logo} />;
   }
 
   if (user.role === "siswa") redirect("/siswa");

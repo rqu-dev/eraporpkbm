@@ -43,25 +43,23 @@ export function PrintToolbar({ query, count, isTranscript }: { query: string; co
 
   return (
     <div className="no-print print-studio-header">
-      <div className="print-studio-bar">
-        <div className="print-studio-left">
-          <a className="ps-btn ps-btn-ghost" href={`/?view=${backView}`}>
-            <ArrowLeft size={15} /><span>Kembali</span>
-          </a>
-          <div className="ps-divider" />
-          <div className="ps-doc-meta">
+      <div className="print-studio-bar" style={{ flexWrap: "nowrap", gap: 10 }}>
+        <div className="print-studio-left" style={{ minWidth: 0, flexWrap: "nowrap", overflow: "hidden" }}>
+          <div className="ps-doc-meta" style={{ minWidth: 0 }}>
             <span className="ps-doc-icon"><FileText size={15} /></span>
-            <div>
-              <strong>{isTranscript ? "Transkrip Nilai" : (DOC_LABELS[docType] || "Dokumen Rapor")}</strong>
-              <small>
-                {isTranscript ? `${count} semester` : `${count} dokumen`} · {paper.toUpperCase()} · Margin {ml}/{mr}/{mt}/{mb} mm
+            <div style={{ minWidth: 0 }}>
+              <strong style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis", display: "block" }}>
+                {isTranscript ? "Transkrip Nilai" : (DOC_LABELS[docType] || "Dokumen Rapor")}
+              </strong>
+              <small style={{ whiteSpace: "nowrap" }}>
+                {isTranscript ? `${count} semester` : `${count} dok`} · {paper.toUpperCase()} · {ml}/{mr}/{mt}/{mb} mm
                 {isDraft ? " · Pratinjau" : ""}
               </small>
             </div>
           </div>
         </div>
 
-        <div className="print-studio-actions">
+        <div className="print-studio-actions" style={{ flexWrap: "nowrap", flexShrink: 0, marginLeft: "auto" }}>
           <div className="ps-zoom-group" title="Skala pratinjau layar">
             <button type="button" className="ps-icon-btn" aria-label="Perkecil" onClick={() => setZoom(z => Math.max(70, z - 10))}>
               <ZoomOut size={14} />
@@ -78,14 +76,6 @@ export function PrintToolbar({ query, count, isTranscript }: { query: string; co
             onClick={() => setShowControls(v => !v)}
           >
             <SlidersHorizontal size={14} /><span>Opsi Cetak</span>
-          </button>
-
-          <a className="ps-btn ps-btn-secondary" href={`/api/pdf?${query}`}>
-            <Download size={15} /><span>Unduh PDF</span>
-          </a>
-
-          <button type="button" className="ps-btn ps-btn-primary" onClick={() => window.print()}>
-            <Printer size={15} /><span>Cetak Sekarang</span>
           </button>
         </div>
       </div>

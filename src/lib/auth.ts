@@ -47,20 +47,21 @@ export async function requireUser(roles?: Role[]) {
   if (roles && !roles.includes(user.role)) throw new Error("Anda tidak memiliki izin untuk tindakan ini.");
   return user;
 }
-export async function createSession(id: string, impersonatorId?: string | null) {
+export async function createSession(id: string, impersonatorId?: string | null, remember = false) {
   const token = randomBytes(32).toString("hex");
   const now = Date.now();
+  const maxAgeSec = remember ? 30 * 24 * 60 * 60 : 8 * 60 * 60;
   db().prepare("DELETE FROM sessions WHERE expires<?").run(now);
   // Batasi sesi aktif simultan per pengguna (maksimal 5 perangkat aktif terakhir)
   const existing = db().prepare("SELECT token FROM sessions WHERE user_id=? ORDER BY expires DESC").all(id) as { token: string }[];
   for (const old of existing.slice(4)) {
     db().prepare("DELETE FROM sessions WHERE token=?").run(old.token);
   }
-  db().prepare("INSERT INTO sessions(token, user_id, expires, impersonator_id) VALUES(?,?,?,?)").run(digest(token), id, now + 8 * 60 * 60 * 1000, impersonatorId ?? null);
+  db().prepare("INSERT INTO sessions(token, user_id, expires, impersonator_id) VALUES(?,?,?,?)").run(digest(token), id, now + maxAgeSec * 1000, impersonatorId ?? null);
   const proto = ((await headers()).get("x-forwarded-proto") || "").split(",")[0].trim().toLowerCase();
   const isSecure = process.env.COOKIE_SECURE === "true" || proto === "https";
   const jar = await cookies();
-  jar.set("erapor_session", token, { httpOnly: true, sameSite: "lax", secure: isSecure, path: "/", maxAge: 8 * 60 * 60 });
+  jar.set("erapor_session", token, { httpOnly: true, sameSite: "lax", secure: isSecure, path: "/", maxAge: maxAgeSec });
   jar.delete("erapor_role");
 }
 export async function removeSession() {

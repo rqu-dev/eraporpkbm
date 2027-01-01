@@ -1,5 +1,5 @@
 export type Role = "admin" | "operator" | "tutor" | "wali" | "kepala" | "siswa";
-export type Kind = "classrooms" | "students" | "subjects" | "objectives" | "assessments" | "assessmentScores" | "grades" | "midtermGrades" | "homeroom" | "reports" | "users" | "assignments" | "extracurricularAssignments";
+export type Kind = "classrooms" | "students" | "subjects" | "objectives" | "assessments" | "assessmentScores" | "grades" | "midtermGrades" | "homeroom" | "reports" | "users" | "assignments" | "extracurricularAssignments" | "lessonPlans" | "attendanceSessions" | "learningMedia";
 export interface Base { id: string; version: number; updatedAt: string; source?: string }
 export interface Classroom extends Base { name: string; program: "A" | "B" | "C"; phase: string; level: string; semester: string; tutorId: string; waliId: string }
 export interface StudentTransfer {
@@ -63,6 +63,7 @@ export interface Objective extends Base {
   criterion: string;
   experience: "Memahami" | "Mengaplikasi" | "Merefleksi";
   phase?: "A" | "B" | "C" | "D" | "E" | "F";
+  level?: string;
   kktpType?: KktpApproach;
   kktpMinScore?: number | null;
   learningOutcome?: string;
@@ -181,6 +182,49 @@ export interface LearningAnalysisReport {
     atRiskCount: number;
   };
 }
+export interface StudentPromotionInsight {
+  studentId: string;
+  name: string;
+  nisn: string;
+  currentAvg: number | null;
+  previousAvg: number | null;
+  delta: number | null;
+  previousSemester: string | null;
+  filledSubjects: number;
+  totalSubjects: number;
+  belowKktpCount: number;
+  absentCount: number;
+  status: "siap" | "pembinaan" | "risiko" | "belum_lengkap";
+  recommendation: string;
+  rationale: string;
+}
+export interface PromotionAnalysisReport {
+  generatedAt: string;
+  provider: AiProvider;
+  classroomId: string;
+  classroomName: string;
+  program: "A" | "B" | "C";
+  level: string;
+  semester: string;
+  previousSemester: string | null;
+  isFinalLevel: boolean;
+  summary: string;
+  highlights: string[];
+  recommendations: string[];
+  metrics: {
+    studentCount: number;
+    classAvgCurrent: number | null;
+    classAvgPrevious: number | null;
+    classDelta: number | null;
+    readyCount: number;
+    coachingCount: number;
+    atRiskCount: number;
+    incompleteCount: number;
+    improvedCount: number;
+    declinedCount: number;
+  };
+  students: StudentPromotionInsight[];
+}
 export interface GradingLock {
   locked: boolean;
   openDate?: string;
@@ -195,12 +239,82 @@ export interface CentralSyncConfirmation {
   at: string;
   note?: string;
 }
+export type LearningMediaType = "Video" | "Dokumen/PDF" | "Presentasi" | "Tautan Web" | "LKPD/Latihan" | "Audio/Gambar";
+export interface MediaAttachment {
+  title: string;
+  type: LearningMediaType;
+  url: string;
+  description?: string;
+}
+export interface LearningMedia extends Base {
+  classroomId: string;
+  subjectId: string;
+  teacherId: string;
+  semester: string;
+  title: string;
+  type: LearningMediaType;
+  url: string;
+  description: string;
+  lessonPlanId?: string;
+  objectiveIds?: string[];
+  publishedToStudent: boolean;
+}
+export interface LessonPlan extends Base {
+  classroomId: string;
+  subjectId: string;
+  teacherId: string;
+  semester: string;
+  title: string;
+  meetingCount: number;
+  durationJp: number;
+  learningMode: "Tatap Muka" | "Tutorial" | "Mandiri" | "Campuran";
+  objectiveIds: string[];
+  dimensions: string[];
+  studentReadiness: string;
+  materialCharacteristics: string;
+  pedagogicalPractice: string;
+  learningPartnership: string;
+  learningEnvironment: string;
+  digitalTools: string;
+  openingActivities: string;
+  understandActivities: string;
+  applyActivities: string;
+  reflectActivities: string;
+  closingActivities: string;
+  diagnosticAssessment: string;
+  formativeAssessment: string;
+  summativeAssessment: string;
+  lkpdNotes: string;
+  readingMaterials: string;
+  rubricNotes: string;
+  reflectionNotes?: string;
+  mediaItems?: MediaAttachment[];
+}
+export type AttendanceStatus = "H" | "S" | "I" | "A";
+export interface AttendanceEntry {
+  status: AttendanceStatus;
+  note?: string;
+}
+export interface AttendanceSession extends Base {
+  classroomId: string;
+  subjectId: string;
+  teacherId: string;
+  semester: string;
+  date: string;
+  meetingNo: number;
+  topic: string;
+  lessonPlanId?: string;
+  notes?: string;
+  records: Record<string, AttendanceEntry>;
+}
 export interface Boot {
   empowermentSubjectIds: Record<string, string[]>;
   classMappings: Record<string, ClassMapping>;
   user: Account; institution: Institution; classrooms: Classroom[]; students: Student[]; subjects: Subject[];
   curriculumVersions: CurriculumVersion[]; objectives: Objective[]; assessments: Assessment[]; assessmentScores: AssessmentScore[];
-  grades: Grade[]; midtermGrades?: MidtermGrade[]; homeroom: Homeroom[]; reports: Report[]; users: BootUser[]; assignments: Assignment[]; extracurricularAssignments: ExtracurricularAssignment[]; audit: Audit[];
+  grades: Grade[]; midtermGrades?: MidtermGrade[]; homeroom: Homeroom[]; reports: Report[]; users: BootUser[]; assignments: Assignment[]; extracurricularAssignments: ExtracurricularAssignment[];
+  lessonPlans?: LessonPlan[]; attendanceSessions?: AttendanceSession[]; learningMedia?: LearningMedia[];
+  audit: Audit[];
   connection: Connection;
   staged: { id: string; at: string; counts: Record<string, number>; warnings?: string[]; diff?: StageDiffSummary } | null;
   revisions?: Record<string, string>;

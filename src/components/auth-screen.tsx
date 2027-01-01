@@ -1,21 +1,55 @@
 "use client";
 import { useEffect, useState } from "react";
-import { ArrowRight, BookOpen, Building2, CalendarRange, CheckCircle2, Eye, EyeOff, GraduationCap, KeyRound, LoaderCircle, Lock, ShieldCheck, UserRound } from "lucide-react";
-import { ThemeToggle } from "./theme-toggle";
-import { BrandIcon } from "./brand-mark";
-import { APP_VERSION } from "@/lib/version";
+import { Building2, CalendarRange, Eye, EyeOff, LoaderCircle, Lock, UserRound } from "lucide-react";
+import { AuthShell } from "./auth-shell";
 
-const PAKET_CARDS = [
-  { code: "A", title: "Paket A", desc: "Setara SD / MI · Fase A–C", accent: "teal" },
-  { code: "B", title: "Paket B", desc: "Setara SMP / MTs · Fase D", accent: "sky" },
-  { code: "C", title: "Paket C", desc: "Setara SMA / MA · Fase E–F", accent: "indigo" }
-] as const;
+export function PaperPlaneDecor() {
+  return (
+    <svg
+      className="epk-plane"
+      viewBox="0 0 64 64"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <path
+        d="M4 44C12 46 20 40 26 32"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeDasharray="3.5 4.5"
+        opacity="0.7"
+      />
+      <path
+        d="M54 14L18 29L32 34L44 23L35 37L38 49L44 41L54 14Z"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinejoin="round"
+        fill="currentColor"
+        fillOpacity="0.14"
+      />
+    </svg>
+  );
+}
 
-export function AuthScreen({ setup, semesters = [], semester = "", institutionName = "" }: { setup: boolean; semesters?: string[]; semester?: string; institutionName?: string }) {
+export function AuthScreen({
+  setup,
+  semesters = [],
+  semester = "",
+  institutionName = "",
+  institutionLogo = ""
+}: {
+  setup: boolean;
+  semesters?: string[];
+  semester?: string;
+  institutionName?: string;
+  institutionLogo?: string;
+}) {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [capsLock, setCapsLock] = useState(false);
+  const [showForgot, setShowForgot] = useState(false);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -51,210 +85,146 @@ export function AuthScreen({ setup, semesters = [], semester = "", institutionNa
     }
   }
 
-  const title = setup ? "Aktivasi Aplikasi" : "Masuk ke Akun";
-  const subtitle = setup
-    ? "Buat profil PKBM dan akun administrator untuk mulai menggunakan eRaporPK."
-    : "Masuk menggunakan akun resmi PKBM untuk mengelola penilaian dan rapor.";
-
   return (
-    <main className="login-v2">
-      <div className="lv2-bg" aria-hidden="true" />
+    <AuthShell
+      active={setup ? "setup" : "login"}
+      institutionName={setup ? "" : institutionName}
+      institutionLogo={setup ? "" : institutionLogo}
+      semester={setup ? "" : semester}
+      subtitle={setup ? "Lengkapi profil PKBM dan akun administrator pertama." : undefined}
+    >
+      <form
+        id="login-form"
+        method="post"
+        action="/api/auth"
+        onSubmit={submit}
+        className="epk-form"
+        aria-labelledby="login-title"
+      >
+        <input type="hidden" name="action" value={setup ? "setup" : "login"} />
 
-      <header className="lv2-topbar">
-        <a href="/" className="lv2-brand" aria-label="Beranda eRaporPK">
-          <BrandIcon size={38} />
-          <div className="lv2-brand-text">
-            <strong>eRaporPK</strong>
-            <span>Pendidikan Kesetaraan</span>
+        {setup && (
+          <div className="epk-grid">
+            <div className="epk-field">
+              <label htmlFor="setup-institution">Nama PKBM</label>
+              <div className="epk-input-wrap">
+                <Building2 size={17} strokeWidth={1.8} className="epk-input-icon" aria-hidden="true" />
+                <input id="setup-institution" name="institution" placeholder="Contoh: PKBM Cahaya Ilmu" required maxLength={300} autoComplete="organization" />
+              </div>
+            </div>
+            <div className="epk-field">
+              <label htmlFor="setup-name">Nama administrator</label>
+              <div className="epk-input-wrap">
+                <UserRound size={17} strokeWidth={1.8} className="epk-input-icon" aria-hidden="true" />
+                <input id="setup-name" name="name" defaultValue="Administrator" placeholder="Nama lengkap" required minLength={2} maxLength={100} autoComplete="name" />
+              </div>
+            </div>
           </div>
-        </a>
-        <nav className="lv2-nav" aria-label="Tautan cepat">
-          <a href="/portal" className="lv2-nav-link">
-            <KeyRound size={14} aria-hidden="true" />
-            <span>Portal Siswa</span>
-          </a>
-          <a href="/panduan" className="lv2-nav-link">
-            <BookOpen size={14} aria-hidden="true" />
-            <span>Panduan</span>
-          </a>
-          <ThemeToggle />
-        </nav>
-      </header>
+        )}
 
-      <div className="lv2-stage">
-        <div className="lv2-card">
-          <aside className="lv2-showcase" aria-label="Informasi aplikasi">
-            <div className="lv2-showcase-inner">
-              <div className="lv2-pill">
-                <GraduationCap size={14} aria-hidden="true" />
-                <span>eRaporPK · Pendidikan Kesetaraan</span>
-              </div>
-
-              <h1 className="lv2-hero-title">
-                Penilaian &amp; Rapor Kesetaraan
-                <em>Setara, rapi, dan siap cetak.</em>
-              </h1>
-
-              <p className="lv2-hero-desc">
-                Satu ruang kerja terpadu untuk mengelola tujuan pembelajaran, nilai PTS &amp; akhir, kokurikuler, piagam, buku induk, serta sinkronisasi Dapodik PKBM.
-              </p>
-
-              <div className="lv2-paket-grid" aria-label="Program pendidikan kesetaraan">
-                {PAKET_CARDS.map(p => (
-                  <div key={p.code} className={`lv2-paket-card lv2-accent-${p.accent}`}>
-                    <span className="lv2-paket-badge">{p.code}</span>
-                    <div>
-                      <strong>{p.title}</strong>
-                      <small>{p.desc}</small>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              <p className="lv2-paket-note">Paket aktif mengikuti rombel pada semester berjalan.</p>
-
-              <div className="lv2-trust-row">
-                <span><ShieldCheck size={14} aria-hidden="true" /> Akses per peran</span>
-                <span><Lock size={14} aria-hidden="true" /> Sesi terenkripsi</span>
-                <span><CheckCircle2 size={14} aria-hidden="true" /> Satu instalasi satu PKBM</span>
-              </div>
-            </div>
-          </aside>
-
-          <section className="lv2-panel" aria-labelledby="login-title">
-            <div className="lv2-heading">
-              <span className="lv2-kicker">
-                {setup ? <><ShieldCheck size={13} aria-hidden="true" /> PENGGUNAAN PERTAMA</> : <><Lock size={13} aria-hidden="true" /> AKSES AMAN</>}
-              </span>
-              <h2 id="login-title">{title}</h2>
-              <p>{subtitle}</p>
-            </div>
-
-            {setup && (
-              <div className="lv2-setup-banner">
-                <Building2 size={18} aria-hidden="true" />
-                <span>
-                  <strong>Satu langkah untuk memulai</strong>
-                  Profil PKBM dan akun administrator dibuat saat aktivasi pertama.
-                </span>
-              </div>
-            )}
-
-            <form method="post" action="/api/auth" onSubmit={submit} className="lv2-form">
-              <input type="hidden" name="action" value={setup ? "setup" : "login"} />
-
-              {setup && (
-                <div className="lv2-grid">
-                  <label className="lv2-field">
-                    <span>Nama PKBM</span>
-                    <div className="lv2-input-wrap">
-                      <Building2 size={15} strokeWidth={1.75} className="lv2-input-icon" />
-                      <input name="institution" placeholder="Contoh: PKBM Cahaya Ilmu" required maxLength={300} autoComplete="organization" />
-                    </div>
-                  </label>
-                  <label className="lv2-field">
-                    <span>Nama Administrator</span>
-                    <div className="lv2-input-wrap">
-                      <UserRound size={15} strokeWidth={1.75} className="lv2-input-icon" />
-                      <input name="name" defaultValue="Administrator" placeholder="Nama lengkap administrator" required minLength={2} maxLength={100} autoComplete="name" />
-                    </div>
-                  </label>
-                </div>
-              )}
-
-              <label className="lv2-field">
-                <span>{setup ? "Email Administrator" : "Username"}</span>
-                <div className="lv2-input-wrap">
-                  <UserRound size={16} strokeWidth={1.75} className="lv2-input-icon" />
-                  <input
-                    name={setup ? "email" : "identifier"}
-                    type={setup ? "email" : "text"}
-                    defaultValue={setup ? "administrator@pkbm.sch.id" : undefined}
-                    placeholder={setup ? "nama@pkbm.sch.id" : "Masukkan username, NIP, atau email"}
-                    required
-                    maxLength={254}
-                    autoComplete="username"
-                    autoCapitalize="none"
-                    autoCorrect="off"
-                    spellCheck={false}
-                  />
-                </div>
-              </label>
-
-              <label className="lv2-field">
-                <span>{setup ? "Kata Sandi" : "Kata sandi"}</span>
-                <div className="lv2-input-wrap has-toggle">
-                  <Lock size={15} strokeWidth={1.75} className="lv2-input-icon" />
-                  <input
-                    name="password"
-                    type={showPassword ? "text" : "password"}
-                    placeholder={setup ? "Minimal 10 karakter" : "Masukkan kata sandi"}
-                    minLength={10}
-                    maxLength={128}
-                    required
-                    autoComplete={setup ? "new-password" : "current-password"}
-                    onKeyUp={(e) => setCapsLock(e.getModifierState("CapsLock"))}
-                    onBlur={() => setCapsLock(false)}
-                  />
-                  <button type="button" className="lv2-eye-btn" aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"} onClick={() => setShowPassword(v => !v)}>
-                    {showPassword ? <EyeOff size={16} strokeWidth={1.75} /> : <Eye size={16} strokeWidth={1.75} />}
-                  </button>
-                </div>
-                {capsLock && <small className="lv2-caps">Caps Lock aktif.</small>}
-              </label>
-
-              {!setup && (
-                <div className="lv2-grid">
-                  <label className="lv2-field">
-                    <span>PKBM</span>
-                    <div className="lv2-input-wrap">
-                      <Building2 size={15} className="lv2-input-icon" />
-                      <select name="pkbm" defaultValue={institutionName || ""} required>
-                        <option value="" disabled>Pilih PKBM</option>
-                        {institutionName && <option value={institutionName}>{institutionName}</option>}
-                      </select>
-                    </div>
-                  </label>
-                  <label className="lv2-field">
-                    <span>Semester</span>
-                    <div className="lv2-input-wrap">
-                      <CalendarRange size={15} className="lv2-input-icon" />
-                      <select name="semester" defaultValue={semester || ""} required>
-                        <option value="" disabled>Pilih semester</option>
-                        {semesters.map(value => <option key={value} value={value}>{value}</option>)}
-                      </select>
-                    </div>
-                  </label>
-                </div>
-              )}
-
-              {error && <div role="alert" className="alert error lv2-alert">{error}</div>}
-
-              <button type="submit" className="button primary lv2-submit" disabled={busy}>
-                <span>{busy ? (setup ? "Mengaktifkan..." : "Memverifikasi...") : setup ? "Aktifkan eRaporPK" : "Masuk"}</span>
-                {busy ? <LoaderCircle className="spin" size={16} /> : <ArrowRight size={16} strokeWidth={2.2} />}
-              </button>
-
-              {!setup && (
-                <div className="lv2-foot-notes">
-                  <p className="lv2-security-note">
-                    <ShieldCheck size={14} aria-hidden="true" />
-                    <span>Lupa kata sandi? Hubungi administrator PKBM. Jangan bagikan akun Anda.</span>
-                  </p>
-                  <a href="/portal" className="lv2-portal-cta">
-                    <span>Warga belajar atau orang tua? <strong>Buka Portal Rapor</strong></span>
-                    <ArrowRight size={14} aria-hidden="true" />
-                  </a>
-                </div>
-              )}
-            </form>
-          </section>
+        <div className="epk-field">
+          <label htmlFor="identifier">{setup ? "Email administrator" : "Username"}</label>
+          <div className="epk-input-wrap">
+            <UserRound size={17} strokeWidth={1.8} className="epk-input-icon" aria-hidden="true" />
+            <input
+              id="identifier"
+              name={setup ? "email" : "identifier"}
+              type={setup ? "email" : "text"}
+              defaultValue={setup ? "administrator@pkbm.sch.id" : undefined}
+              placeholder={setup ? "nama@pkbm.sch.id" : "Username, NIP, atau email"}
+              required
+              maxLength={254}
+              autoComplete="username"
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+            />
+          </div>
         </div>
-      </div>
 
-      <footer className="lv2-footer">
-        <span className="lv2-footer-brand"><strong>eRaporPK</strong><span>Pendidikan Kesetaraan</span></span>
-        <span className="lv2-version" aria-label={`Versi aplikasi ${APP_VERSION}`}>v{APP_VERSION}</span>
-      </footer>
-    </main>
+        <div className="epk-field">
+          <div className="epk-label-row">
+            <label htmlFor="password">Kata sandi</label>
+            {!setup && (
+              <button
+                type="button"
+                className="epk-forgot-link"
+                onClick={() => setShowForgot(v => !v)}
+              >
+                Lupa?
+              </button>
+            )}
+          </div>
+          <div className="epk-input-wrap has-toggle">
+            <Lock size={17} strokeWidth={1.8} className="epk-input-icon" aria-hidden="true" />
+            <input
+              id="password"
+              name="password"
+              type={showPassword ? "text" : "password"}
+              placeholder={setup ? "Minimal 10 karakter" : "Masukkan kata sandi"}
+              minLength={10}
+              maxLength={128}
+              required
+              autoComplete={setup ? "new-password" : "current-password"}
+              onKeyUp={(e) => setCapsLock(e.getModifierState("CapsLock"))}
+              onBlur={() => setCapsLock(false)}
+            />
+            <button
+              type="button"
+              className="epk-eye-btn"
+              aria-label={showPassword ? "Sembunyikan kata sandi" : "Tampilkan kata sandi"}
+              aria-pressed={showPassword}
+              onClick={() => setShowPassword(v => !v)}
+            >
+              {showPassword ? <EyeOff size={18} strokeWidth={1.8} /> : <Eye size={18} strokeWidth={1.8} />}
+            </button>
+          </div>
+          {capsLock && <small className="epk-caps">Caps Lock aktif</small>}
+          {showForgot && !setup && (
+            <p className="epk-forgot-note" role="status">
+              Hubungi operator atau administrator PKBM Anda untuk mengatur ulang kata sandi akun.
+            </p>
+          )}
+        </div>
+
+        {!setup && (
+          <div className="epk-grid">
+            <div className="epk-field">
+              <label htmlFor="pkbm-select">PKBM</label>
+              <div className="epk-input-wrap">
+                <Building2 size={16} strokeWidth={1.8} className="epk-input-icon" aria-hidden="true" />
+                <select id="pkbm-select" name="pkbm" defaultValue={institutionName || ""} required>
+                  <option value="" disabled>Pilih PKBM</option>
+                  {institutionName && <option value={institutionName}>{institutionName}</option>}
+                </select>
+              </div>
+            </div>
+            <div className="epk-field">
+              <label htmlFor="semester-select">Semester</label>
+              <div className="epk-input-wrap">
+                <CalendarRange size={16} strokeWidth={1.8} className="epk-input-icon" aria-hidden="true" />
+                <select id="semester-select" name="semester" defaultValue={semester || ""} required>
+                  <option value="" disabled>Pilih semester</option>
+                  {semesters.map(value => <option key={value} value={value}>{value}</option>)}
+                </select>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {error && <div role="alert" className="alert error epk-alert">{error}</div>}
+
+        <button id="login-btn" type="submit" className="epk-submit" disabled={busy}>
+          <span>{busy ? (setup ? "Mengaktifkan..." : "Memverifikasi...") : setup ? "Aktifkan Aplikasi" : "Masuk"}</span>
+          {busy ? <LoaderCircle className="spin epk-loader" size={18} /> : <PaperPlaneDecor />}
+        </button>
+
+        {setup && (
+          <p className="epk-setup-note">
+            Satu instalasi untuk satu PKBM. Paket aktif mengikuti rombel semester berjalan.
+          </p>
+        )}
+      </form>
+    </AuthShell>
   );
 }

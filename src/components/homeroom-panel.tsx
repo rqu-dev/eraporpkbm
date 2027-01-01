@@ -1,13 +1,13 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { ArrowDownToLine, Check, FileCheck2, Lock, Pencil, Search, Sparkles } from "lucide-react";
+import { ArrowDownToLine, Camera, Check, FileCheck2, Lock, Pencil, Search, Sparkles, Upload } from "lucide-react";
 import type { ActivityResult, Boot, Classroom, Homeroom, Student } from "@/lib/types";
 import { activityRows, activityText } from "@/lib/extracurricular";
 import { decisionOptions, isEvenSemester, isFinalLevel } from "@/lib/domain";
 import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
-type HomeroomTab = "attendance" | "extracurricular" | "achievements" | "notes" | "summary";
+type HomeroomTab = "attendance" | "extracurricular" | "achievements" | "notes" | "photos" | "summary";
 export type HomeroomFocus = "attendance" | "extracurricular" | "achievements" | "notes" | "all";
 
 interface HomeroomDraft {
@@ -36,13 +36,17 @@ function normalizeTab(t?: string): HomeroomTab {
 
 export function HomeroomPanel({
   data, semester, activeClasses, activeReports, filteredStudents, classroomId, initialTab, focus = "all", busy,
-  setClassroom, className, onEditSingle, onNavigateCocurricular, onNavigateReports, onAct
+  setClassroom, className, onEditSingle, onNavigateCocurricular, onNavigateReports, onAct,
+  waliPhotoClassIds, onUploadSinglePhoto, onUploadBatchPhotos
 }: {
   data: Boot; semester: string; activeClasses: Classroom[]; activeReports: Boot["reports"]; filteredStudents: Student[];
   classroomId: string; initialTab?: HomeroomTab | "cocurricular"; focus?: HomeroomFocus; busy: boolean;
   setClassroom: (id: string) => void; className: (id: string) => string; onEditSingle: (record: object) => void;
   onNavigateCocurricular?: () => void; onNavigateReports: () => void;
   onAct: (payload: Record<string, unknown>, message?: string) => Promise<boolean>;
+  waliPhotoClassIds?: Set<string>;
+  onUploadSinglePhoto?: (s: Student, file?: File) => Promise<void>;
+  onUploadBatchPhotos?: (files: FileList | null) => Promise<void>;
 }) {
   const canEdit = ["admin", "wali"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
   const canRevise = ["admin", "kepala", "tutor", "wali"].includes(data.user.role);
@@ -140,32 +144,64 @@ export function HomeroomPanel({
   return (
     <div className="stack cocur-view">
       <section className="card">
-        <div className="card-heading">
-          <div>
-            <h2>{titleMap[activeTab] || "Data Wali Kelas"} · Semester {semester}</h2>
-            <p>{descMap[activeTab] || "Data wali kelas per siswa."}</p>
-          </div>
-          <div className="button-group">
-            {canEdit && changedRecords.length > 0 && <button type="button" className="button primary" disabled={busy || missingActivityName} onClick={() => void saveAll()}><Check size={15} />Simpan ({changedRecords.length})</button>}
-            {activeTab === "attendance" && <a className="button secondary" href={`/api/export?type=attendance&classroom=${encodeURIComponent(classroomId)}`}><ArrowDownToLine size={15} />Rekap Excel</a>}
+        <div className="rpt-head">
+          {focus === "all" ? (
+            <nav className="stu-tabs" role="tablist" aria-label="Kelengkapan wali kelas">
+              <button type="button" role="tab" aria-selected={activeTab === "attendance"} className={activeTab === "attendance" ? "is-active" : ""} onClick={() => setTab("attendance")}>
+                Kehadiran
+              </button>
+              <button type="button" role="tab" aria-selected={activeTab === "extracurricular"} className={activeTab === "extracurricular" ? "is-active" : ""} onClick={() => setTab("extracurricular")}>
+                Ekstrakurikuler
+              </button>
+              <button type="button" role="tab" aria-selected={activeTab === "achievements"} className={activeTab === "achievements" ? "is-active" : ""} onClick={() => setTab("achievements")}>
+                Prestasi
+              </button>
+              <button type="button" role="tab" aria-selected={activeTab === "notes"} className={activeTab === "notes" ? "is-active" : ""} onClick={() => setTab("notes")}>
+                Catatan
+              </button>
+              {onUploadSinglePhoto && (
+                <button type="button" role="tab" aria-selected={activeTab === "photos"} className={activeTab === "photos" ? "is-active" : ""} onClick={() => setTab("photos")}>
+                  Foto Siswa
+                </button>
+              )}
+            </nav>
+          ) : (
+            <strong style={{ fontSize: 14 }}>{titleMap[activeTab] || "Data Wali Kelas"}</strong>
+          )}
+
+          <div className="rpt-head-right">
+            {activeTab === "attendance" && (
+              <a className="button tiny secondary" href={`/api/export?type=attendance&classroom=${encodeURIComponent(classroomId)}`}>
+                <ArrowDownToLine size={13} />Excel
+              </a>
+            )}
+            {activeTab === "photos" && onUploadBatchPhotos && (
+              <label className="button tiny primary" style={{ cursor: "pointer", margin: 0 }} title="Nama file sesuai NISN/NIS">
+                <Upload size={13} />Foto Massal
+                <input type="file" hidden multiple accept="image/png,image/jpeg,image/webp" onChange={e => { void onUploadBatchPhotos(e.target.files); e.target.value = ""; }} />
+              </label>
+            )}
+            {canEdit && changedRecords.length > 0 && (
+              <button type="button" className="button tiny primary" disabled={busy || missingActivityName} onClick={() => void saveAll()}>
+                <Check size={13} />Simpan ({changedRecords.length})
+              </button>
+            )}
           </div>
         </div>
 
-        <div className="users-toolbar">
-          <div className="users-toolbar-left">
-            <select aria-label="Pilih rombongan belajar" className="users-class-select" value={classroomId} onChange={e => setClassroom(e.target.value)}>
+        <div className="pts-toolbar">
+          <div className="pts-input-left">
+            <select aria-label="Pilih rombongan belajar" value={classroomId} onChange={e => setClassroom(e.target.value)}>
               {activeClasses.length > 1 && <option value="">Semua rombel ({activeClasses.length})</option>}
               {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
               {!activeClasses.length && <option value="">Belum ada rombel perwalian</option>}
             </select>
-            <span className="muted" style={{ fontSize: 12 }}>{sortedStudents.length} warga belajar</span>
-          </div>
-          <div className="users-toolbar-right">
-            <div className="search-field users-search">
-              <Search size={15} />
-              <input aria-label="Cari warga belajar" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama atau NISN..." />
+            <div className="stu-search">
+              <Search size={14} />
+              <input aria-label="Cari warga belajar" value={search} onChange={e => setSearch(e.target.value)} placeholder="Cari nama atau NISN…" />
             </div>
           </div>
+          <span className="stu-tab-summary">{sortedStudents.length} warga</span>
         </div>
 
         {!sortedStudents.length ? (
@@ -315,7 +351,91 @@ export function HomeroomPanel({
                 </table>
               </>
             )}
-            <TablePaginationBar total={inputPager.total} page={inputPager.page} pageSize={inputPager.pageSize} onPageChange={inputPager.setPage} onPageSizeChange={inputPager.setPageSize} label="warga belajar" />
+            {activeTab === "photos" && onUploadSinglePhoto && (() => {
+          const isAdminUser = ["admin", "operator"].includes(data.user.role);
+          const photoStudents = sortedStudents.filter(st => isAdminUser || !waliPhotoClassIds || waliPhotoClassIds.has(st.classroomId));
+          const readyCount = photoStudents.filter(st => Boolean(st.photo)).length;
+          return (
+            <div>
+              <div className="pr-meta-strip" style={{ padding: "8px 14px", borderBottom: "1px solid var(--border)" }}>
+                <span><strong>{readyCount}/{photoStudents.length}</strong> pas foto 3×4 siap</span>
+                <span className="muted">Otomatis tampil pada Pelengkap Rapor · Khusus rombel perwalian Anda</span>
+              </div>
+              {photoStudents.length ? (
+                <>
+                  <div className="stu-mobile-list">
+                    {photoStudents.map(st => (
+                      <article key={st.id} className="stu-card">
+                        <div className="stu-card-main">
+                          {st.photo ? (
+                            <img src={st.photo} alt="" className="stu-photo" />
+                          ) : (
+                            <span className={`stu-avatar${st.gender === "P" ? " is-pink" : ""}`}>{st.name.slice(0, 2).toUpperCase()}</span>
+                          )}
+                          <div className="stu-card-info">
+                            <strong>{st.name}</strong>
+                            <div className="stu-card-meta">
+                              <span>{st.nisn || st.nis || "—"}</span>
+                              <span>·</span>
+                              <span>{className(st.classroomId)}</span>
+                            </div>
+                            <div className="stu-card-tags">
+                              <span className={`stu-dot-tag ${st.photo ? "is-ok" : "is-muted"}`}>{st.photo ? "Foto siap" : "Belum foto"}</span>
+                            </div>
+                          </div>
+                          <label className="button tiny secondary stu-photo-btn">
+                            <Camera size={13} /><span>Foto</span>
+                            <input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e => { void onUploadSinglePhoto(st, e.target.files?.[0]); e.target.value = ""; }} />
+                          </label>
+                        </div>
+                      </article>
+                    ))}
+                  </div>
+                  <div className="stu-desktop-table">
+                    <table className="stu-table">
+                      <thead>
+                        <tr>
+                          <th style={{ width: 46 }}>No</th>
+                          <th>Warga Belajar</th>
+                          <th>NISN / NIS</th>
+                          <th>Rombel</th>
+                          <th style={{ textAlign: "center", width: 110 }}>Status</th>
+                          <th style={{ textAlign: "right", width: 110 }}>Aksi</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {photoStudents.map((st, idx2) => (
+                          <tr key={st.id}>
+                            <td className="stu-no">{idx2 + 1}</td>
+                            <td>
+                              <div className="stu-person">
+                                {st.photo ? <img src={st.photo} alt="" className="stu-photo-sm" /> : <span className={`stu-avatar-sm${st.gender === "P" ? " is-pink" : ""}`}>{st.name.slice(0, 2).toUpperCase()}</span>}
+                                <strong>{st.name}</strong>
+                              </div>
+                            </td>
+                            <td className="muted">{st.nisn || "—"} / {st.nis || "—"}</td>
+                            <td>{className(st.classroomId)}</td>
+                            <td style={{ textAlign: "center" }}><span className={`badge ${st.photo ? "green" : "neutral"}`}>{st.photo ? "Siap" : "Belum"}</span></td>
+                            <td style={{ textAlign: "right" }}>
+                              <label className="button tiny secondary stu-photo-btn">
+                                <Camera size={13} /><span>Upload</span>
+                                <input type="file" hidden accept="image/png,image/jpeg,image/webp" onChange={e => { void onUploadSinglePhoto(st, e.target.files?.[0]); e.target.value = ""; }} />
+                              </label>
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              ) : (
+                <p className="muted padded">Belum ada warga belajar pada rombel perwalian Anda.</p>
+              )}
+            </div>
+          );
+        })()}
+
+        <TablePaginationBar total={inputPager.total} page={inputPager.page} pageSize={inputPager.pageSize} onPageChange={inputPager.setPage} onPageSizeChange={inputPager.setPageSize} label="warga belajar" />
           </div>
         )}
 

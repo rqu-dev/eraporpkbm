@@ -10,6 +10,41 @@ import { TablePaginationBar, useTablePagination } from "./table-pagination";
 
 type ProgressTab = "students" | "matrix" | "classes" | "packages" | "tutors";
 
+function shortSubjectLabel(raw: string): string {
+  const s = raw.trim();
+  const l = s.toLowerCase();
+  if (l.includes("agama islam")) return "PAI";
+  if (l.includes("agama kristen")) return "PAK";
+  if (l.includes("agama katolik")) return "PKat";
+  if (l.includes("agama hindu")) return "PAH";
+  if (l.includes("agama buddha")) return "PAB";
+  if (l.includes("pancasila") || l.includes("kewarganegaraan")) return "PPKn";
+  if (l.includes("bahasa indonesia")) return "B.Ind";
+  if (l.includes("bahasa inggris")) return "B.Ing";
+  if (l.includes("bahasa arab")) return "B.Arab";
+  if (l.includes("bahasa daerah")) return "B.Dae";
+  if (l.includes("matematika")) return "MTK";
+  if (l.includes("ilmu pengetahuan alam") && l.includes("sosial")) return "IPAS";
+  if (l.includes("ilmu pengetahuan alam") || l === "ipa") return "IPA";
+  if (l.includes("ilmu pengetahuan sosial") || l === "ips") return "IPS";
+  if (l.includes("jasmani") || l.includes("pjok") || l.includes("olahraga")) return "PJOK";
+  if (l.includes("informatika") || l === "tik") return "Inf";
+  if (l.includes("seni")) return "Seni";
+  if (l.includes("prakarya")) return "Prak";
+  if (l.includes("pemberdayaan")) return "Pbd";
+  if (l.includes("keterampilan")) return "Ktr";
+  if (l.includes("sejarah")) return "Sej";
+  if (l.includes("geografi")) return "Geo";
+  if (l.includes("ekonomi")) return "Eko";
+  if (l.includes("sosiologi")) return "Sos";
+  if (l.includes("fisika")) return "Fis";
+  if (l.includes("kimia")) return "Kim";
+  if (l.includes("biologi")) return "Bio";
+  const words = s.split(/\s+/).filter(Boolean);
+  if (words.length >= 2 && s.length > 8) return words.slice(0, 3).map(w => w[0]?.toUpperCase() || "").join("");
+  return s.length > 7 ? s.slice(0, 7) : s;
+}
+
 export function ReportsPanel({
   data,
   semester,
@@ -57,7 +92,7 @@ export function ReportsPanel({
 }) {
   const canManageAll = ["admin", "operator", "kepala"].includes(data.user.role);
   const isWaliFocus = !canManageAll;
-  const [tab, setTab] = useState<ProgressTab>("students");
+  const [tab, setTab] = useState<ProgressTab>("matrix");
   const [search, setSearch] = useState("");
   const [programFilter, setProgramFilter] = useState("");
   const canGenerate = ["admin", "wali", "kepala"].includes(data.user.role) || (data.user.role === "tutor" && activeClasses.some(c => c.waliId === data.user.id));
@@ -211,222 +246,250 @@ export function ReportsPanel({
   const classPag = useTablePagination(classRows, 10);
   const tutorPag = useTablePagination(tutorRows, 10);
 
+  // Ringkasan cepat untuk header Status Penilaian (khususnya fokus Wali Kelas)
+  const scopedStudents = activeStudents.filter(s => (!classroomId || s.classroomId === classroomId) && (!programFilter || activeClasses.find(c => c.id === s.classroomId)?.program === programFilter));
+  const scopedStatuses = scopedStudents.map(studentStatus);
+  const kpiCompleteGrades = scopedStatuses.filter(s => s.expectedCount > 0 && s.filledGrades === s.expectedCount).length;
+  const kpiNoted = scopedStatuses.filter(s => s.hasNote).length;
+  const kpiPublished = scopedStatuses.filter(s => Boolean(s.latestPublished)).length;
+  const kpiReady = scopedStatuses.filter(s => s.readyToGenerate).length;
+  const hasPendingFinish = scopedStudents.length > 0 && scopedStatuses.some(s => !s.latestPublished || Boolean(s.revisionReason));
+
   return (
     <div className="stack">
-      <div className="info-banner">
-        <Sparkles size={21} />
-        <div>
-          <strong>Alur Cepat Generate &amp; Cetak Rapor.</strong>
-          <p>
-            Pantau progres penilaian per <strong>Jenjang Paket</strong>, <strong>Kelas</strong>, <strong>Guru/Tutor</strong>, maupun <strong>Siswa</strong>. Begitu nilai, deskripsi, dan catatan wali kelas lengkap, klik <strong>Generate &amp; Terbitkan</strong> agar rapor langsung siap dicetak tanpa menunggu pengajuan bertahap.
-          </p>
-        </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(160px, 1fr))", gap: 8 }}>
+        <a
+          href="/?view=students"
+          className="card"
+          title="Buka Data Warga Belajar"
+          style={{ padding: "10px 12px", borderLeft: "3px solid #2563eb", textDecoration: "none", color: "inherit", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+        >
+          <div>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Warga Belajar</div>
+            <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.2 }}>{scopedStudents.length}</div>
+          </div>
+          <span className="badge neutral" style={{ fontSize: 10.5 }}>{selectedClass ? selectedClass.name : `${activeClasses.length} rombel`}</span>
+        </a>
+
+        <a
+          href="/?view=grades"
+          className="card"
+          title="Buka halaman Input Nilai"
+          style={{ padding: "10px 12px", borderLeft: `3px solid ${kpiCompleteGrades === scopedStudents.length && scopedStudents.length > 0 ? "#16a34a" : "#d97706"}`, textDecoration: "none", color: "inherit", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+        >
+          <div>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Nilai Lengkap</div>
+            <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.2 }}>{kpiCompleteGrades}/{scopedStudents.length}</div>
+          </div>
+          <span className={`badge ${kpiCompleteGrades === scopedStudents.length && scopedStudents.length > 0 ? "green" : "amber"}`} style={{ fontSize: 10.5 }}>
+            {scopedStudents.length ? `${Math.round((kpiCompleteGrades / scopedStudents.length) * 100)}%` : "—"}
+          </span>
+        </a>
+
+        <a
+          href="/?view=homeroom"
+          className="card"
+          title="Buka halaman Catatan Wali Kelas"
+          style={{ padding: "10px 12px", borderLeft: `3px solid ${kpiNoted === scopedStudents.length && scopedStudents.length > 0 ? "#16a34a" : "#d97706"}`, textDecoration: "none", color: "inherit", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}
+        >
+          <div>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Catatan Wali</div>
+            <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.2 }}>{kpiNoted}/{scopedStudents.length}</div>
+          </div>
+          <span className={`badge ${kpiNoted === scopedStudents.length && scopedStudents.length > 0 ? "green" : "amber"}`} style={{ fontSize: 10.5 }}>
+            {scopedStudents.length - kpiNoted > 0 ? `-${scopedStudents.length - kpiNoted}` : "Lengkap"}
+          </span>
+        </a>
+
+        <button
+          type="button"
+          className="card"
+          title="Buka halaman Cetak Rapor"
+          onClick={() => onNavigatePrint(classroomId)}
+          style={{ padding: "10px 12px", borderLeft: `3px solid ${kpiPublished === scopedStudents.length && scopedStudents.length > 0 ? "#16a34a" : "#7c3aed"}`, color: "inherit", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8, textAlign: "left", cursor: "pointer", width: "100%" }}
+        >
+          <div>
+            <div className="muted" style={{ fontSize: 11, fontWeight: 600 }}>Rapor Terbit</div>
+            <div style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.2 }}>{kpiPublished}/{scopedStudents.length}</div>
+          </div>
+          <span className={`badge ${kpiPublished === scopedStudents.length && scopedStudents.length > 0 ? "green" : "blue"}`} style={{ fontSize: 10.5 }}>
+            {kpiReady > 0 ? `${kpiReady} siap` : kpiPublished === scopedStudents.length && scopedStudents.length > 0 ? "Selesai" : "Cetak"}
+          </span>
+        </button>
       </div>
 
-      <section className="card">
-        <div className="card-heading">
-          <div>
-            <h2>Status Penilaian &amp; Rapor · {semester}</h2>
-            <p>Pantau kelengkapan nilai, lalu generate rapor saat data sudah siap.</p>
+      {!isWaliFocus && (
+        <div
+          className="card"
+          style={{
+            padding: "8px 14px",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            flexWrap: "wrap",
+            gap: 8
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+            <Archive size={15} style={{ color: "var(--primary)" }} />
+            <strong style={{ fontSize: 12.5 }}>Arsip ZIP Massal</strong>
+            {jobs[0] && (
+              <span className={`badge ${jobs[0].status === "done" ? "green" : jobs[0].status === "failed" ? "red" : "blue"}`} style={{ fontSize: 10.5 }}>
+                {jobs[0].status === "done"
+                  ? `Selesai (${jobs[0].total})`
+                  : jobs[0].status === "failed"
+                    ? "Gagal"
+                    : `${jobs[0].progress}/${jobs[0].total}`}
+              </span>
+            )}
+            {jobs[0]?.status === "done" && (
+              <a className="button tiny secondary" href={`/api/jobs?id=${jobs[0].id}&download=1`}>
+                <ArrowDownToLine size={13} />Unduh ZIP
+              </a>
+            )}
           </div>
-          <div className="button-group">
-            {canGenerate && selectedClass && (
+          <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
+            <select aria-label="Format ZIP PDF" className="users-size-select" value={zipDocType} onChange={e => setZipDocType(e.target.value as "report" | "complete" | "cover")}>
+              <option value="report">Rapor semester</option>
+              <option value="complete">Pelengkap + rapor</option>
+              <option value="cover">Pelengkap (5 lbr)</option>
+            </select>
+            <button type="button" className="button tiny secondary" disabled={busy} onClick={() => onStartZipJob("create")}>
+              <Archive size={13} />Buat ZIP
+            </button>
+          </div>
+        </div>
+      )}
+
+      <section className="card">
+        <div className="rpt-head">
+          <div className="subtab-bar rpt-subtabs">
+            <button type="button" className={`subtab-btn ${tab === "matrix" ? "active" : ""}`} onClick={() => setTab("matrix")}>Nilai Mapel</button>
+            {(!isWaliFocus || activeClasses.length > 1) && <button type="button" className={`subtab-btn ${tab === "classes" ? "active" : ""}`} onClick={() => setTab("classes")}>Rombel ({activeClasses.length})</button>}
+            {!isWaliFocus && <button type="button" className={`subtab-btn ${tab === "tutors" ? "active" : ""}`} onClick={() => setTab("tutors")}>Tutor ({tutorRows.length})</button>}
+          </div>
+
+          <div className="rpt-head-right">
+            {(!isWaliFocus || activeClasses.length > 1) && (
+              <>
+                {!isWaliFocus && (
+                  <select aria-label="Filter paket" value={programFilter} onChange={e => { setProgramFilter(e.target.value); setClassroom(""); }}>
+                    <option value="">Semua paket</option>
+                    {programs.map(p => <option key={p} value={p}>Paket {p}</option>)}
+                  </select>
+                )}
+                <select aria-label="Filter rombel" value={tab === "matrix" ? matrixClass?.id || "" : classroomId} onChange={e => setClassroom(e.target.value)}>
+                  {tab !== "matrix" && <option value="">Semua rombel</option>}
+                  {packageClasses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+                </select>
+              </>
+            )}
+            {canGenerate && (
               <button
                 type="button"
-                className="button primary"
-                disabled={busy}
-                onClick={async () => {
-                  if (await confirmAction({
-                    title: `Generate Rapor Rombel ${selectedClass.name}?`,
-                    description: "Seluruh warga belajar pada rombel ini yang nilai mata pelajaran dan catatan wali kelasnya sudah lengkap akan langsung diterbitkan snapshot rapornya dan siap dicetak.",
-                    detail: `${selectedClass.name} · Paket ${selectedClass.program} · ${semester}`,
-                    variant: "success",
-                    icon: "generate",
-                    confirmText: "Generate & Terbitkan"
-                  })) {
-                    void onAct({ action: "batch-generate-reports", classroomId: selectedClass.id }, `Rapor rombel ${selectedClass.name} berhasil digenerate & siap dicetak.`);
-                  }
-                }}
+                className={`button tiny ${hasPendingFinish ? "primary" : "secondary"}`}
+                disabled={busy || !hasPendingFinish}
+                title={hasPendingFinish ? "Terbitkan seluruh rapor yang siap" : "Semua rapor sudah selesai diterbitkan"}
+                onClick={() => void onAct(
+                  { action: "finish-all-reports", program: programFilter || "", classroomId: classroomId || "" },
+                  "Seluruh rapor siap terbit telah diselesaikan."
+                )}
               >
-                <CheckCircle2 size={15} />Generate Rapor Rombel
+                <Sparkles size={14} />{hasPendingFinish ? "Selesaikan Semua" : "Semua Selesai"}
               </button>
             )}
             {canRevise && selectedClass && (
               <button
                 type="button"
-                className="button secondary"
+                className="button tiny secondary"
                 disabled={busy}
                 onClick={() => void openRevisionClass(selectedClass.id, selectedClass.name)}
               >
-                <RotateCcw size={15} />Buka Revisi Kelas
+                <RotateCcw size={14} />Revisi
               </button>
             )}
-            <button type="button" className="button secondary" onClick={() => onNavigatePrint(classroomId)}>
-              <Printer size={15} />Pusat Cetak &amp; Leger
+            <button type="button" className="button tiny secondary" onClick={() => onNavigatePrint(classroomId)}>
+              <Printer size={14} />Cetak
             </button>
           </div>
         </div>
 
-        <div className="filters" style={{ paddingTop: 10, paddingBottom: 10, alignItems: "center", gap: 10 }}>
-          <div className="subtab-bar" style={{ border: 0, padding: 0, background: "transparent", flex: "1 1 320px" }}>
-            <button type="button" className={`subtab-btn ${tab === "students" ? "active" : ""}`} onClick={() => setTab("students")}>Siswa ({activeStudents.length})</button>
-            <button type="button" className={`subtab-btn ${tab === "matrix" ? "active" : ""}`} onClick={() => setTab("matrix")}>Nilai per Mapel</button>
-            {(!isWaliFocus || activeClasses.length > 1) && <button type="button" className={`subtab-btn ${tab === "classes" ? "active" : ""}`} onClick={() => setTab("classes")}>Rombel ({activeClasses.length})</button>}
-            {!isWaliFocus && <button type="button" className={`subtab-btn ${tab === "tutors" ? "active" : ""}`} onClick={() => setTab("tutors")}>Tutor ({tutorRows.length})</button>}
-          </div>
-          {(!isWaliFocus || activeClasses.length > 1) && (
-            <div className="filter-right" style={{ marginLeft: "auto" }}>
-              {!isWaliFocus && <select aria-label="Filter paket" value={programFilter} onChange={e => { setProgramFilter(e.target.value); setClassroom(""); }}>
-                <option value="">Semua paket</option>
-                {programs.map(p => <option key={p} value={p}>Paket {p}</option>)}
-              </select>}
-              <select aria-label="Filter rombel" value={tab === "matrix" ? matrixClass?.id || "" : classroomId} onChange={e => setClassroom(e.target.value)}>
-                {tab !== "matrix" && <option value="">Semua rombel</option>}
-                {packageClasses.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
-              </select>
-            </div>
-          )}
-        </div>
-
         {tab === "matrix" && (
-          <div className="stack" style={{ padding: "14px 18px", gap: 16 }}>
-            <div className="users-toolbar" style={{ padding: 0, border: 0 }}>
-              <div className="users-toolbar-left">
-                {matrixClass && (
-                  <span className="muted" style={{ fontSize: 12 }}>
-                    Wali Kelas: <strong>{personName(matrixClass.waliId)}</strong> · {matrixStudents.length} siswa · {matrixSubjects.length} mapel (hanya baca, nilai hanya diubah tutor pengampu)
-                  </span>
-                )}
-              </div>
-            </div>
-
+          <div className="stack" style={{ padding: "10px 14px 14px", gap: 10 }}>
             {matrixClass && (
-              <div className="grade-context-bar" style={{ margin: 0 }}>
-                <div className="grade-context-meta">
-                  <span>Mapel dipakai: <strong>{matrixDigest.used}</strong></span>
-                  <span>Dikecualikan dari rapor: <strong>{matrixDigest.excluded}</strong></span>
-                  <span>Nilai di luar mapping: <strong>{matrixDigest.stray}</strong></span>
-                  <span>Urutan &amp; nama: <strong>mengikuti Mapping Tampilan Rapor</strong></span>
+              <div className="rpt-matrix-meta" style={{ justifyContent: "space-between" }}>
+                <div style={{ display: "flex", gap: 10, flexWrap: "wrap", alignItems: "center" }}>
+                  <span><strong>{matrixClass.name}</strong> · {matrixStudents.length} siswa · {matrixSubjects.length} mapel</span>
+                  {matrixDigest.stray > 0 && <span className="badge amber">{matrixDigest.stray} nilai luar mapping</span>}
                 </div>
-                <span className="muted" style={{ fontSize: 11 }}>
-                  {matrixDigest.excluded > 0
-                    ? `${matrixDigest.excluded} mapel tidak ikut tercetak.${matrixDigest.stray > 0
-                        ? ` ${matrixDigest.stray} nilai pada ${matrixDigest.straySubjects} mapel tersebut tidak dihitung di sini.`
-                        : " Tidak ada nilai tersimpan di luar mapping."}`
-                    : "Seluruh mapel rombel ini ikut tercetak pada rapor."}
-                </span>
+                <div style={{ display: "flex", gap: 8, flexWrap: "wrap", fontSize: 11.5, fontWeight: 600 }}>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#15803d" }}>
+                    <i style={{ width: 8, height: 8, borderRadius: 99, background: "#16a34a", display: "inline-block" }} />Nilai + Deskripsi
+                  </span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#b45309" }}>
+                    <i style={{ width: 8, height: 8, borderRadius: 99, background: "#f59e0b", display: "inline-block" }} />Tanpa Deskripsi
+                  </span>
+                  <span style={{ display: "inline-flex", alignItems: "center", gap: 4, color: "#dc2626" }}>
+                    <i style={{ width: 8, height: 8, borderRadius: 99, background: "#ef4444", display: "inline-block" }} />Belum Diisi
+                  </span>
+                </div>
               </div>
             )}
 
             {matrixClass && matrixSubjects.length > 0 && matrixStudents.length > 0 ? (
-              <>
-                <div>
-                  <div style={{ display: "flex", justifyContent: "space-between", gap: 12, alignItems: "flex-start", flexWrap: "wrap", marginBottom: 10 }}>
-                    <div>
-                      <strong style={{ display: "block", fontSize: 14, marginBottom: 4 }}>Status Penilaian Oleh Guru Mapel</strong>
-                      <p className="muted" style={{ margin: 0, fontSize: 12 }}>
-                        Nama, urutan, kelompok dan SKK diambil dari Mapping Tampilan Rapor, sehingga daftar ini sama persis
-                        dengan yang akan tercetak pada rapor.
-                      </p>
-                    </div>
-                    {matrixClass && <span className="badge neutral">{matrixClass.name}</span>}
-                  </div>
-                  <div className="table-scroll">
-                    <table className="responsive-table ta-table">
-                      <thead>
-                        <tr>
-                          <th style={{ width: 56 }}>No</th>
-                          <th>Nama Mapel</th>
-                          <th style={{ textAlign: "center", minWidth: 86 }} title="Nomor urut pada rapor">Posisi</th>
-                          <th style={{ minWidth: 150 }}>Kelompok · SKK</th>
-                          <th style={{ textAlign: "center", minWidth: 140 }}>Nilai Rapor</th>
-                          <th style={{ textAlign: "center", minWidth: 140 }}>Deskripsi</th>
+              <div className="table-scroll">
+                <table className="ta-table">
+                  <thead>
+                    <tr>
+                      <th style={{ width: 38 }}>No</th>
+                      <th style={{ minWidth: 160 }}>Warga Belajar</th>
+                      {matrixSubjects.map(s => {
+                        const fullName = s.reportName || s.name;
+                        return (
+                          <th key={s.id} style={{ textAlign: "center", minWidth: 58, padding: "8px 4px", fontSize: 11.5 }} title={fullName}>
+                            {shortSubjectLabel(fullName)}
+                          </th>
+                        );
+                      })}
+                      <th style={{ textAlign: "center", width: 64 }}>Rerata</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {matrixStudents.map((st, idx) => {
+                      const entries = matrixSubjects.map(subj =>
+                        data.grades.find(g => g.studentId === st.id && g.subjectId === subj.id && g.semester === semester)
+                      );
+                      const nums = entries.map(g => g?.score ?? null).filter((v): v is number => v !== null);
+                      const avg = nums.length ? (nums.reduce((a, b) => a + b, 0) / nums.length).toFixed(1) : "—";
+                      return (
+                        <tr key={st.id}>
+                          <td className="ta-no-cell">{idx + 1}</td>
+                          <td><strong>{st.name}</strong></td>
+                          {entries.map((g, i) => {
+                            const subj = matrixSubjects[i];
+                            const fullName = subj.reportName || subj.name;
+                            const hasScore = g?.score != null;
+                            const hasDesc = Boolean(g?.description?.trim());
+                            const cellBg = hasScore && hasDesc ? "#dcfce7" : hasScore ? "#fef3c7" : "#fee2e2";
+                            const cellFg = hasScore && hasDesc ? "#166534" : hasScore ? "#92400e" : "#991b1b";
+                            const statusTitle = `${fullName}: ${hasScore ? `Nilai ${scoreDisplay(g!.score)}` : "Nilai kosong"} · ${hasDesc ? "Deskripsi lengkap" : "Deskripsi kosong"}`;
+                            return (
+                              <td
+                                key={subj.id}
+                                title={statusTitle}
+                                style={{ textAlign: "center", fontWeight: 700, padding: "6px 4px", background: cellBg, color: cellFg, borderLeft: "1px solid var(--border)" }}
+                              >
+                                {hasScore ? scoreDisplay(g!.score) : "—"}
+                              </td>
+                            );
+                          })}
+                          <td style={{ textAlign: "center", fontWeight: 800, borderLeft: "1px solid var(--border)" }}>{avg}</td>
                         </tr>
-                      </thead>
-                      <tbody>
-                        {matrixSubjects.map((subj, i) => {
-                          const grades = matrixStudents
-                            .map(st => data.grades.find(g => g.studentId === st.id && g.subjectId === subj.id && g.semester === semester))
-                            .filter((g): g is NonNullable<typeof g> => Boolean(g));
-                          const nilaiCount = grades.filter(g => g.score !== null).length;
-                          const descCount = grades.filter(g => Boolean(g.description?.trim())).length;
-                          const total = matrixStudents.length;
-                          const nilaiPct = total ? Math.round((nilaiCount / total) * 100) : 0;
-                          const descPct = total ? Math.round((descCount / total) * 100) : 0;
-                          const nilaiDone = total > 0 && nilaiCount === total;
-                          const descDone = total > 0 && descCount === total;
-                          return (
-                            <tr key={subj.id}>
-                              <td data-label="No" className="ta-no-cell">{i + 1}</td>
-                              <td data-label="Nama Mapel">
-                                <strong>{subj.reportName || subj.name}</strong>
-                                <small className="cell-sub">
-                                  {[
-                                    subj.reportName && subj.reportName !== subj.name ? `Nama sumber: ${subj.name}` : "",
-                                    subj.source === "dapodik" ? "Dapodik" : "Penambahan lokal",
-                                    subj.code ? `Kode ${subj.code}` : ""
-                                  ].filter(Boolean).join(" · ")}
-                                </small>
-                              </td>
-                              <td data-label="Posisi" style={{ textAlign: "center" }}>
-                                <strong style={{ fontSize: 14 }}>{i + 1}</strong>
-                                <small className="cell-sub">{subj.order ? `urut mapping #${subj.order}` : "urut acuan kementerian"}</small>
-                              </td>
-                              <td data-label="Kelompok">
-                                <span className="badge neutral">{orderGroup(subj)}</span>
-                                <small className="cell-sub">SKK {subj.skk}</small>
-                              </td>
-                              <td data-label="Nilai Rapor" style={{ textAlign: "center" }}>
-                                <div style={{ display: "grid", gap: 4, justifyItems: "center" }}>
-                                  <span className={`badge ${nilaiDone ? "green" : "red"}`} style={!nilaiDone ? { background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" } : undefined}>{nilaiCount}/{total}</span>
-                                  <div className="progress-track" style={{ width: "100%", maxWidth: 120 }}><span style={{ width: `${nilaiPct}%`, background: nilaiDone ? "#16a34a" : "#ef4444" }} /></div>
-                                </div>
-                              </td>
-                              <td data-label="Deskripsi" style={{ textAlign: "center" }}>
-                                <div style={{ display: "grid", gap: 4, justifyItems: "center" }}>
-                                  <span className={`badge ${descDone ? "green" : "red"}`} style={!descDone ? { background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" } : undefined}>{descCount}/{total}</span>
-                                  <div className="progress-track" style={{ width: "100%", maxWidth: 120 }}><span style={{ width: `${descPct}%`, background: descDone ? "#16a34a" : "#ef4444" }} /></div>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-
-                <div style={{ marginTop: 16 }}>
-                  <strong style={{ display: "block", fontSize: 13, marginBottom: 8 }}>2. Daftar Nilai Siswa (Baca Saja)</strong>
-                  <div className="table-scroll">
-                    <table className="ta-table">
-                      <thead>
-                        <tr>
-                          <th style={{ width: 44 }}>No</th>
-                          <th>Nama Siswa</th>
-                          {matrixSubjects.map(s => <th key={s.id} style={{ textAlign: "center", minWidth: 72 }} title={s.reportName || s.name}>{(s.reportName || s.name).slice(0, 10)}</th>)}
-                          <th style={{ textAlign: "center" }}>Rata-rata</th>
-                        </tr>
-                      </thead>
-                      <tbody>
-                        {matrixStudents.map((st, idx) => {
-                          const vals = matrixSubjects.map(subj => data.grades.find(g => g.studentId === st.id && g.subjectId === subj.id && g.semester === semester)?.score ?? null);
-                          const nums = vals.filter((v): v is number => v !== null);
-                          const avg = nums.length ? (nums.reduce((a,b)=>a+b,0)/nums.length).toFixed(1) : "—";
-                          return (
-                            <tr key={st.id}>
-                              <td>{idx + 1}</td>
-                              <td><strong>{st.name}</strong><small className="cell-sub">{st.nisn || "?"}</small></td>
-                              {vals.map((v,i)=><td key={matrixSubjects[i].id} style={{ textAlign:"center" }}>{v === null ? <span className="muted">?</span> : scoreDisplay(v)}</td>)}
-                              <td style={{ textAlign:"center", fontWeight:700 }}>{avg}</td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                </div>
-              </>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
             ) : (
               <div className="empty">
                 <div className="empty-icon"><FileText size={26} strokeWidth={1.5} /></div>
@@ -620,8 +683,6 @@ export function ReportsPanel({
                     <th>Warga belajar</th>
                     <th>Rombel</th>
                     <th>Kelengkapan Nilai</th>
-                    <th>Status Rapor</th>
-                    <th>Tindakan</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -650,45 +711,6 @@ export function ReportsPanel({
                             </small>
                           )}
                         </td>
-                        <td data-label="Status">
-                          <span className={`badge ${st.revisionReason ? "amber" : st.latestPublished ? "green" : st.readyToGenerate ? "blue" : "neutral"}`}>
-                            {st.revisionReason ? "Revisi dibuka" : st.latestPublished ? `Siap cetak (v${st.latestPublished.revision})` : st.readyToGenerate ? "Siap digenerate" : "Belum lengkap"}
-                          </span>
-                          {st.revisionReason && <small className="cell-sub">{st.revisionReason}</small>}
-                        </td>
-                        <td data-label="Tindakan">
-                          <div className="row-actions">
-                            {canGenerate && (!st.latestPublished || st.revisionReason) && (
-                              <button
-                                type="button"
-                                className={`button tiny ${st.readyToGenerate ? "primary" : "secondary"}`}
-                                disabled={busy}
-                                onClick={() => void onAct({ action: "generate-report", studentId: s.id }, `Rapor ${s.name} berhasil digenerate & siap dicetak.`)}
-                              >
-                                <CheckCircle2 size={13} />{st.revisionReason ? "Generate Revisi" : "Generate Rapor"}
-                              </button>
-                            )}
-                            {st.latestPublished && (
-                              <>
-                                <a className="button tiny primary" target="_blank" href={`/cetak?id=${st.latestPublished.id}`}>
-                                  <Printer size={13} />Cetak
-                                </a>
-                                <a className="button tiny secondary" href={`/api/pdf?id=${st.latestPublished.id}`}>
-                                  PDF
-                                </a>
-                                <a className="button tiny secondary" target="_blank" href={`/cetak?student=${s.id}&type=transcript`}>
-                                  Transkrip
-                                </a>
-
-                              </>
-                            )}
-                            {data.user.role === "admin" && (
-                              <button type="button" className="button tiny secondary" disabled={busy} onClick={() => onOpenPortal(s)}>
-                                <KeyRound size={12} />{data.portalKeys?.[s.id] ? "Portal aktif" : "Portal"}
-                              </button>
-                            )}
-                          </div>
-                        </td>
                       </tr>
                     );
                   })}
@@ -706,69 +728,6 @@ export function ReportsPanel({
           </>
         )}
       </section>
-
-      {!isWaliFocus && <section className="card archive-card">
-        <div className="card-heading">
-          <div>
-            <h2>Arsip ZIP PDF massal</h2>
-            <p>Antrean persisten untuk mengemas rapor terbit ke berkas ZIP (mendukung &gt;100 rapor)</p>
-          </div>
-          <div className="button-group">
-            <select aria-label="Format ZIP PDF" className="role-switcher" value={zipDocType} onChange={e => setZipDocType(e.target.value as "report" | "complete" | "cover")}>
-              <option value="report">Rapor semester</option>
-              <option value="complete">Pelengkap dan rapor semester</option>
-              <option value="cover">Pelengkap rapor (5 lembar)</option>
-            </select>
-            <button type="button" className="button primary" disabled={busy} onClick={() => onStartZipJob("create")}>
-              <Archive size={16} />Buat arsip ZIP
-            </button>
-          </div>
-        </div>
-        {jobs.length > 0 ? (
-          <div className="archive-list">
-            {jobs.map(job => {
-              const pct = job.total ? Math.round((job.progress / job.total) * 100) : 0;
-              return (
-                <div key={job.id}>
-                  <span className={`round-icon ${job.status === "done" ? "green" : job.status === "failed" ? "" : "blue"}`}><Archive size={18} /></span>
-                  <span>
-                    <strong>{job.classroomId ? className(job.classroomId) : "Semua rombel"} · {job.docType}</strong>
-                    <small>{job.status === "done" ? `Selesai (${job.total} rapor)` : job.status === "failed" ? `Gagal: ${job.error || "Terhenti"}` : job.status === "running" ? `Memproses ${job.progress}/${job.total} (${pct}%)` : `Dalam antrean (${job.total} rapor)`}</small>
-                    {(job.status === "running" || job.status === "queued") && <div className="progress-track" style={{ marginTop: 6, maxWidth: 220 }}><span style={{ width: `${pct}%` }} /></div>}
-                  </span>
-                  <div className="row-actions">
-                    {job.status === "done" && <a className="button tiny primary" href={`/api/jobs?id=${job.id}&download=1`}><ArrowDownToLine size={14} />Unduh ZIP</a>}
-                    {(job.status === "failed" || job.status === "done") && <button type="button" className="button tiny secondary" disabled={busy} onClick={() => onStartZipJob("retry", job.id)}><RotateCcw size={13} />Ulangi</button>}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <p className="muted padded">Belum ada antrean arsip ZIP. Klik &ldquo;Buat arsip ZIP&rdquo; setelah rapor digenerate.</p>
-        )}
-      </section>}
-
-      {!isWaliFocus && <section className="card archive-card">
-        <div className="card-heading">
-          <div>
-            <h2>Arsip penerbitan</h2>
-            <p>Semua semester dan revisi yang sudah digenerate &amp; diterbitkan</p>
-          </div>
-          <span className="badge neutral">{data.reports.filter(r => r.status === "PUBLISHED").length} dokumen</span>
-        </div>
-        <div className="archive-list">
-          {data.reports.filter(r => r.status === "PUBLISHED").slice(0, 30).map(r => (
-            <div key={r.id}>
-              <span className="round-icon green"><FileCheck2 size={19} /></span>
-              <span><strong>{r.snapshot.student.name}</strong><small>{r.semester} · revisi {r.revision} · {formatDate(r.publishedAt)}</small></span>
-              <a className="button tiny secondary" href={`/api/pdf?id=${r.id}`}>Unduh PDF</a>
-              <a className="icon-button" title="Cetak arsip" target="_blank" href={`/cetak?id=${r.id}`}><ArrowRight size={17} /></a>
-            </div>
-          ))}
-          {!data.reports.some(r => r.status === "PUBLISHED") && <p className="muted padded">Dokumen yang sudah terbit akan tersimpan di sini.</p>}
-        </div>
-      </section>}
     </div>
   );
 }

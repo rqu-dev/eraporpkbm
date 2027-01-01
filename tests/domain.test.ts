@@ -11,7 +11,7 @@ import { all, db, get, put, setSetting, setting, defaultInstitution } from "../s
 import { mutate, boot, studentPortalBoot } from "../src/lib/service";
 import { buildCleanUsername } from "../src/lib/access";
 import { compareSubjectOrder } from "../src/lib/referensi";
-import { composeCompetencyDescription, scoreDisplay, validateReport, verifyReport, weightedScore } from "../src/lib/domain";
+import { autoSelectObjectivesForScore, composeCompetencyDescription, gradePredicate, scoreDisplay, validateReport, verifyReport, weightedScore } from "../src/lib/domain";
 import { batchPortalKeys, portalKey, portalReports, portalStudent } from "../src/lib/portal";
 import { createPdfZipJob, listJobs, readJobZip, retryPdfZipJob } from "../src/lib/jobs";
 import { dapodikAction, derivePhase, deriveProgram, gtkEmail, gtkRole, parseSemester, rombelLevel, semesterFromId, sendReport, wsRoot } from "../src/lib/dapodik";
@@ -19,7 +19,7 @@ import { legerHtml, paperCss, parsePrintOptions, reportHtml, transcriptHtml } fr
 import { accessibleReports, studentTranscriptReports } from "../src/lib/report-access";
 import type { Account, Assignment, Classroom, Grade, Homeroom, Report, Student, Subject } from "../src/lib/types";
 import { isSameOrigin, publicOrigin, sanitizeHost } from "../src/lib/request";
-import { analyzeLearningWithAi, defaultAiConfig, generateObjectivesWithAi, getAiConfig, saveAiConfig } from "../src/lib/ai";
+import { analyzeLearningWithAi, analyzePromotionWithAi, defaultAiConfig, generateObjectivesWithAi, getAiConfig, saveAiConfig } from "../src/lib/ai";
 
 const folder = mkdtempSync(join(tmpdir(), "erapor-test-"));
 process.env.DATABASE_PATH = join(folder, "test.sqlite");
@@ -576,19 +576,19 @@ test("transkrip lintas semester, kertas F4, dan status konfirmasi kiriman Dapodi
 });
 test("alur e-Rapor SMA/SMP/SD: batch TP, checklist TP nilai, hapus draft, batch wali kelas, dan pengajuan/terbit massal", () => {
   const desc = composeCompetencyDescription("Bahasa Indonesia", ["Peserta didik dapat menganalisis teks eksposisi"], ["menyusun paragraf argumentasi."], 88);
-  assert.equal(desc, "Pada Bahasa Indonesia, menganalisis teks eksposisi sudah dikuasai dengan baik, sedangkan menyusun paragraf argumentasi masih perlu dilatih berulang sampai mantap.");
+  assert.equal(desc, "Pada Bahasa Indonesia, menganalisis teks eksposisi sudah dikuasai dengan sangat baik, sedangkan menyusun paragraf argumentasi masih perlu pendampingan dan latihan berulang.");
   // Ragam kalimat berbeda untuk tiap kombinasi TP agar catatan tidak terdengar seperti templat berulang.
   assert.equal(
     composeCompetencyDescription("Matematika", ["memecahkan masalah kontekstual"], [], 92),
-    "Memecahkan masalah kontekstual sudah dikuasai dengan sangat baik pada Matematika."
+    "Menunjukkan penguasaan yang sangat baik dan mendalam pada Matematika, khususnya dalam memecahkan masalah kontekstual."
   );
   assert.equal(
     composeCompetencyDescription("Matematika", [], ["menginterpretsikan grafik"], 78),
-    "Pada Matematika, menginterpretsikan grafik belum mantap dan masih perlu pendampingan serta latihan lanjutan."
+    "Pada Matematika, masih memerlukan pendampingan dan latihan bertahap untuk menginterpretsikan grafik."
   );
   assert.equal(
     composeCompetencyDescription("Bahasa Inggris", [], [], 90),
-    "Nilai akhir menunjukkan penguasaan Bahasa Inggris yang sangat baik."
+    "Menunjukkan penguasaan yang sangat baik dan konsisten pada seluruh kompetensi Bahasa Inggris."
   );
 
   const waliAlur = put("users", { name: "Wali Alur", email: "wali-alur@test.id", role: "wali" as const, active: true });
@@ -1491,5 +1491,192 @@ test("stabilitas sistem: listJobs tahan terhadap params JSON rusak dan isJobQueu
   } finally {
     db().prepare("DELETE FROM jobs WHERE id=?").run(badId);
   }
+});
+test("rencana pembelajaran berbasis TP, ekspor HTML/Word aman, absensi pertemuan, dan sinkron S/I/A ke wali", () => {
+  const { attendanceSheetHtml, lessonPlanHtml, wrapDocumentHtml } = require("../src/lib/lesson-print") as typeof import("../src/lib/lesson-print");
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const waliRpp = put("users", { name: "Wali RPP", email: "wali-rpp@lokal.invalid", role: "wali" as const, active: true });
+  const tutorRpp = put("users", { name: "Tutor RPP", email: "tutor-rpp@lokal.invalid", role: "tutor" as const, active: true });
+  const tutorAsing = put("users", { name: "Tutor Asing RPP", email: "tutor-asing@lokal.invalid", role: "tutor" as const, active: true });
+  const clsRpp = put("classrooms", { name: "Paket C Kelas 10 RPP", program: "C" as const, phase: "E", level: "10", semester: sem, tutorId: "", waliId: waliRpp.id });
+  const subjRpp = put("subjects", { name: "Bahasa Indonesia RPP", code: "BIN-RPP", program: "C" as const, group: "Umum" as const, skk: 4, teacherId: tutorRpp.id, semester: sem });
+  const tpRpp = put("objectives", { subjectId: subjRpp.id, code: "TP-RPP-1", phase: "E" as const, description: "Menyusun teks laporan hasil observasi", criterion: "Struktur lengkap", experience: "Mengaplikasi" as const });
+  const stRpp = put("students", { name: "Nadia <script>x</script>", nisn: "0099112233", nis: "RPP-1", gender: "P" as const, birthPlace: "Solo", birthDate: "2008-03-04", classroomId: clsRpp.id, guardian: "Bu Nadia" });
+
+  // Tutor tanpa penugasan ditolak menyimpan RPP
+  assert.throws(() => mutate(tutorAsing, "save", {
+    kind: "lessonPlans",
+    record: {
+      classroomId: clsRpp.id, subjectId: subjRpp.id, semester: sem,
+      title: "Teks LHO", meetingCount: 2, durationJp: 4, learningMode: "Tatap Muka",
+      objectiveIds: [tpRpp.id], dimensions: ["Penalaran kritis"],
+      studentReadiness: "Siap", materialCharacteristics: "Kontekstual",
+      pedagogicalPractice: "PjBL", learningPartnership: "Komunitas",
+      learningEnvironment: "Kelas", digitalTools: "Modul",
+      openingActivities: "Apersepsi", understandActivities: "Memahami",
+      applyActivities: "Mengaplikasi", reflectActivities: "Merefleksi",
+      closingActivities: "Penutup", diagnosticAssessment: "Diagnostik",
+      formativeAssessment: "Formatif", summativeAssessment: "Sumatif",
+      lkpdNotes: "LKPD", readingMaterials: "Modul", rubricNotes: "Rubrik"
+    }
+  }), /ampu/i);
+
+  // Tutor pengampu berhasil menyimpan RPP berbasis TP
+  const savedPlan = mutate(tutorRpp, "save", {
+    kind: "lessonPlans",
+    record: {
+      classroomId: clsRpp.id, subjectId: subjRpp.id, semester: sem,
+      title: "Teks LHO <img src=x onerror=alert(1)>", meetingCount: 2, durationJp: 4, learningMode: "Tutorial",
+      objectiveIds: [tpRpp.id], dimensions: ["Penalaran kritis", "Komunikasi"],
+      studentReadiness: "Beragam", materialCharacteristics: "Aplikatif",
+      pedagogicalPractice: "Diskusi kontekstual", learningPartnership: "Keluarga",
+      learningEnvironment: "Ruang PKBM", digitalTools: "Gawai",
+      openingActivities: "Salam & doa", understandActivities: "Baca contoh",
+      applyActivities: "Susun teks", reflectActivities: "Refleksi",
+      closingActivities: "Simpulan", diagnosticAssessment: "Tanya jawab",
+      formativeAssessment: "Observasi", summativeAssessment: "Proyek LHO",
+      lkpdNotes: "LKPD 1", readingMaterials: "Modul C", rubricNotes: "Rubrik 1-4"
+    }
+  }) as import("../src/lib/types").LessonPlan;
+  assert.equal(savedPlan.teacherId, tutorRpp.id);
+  assert.equal(boot(tutorRpp).lessonPlans?.some(p => p.id === savedPlan.id), true);
+  assert.equal(boot(tutorAsing).lessonPlans?.some(p => p.id === savedPlan.id), false);
+  // Wali kelas yang tidak mengampu mapel tersebut juga TIDAK boleh melihat/menyimpan RPP mapel tutor lain
+  assert.equal(boot(waliRpp).lessonPlans?.some(p => p.id === savedPlan.id), false);
+
+  // Media Pembelajaran: tolak URL tidak aman & tolak tutor/wali bukan pengampu mapel
+  assert.throws(() => mutate(tutorRpp, "save", {
+    kind: "learningMedia",
+    record: { classroomId: clsRpp.id, subjectId: subjRpp.id, semester: sem, title: "Bad", type: "Tautan Web", url: "javascript:alert(1)", description: "", publishedToStudent: true }
+  }), /http/i);
+  assert.throws(() => mutate(waliRpp, "save", {
+    kind: "learningMedia",
+    record: { classroomId: clsRpp.id, subjectId: subjRpp.id, semester: sem, title: "Media Wali", type: "Video", url: "https://example.com/v", description: "", publishedToStudent: true }
+  }), /ampu/i);
+  const savedMedia = mutate(tutorRpp, "save", {
+    kind: "learningMedia",
+    record: { classroomId: clsRpp.id, subjectId: subjRpp.id, semester: sem, title: "Video LHO Kontekstual", type: "Video", url: "https://example.com/video-lho", description: "Tahap Memahami", lessonPlanId: savedPlan.id, publishedToStudent: true }
+  }) as import("../src/lib/types").LearningMedia;
+  assert.equal(boot(tutorRpp).learningMedia?.some(m => m.id === savedMedia.id), true);
+  assert.equal(boot(waliRpp).learningMedia?.some(m => m.id === savedMedia.id), false);
+
+  // HTML cetak & Word (.doc) meng-escape XSS dan memuat elemen Pembelajaran Mendalam + Media Terintegrasi
+  const html = lessonPlanHtml(savedPlan, { institution: setting("institution", profile), classroom: clsRpp, subject: subjRpp, teacher: tutorRpp, objectives: [tpRpp], linkedMedia: [savedMedia] });
+  assert.doesNotMatch(html, /<img src=x/i);
+  assert.match(html, /Memahami \(Understand\)/);
+  assert.match(html, /TP-RPP-1/);
+  assert.match(html, /Video LHO Kontekstual/);
+  assert.match(html, /https:\/\/example\.com\/video-lho/);
+  const wordDoc = wrapDocumentHtml(html, savedPlan.title, { forWord: true });
+  assert.match(wordDoc, /urn:schemas-microsoft-com:office:word/);
+
+  // Catat 2 sesi absensi pertemuan & verifikasi sinkron S/I/A ke homeroom
+  mutate(tutorRpp, "save", {
+    kind: "attendanceSessions",
+    record: {
+      classroomId: clsRpp.id, subjectId: subjRpp.id, semester: sem,
+      date: "2026-10-01", meetingNo: 1, topic: "Pertemuan 1", lessonPlanId: savedPlan.id,
+      records: { [stRpp.id]: { status: "S", note: "Demam" }, "id-luar-rombel": { status: "A" } }
+    }
+  });
+  mutate(tutorRpp, "save", {
+    kind: "attendanceSessions",
+    record: {
+      classroomId: clsRpp.id, subjectId: subjRpp.id, semester: sem,
+      date: "2026-10-08", meetingNo: 2, topic: "Pertemuan 2",
+      records: { [stRpp.id]: { status: "A", note: "Tanpa kabar" } }
+    }
+  });
+  const sessions = boot(tutorRpp).attendanceSessions?.filter(s => s.classroomId === clsRpp.id) || [];
+  assert.equal(sessions.length, 2);
+  assert.equal("id-luar-rombel" in sessions[0].records, false);
+
+  // Tutor non-wali ditolak sinkron ke homeroom; Wali kelas diizinkan
+  assert.throws(() => mutate(tutorRpp, "sync-attendance-homeroom", { classroomId: clsRpp.id, subjectId: subjRpp.id }), /wali kelas/i);
+  const synced = mutate(waliRpp, "sync-attendance-homeroom", { classroomId: clsRpp.id, subjectId: subjRpp.id }) as { updated: number };
+  assert.equal(synced.updated, 1);
+  const hrSynced = all<Homeroom>("homeroom").find(h => h.studentId === stRpp.id && h.semester === sem);
+  assert.equal(hrSynced?.sick, 1);
+  assert.equal(hrSynced?.absent, 1);
+
+  // HTML daftar hadir meng-escape nama siswa
+  const attHtml = attendanceSheetHtml({ institution: setting("institution", profile), classroom: clsRpp, subject: subjRpp, teacher: tutorRpp, semester: sem, students: [stRpp], sessions });
+  assert.doesNotMatch(attHtml, /<script>x<\/script>/i);
+  assert.match(attHtml, /Jurnal Pelaksanaan Pertemuan/);
+});
+test("autoSelectObjectivesForScore & composeCompetencyDescription mengikuti grade nilai dan membedakan kosong vs nol", () => {
+  const tps = [
+    { id: "tp3", experience: "Merefleksi" },
+    { id: "tp1", experience: "Memahami" },
+    { id: "tp2", experience: "Mengaplikasi" }
+  ];
+  assert.equal(gradePredicate(null), null);
+  assert.equal(gradePredicate(0)?.letter, "D");
+  assert.equal(gradePredicate(92)?.letter, "A");
+  assert.equal(gradePredicate(80)?.letter, "B");
+  assert.equal(gradePredicate(70)?.letter, "C");
+
+  // Nilai kosong -> checklist kosong
+  assert.deepEqual(autoSelectObjectivesForScore(null, tps), { achieved: [], improvement: [] });
+  // Grade A (>=85) -> semua tercapai
+  assert.deepEqual(autoSelectObjectivesForScore(90, tps), { achieved: ["tp1", "tp2", "tp3"], improvement: [] });
+  // Grade B (75-84) -> Memahami & Mengaplikasi tercapai, Merefleksi perlu peningkatan
+  assert.deepEqual(autoSelectObjectivesForScore(80, tps), { achieved: ["tp1", "tp2"], improvement: ["tp3"] });
+  // Grade C (65-74) -> Memahami tercapai, sisanya penguatan
+  assert.deepEqual(autoSelectObjectivesForScore(70, tps), { achieved: ["tp1"], improvement: ["tp2", "tp3"] });
+  // Nilai 0 (sah, bukan kosong) -> semua perlu pendampingan
+  assert.deepEqual(autoSelectObjectivesForScore(0, tps), { achieved: [], improvement: ["tp1", "tp2", "tp3"] });
+
+  const descA = composeCompetencyDescription("Matematika", ["memahami aljabar"], [], 92);
+  assert.match(descA, /sangat baik/i);
+  const descB = composeCompetencyDescription("Matematika", ["memahami aljabar"], ["merefleksi penerapan"], 80);
+  assert.match(descB, /baik/i);
+  assert.match(descB, /penguatan/i);
+  const descNoTp = composeCompetencyDescription("Matematika", [], [], 60);
+  assert.match(descNoTp, /pendampingan/i);
+});
+test("otorisasi foto siswa wali kelas hanya untuk rombel perwalian dan analisa AI kenaikan kelas lintas semester", async () => {
+  const sem = setting<typeof profile>("institution", profile).semester;
+  const prevSem = "2024/2025 Genap";
+  const waliA = put("users", { name: "Wali Foto A", email: "wali-foto-a@test.id", role: "wali" as const, active: true });
+  const waliB = put("users", { name: "Wali Foto B", email: "wali-foto-b@test.id", role: "wali" as const, active: true });
+  const clsA = mutate(admin, "save", { kind: "classrooms", record: { name: "Paket B 8A Promo", program: "B", phase: "D", level: "8", semester: sem, tutorId: "", waliId: waliA.id } }) as Classroom;
+  const clsB = mutate(admin, "save", { kind: "classrooms", record: { name: "Paket B 8B Lain", program: "B", phase: "D", level: "8", semester: sem, tutorId: "", waliId: waliB.id } }) as Classroom;
+  const stA1 = mutate(admin, "save", { kind: "students", record: { name: "Siswa Naik", nisn: "0099112233", nis: "NA1", gender: "L", birthPlace: "Bandung", birthDate: "2011-01-01", classroomId: clsA.id, guardian: "Ortu A1" } }) as Student;
+  const stA2 = mutate(admin, "save", { kind: "students", record: { name: "Siswa Risiko", nisn: "0099112234", nis: "NA2", gender: "P", birthPlace: "Bandung", birthDate: "2011-02-02", classroomId: clsA.id, guardian: "Ortu A2" } }) as Student;
+  const stB1 = mutate(admin, "save", { kind: "students", record: { name: "Siswa Kelas Lain", nisn: "0099112235", nis: "NB1", gender: "L", birthPlace: "Bandung", birthDate: "2011-03-03", classroomId: clsB.id, guardian: "Ortu B1" } }) as Student;
+
+  // Foto siswa: wali A boleh ubah siswa kelas A, ditolak untuk siswa kelas B; admin boleh keduanya
+  const samplePng = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  mutate(waliA, "save-student-photo", { studentId: stA1.id, photo: samplePng });
+  assert.throws(() => mutate(waliA, "save-student-photo", { studentId: stB1.id, photo: samplePng }), /izin/i);
+  mutate(admin, "save-student-photo", { studentId: stB1.id, photo: samplePng });
+
+  // Data nilai semester sebelumnya & semester kini untuk analisa kenaikan kelas
+  const pkgBSubjs = all<Subject>("subjects").filter(s => s.program === "B" && s.semester === sem);
+  const subj1 = pkgBSubjs[0] || (mutate(admin, "save", { kind: "subjects", record: { name: "Bahasa Indonesia Promo", code: "BIN-PRM", program: "B", group: "Umum", skk: 4, teacherId: waliA.id, semester: sem } }) as Subject);
+  put("grades", { studentId: stA1.id, subjectId: subj1.id, semester: prevSem, score: 78, description: "Baik.", achievedObjectiveIds: [], improvementObjectiveIds: [] });
+  put("grades", { studentId: stA2.id, subjectId: subj1.id, semester: prevSem, score: 74, description: "Cukup.", achievedObjectiveIds: [], improvementObjectiveIds: [] });
+  for (const m of all<Subject>("subjects").filter(s => s.program === "B" && s.semester === sem)) {
+    put("grades", { studentId: stA1.id, subjectId: m.id, semester: sem, score: 86, description: "Sangat baik.", achievedObjectiveIds: [], improvementObjectiveIds: [] });
+    put("grades", { studentId: stA2.id, subjectId: m.id, semester: sem, score: 62, description: "Perlu pendampingan.", achievedObjectiveIds: [], improvementObjectiveIds: [] });
+  }
+  put("homeroom", { studentId: stA2.id, semester: sem, sick: 0, permitted: 0, absent: 5, extracurricular: "", cocurricular: "", achievement: "", note: "Perlu pembinaan kehadiran.", decision: "", rubric: {} });
+
+  // Wali B ditolak menganalisa kelas A
+  await assert.rejects(() => analyzePromotionWithAi(waliB, { classroomId: clsA.id }), /akses/i);
+  // Wali A berhasil menjalankan analisa AI kenaikan kelas
+  const promo = await analyzePromotionWithAi(waliA, { classroomId: clsA.id });
+  assert.equal(promo.classroomId, clsA.id);
+  assert.equal(promo.metrics.studentCount, 2);
+  assert.equal(promo.metrics.readyCount, 1);
+  assert.equal(promo.metrics.atRiskCount, 1);
+  assert.equal(promo.previousSemester, prevSem);
+  const insightUp = promo.students.find(s => s.studentId === stA1.id)!;
+  const insightRisk = promo.students.find(s => s.studentId === stA2.id)!;
+  assert.equal(insightUp.status, "siap");
+  assert.equal(insightUp.delta, 8);
+  assert.equal(insightRisk.status, "risiko");
+  assert.ok((insightRisk.delta ?? 0) < 0);
 });
 after(() => { db().close(); rmSync(folder, { recursive: true, force: true }); });

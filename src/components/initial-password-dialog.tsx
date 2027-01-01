@@ -29,19 +29,43 @@ export function InitialPasswordDialog() {
       setBusy(false);
     }
   }
-  return <main className="login-shell">
-    <dialog ref={dialog} aria-labelledby="initial-password-title" onCancel={event => event.preventDefault()}
-      style={{ margin: "auto", width: "min(420px, 94vw)", border: "1px solid var(--border)", borderRadius: 16, padding: 24, background: "var(--surface)", color: "var(--text)" }}>
-      <form onSubmit={save} className="stack">
-        <span className="muted">Berhasil masuk</span>
-        <h1 id="initial-password-title">Ganti kata sandi awal</h1>
-        <p>Buat kata sandi pribadi minimal 10 karakter sebelum membuka dashboard.</p>
-        <label>Kata sandi baru<input name="newPassword" type="password" autoComplete="new-password" required minLength={10} maxLength={128} autoFocus /></label>
-        <label>Konfirmasi kata sandi baru<input name="confirm" type="password" autoComplete="new-password" required minLength={10} maxLength={128} /></label>
-        {error && <div role="alert" className="alert error">{error}</div>}
-        <button className="button primary" disabled={busy}>{busy ? "Menyimpan…" : "Simpan dan lanjutkan"}</button>
-      </form>
-      <form method="post" action="/api/auth"><input type="hidden" name="action" value="logout" /><button disabled={busy} className="text-button">Keluar</button></form>
-    </dialog>
-  </main>;
+  return (
+    <main className="ash-root">
+      <div className="ash-ambient" aria-hidden="true" />
+      <dialog
+        ref={dialog}
+        aria-labelledby="initial-password-title"
+        onCancel={event => event.preventDefault()}
+        className="ash-dialog"
+      >
+        <div className="ash-card-head" style={{ textAlign: "left", marginBottom: 18 }}>
+          <span className="ash-pill is-primary" style={{ marginBottom: 10 }}>Berhasil masuk</span>
+          <h1 id="initial-password-title">Ganti kata sandi awal</h1>
+          <p>Buat kata sandi pribadi minimal 10 karakter sebelum membuka dashboard.</p>
+        </div>
+        <form onSubmit={save} className="ash-form">
+          <label className="ash-field">
+            <span>Kata sandi baru</span>
+            <div className="ash-input-wrap">
+              <input name="newPassword" type="password" autoComplete="new-password" required minLength={10} maxLength={128} autoFocus style={{ paddingLeft: 12 }} />
+            </div>
+          </label>
+          <label className="ash-field">
+            <span>Konfirmasi kata sandi baru</span>
+            <div className="ash-input-wrap">
+              <input name="confirm" type="password" autoComplete="new-password" required minLength={10} maxLength={128} style={{ paddingLeft: 12 }} />
+            </div>
+          </label>
+          {error && <div role="alert" className="alert error ash-alert">{error}</div>}
+          <button className="button primary ash-submit" disabled={busy}>{busy ? "Menyimpan…" : "Simpan dan lanjutkan"}</button>
+        </form>
+        <div className="ash-card-footer">
+          <form method="post" action="/api/auth">
+            <input type="hidden" name="action" value="logout" />
+            <button disabled={busy} className="text-button">Keluar</button>
+          </form>
+        </div>
+      </dialog>
+    </main>
+  );
 }

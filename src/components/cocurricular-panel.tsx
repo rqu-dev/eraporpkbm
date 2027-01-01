@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { Check, ChevronDown, ChevronUp, Lock, RefreshCw, Search, Sparkles, Wand2 } from "lucide-react";
+import { Check, ChevronDown, ChevronUp, Lock, RefreshCw, Search, Settings2, Sparkles, Wand2, X } from "lucide-react";
 import type { Boot, Classroom, HabitCode, HabitRating, Objective, Student } from "@/lib/types";
 import { dimensions, HABIT_RATING_LABELS, HABITS_7KAIH, habitRatings } from "@/lib/access";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
@@ -194,6 +194,9 @@ export function CocurricularPanel({
   const [statusFilter, setStatusFilter] = useState<StudentStatusFilter>("all");
   const [setupExpanded, setSetupExpanded] = useState(true);
   const [selectedTab, setPanelTab] = useState<"empowerment" | "program" | "habits">("empowerment");
+  const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const [enableExtraDraft, setEnableExtraDraft] = useState(!!data.institution.enableCocurricularPrograms);
+  const isAdmin = data.user.role === "admin";
   const teacherView = ["wali", "tutor"].includes(data.user.role);
   const optionalPrograms = !!data.institution.enableCocurricularPrograms && (!teacherView || selectedClass?.waliId === data.user.id);
   const panelTab = optionalPrograms ? selectedTab : "empowerment";
@@ -398,18 +401,27 @@ export function CocurricularPanel({
 
   return (
     <div className="stack cocur-view">
-      {/* Header terpadu: Pemilih Rombel + KPI ringkas + Tab */}
+      {/* Header terpadu & ringkas: Pemilih Rombel + Ringkasan + Tab + Simpan */}
       <div className="card" style={{ overflow: "hidden" }}>
-        <div className="users-toolbar">
-          <div className="users-toolbar-left">
+        <div className="users-toolbar" style={{ padding: "8px 12px" }}>
+          <div className="users-toolbar-left" style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
             <select aria-label="Pilih rombel" className="users-class-select" value={effectiveClassId} onChange={e => { setClassroom(e.target.value); setSearch(""); }}>
               {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
               {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
             </select>
             {selectedClass && (
-              <span className="muted" style={{ fontSize: 12 }}>
-                {allClassStudents.length} siswa · {empowermentSubjects.length} pemberdayaan{totalGradeCells ? ` · nilai ${filledGradeCells}/${totalGradeCells}` : ""}
-              </span>
+              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center", fontSize: 11.5 }}>
+                <span className="badge neutral">{allClassStudents.length} warga</span>
+                <span className={`badge ${totalGradeCells > 0 && filledGradeCells === totalGradeCells ? "green" : "blue"}`}>
+                  Nilai {totalGradeCells ? Math.round((filledGradeCells / totalGradeCells) * 100) : 0}%
+                </span>
+                {optionalPrograms && (
+                  <>
+                    <span className="badge green">8 DPL {filledCount}/{allClassStudents.length}</span>
+                    <span className="badge amber">7 KAIH {filledHabitsStudents}/{allClassStudents.length}</span>
+                  </>
+                )}
+              </div>
             )}
           </div>
           <div className="users-toolbar-right">
@@ -421,9 +433,9 @@ export function CocurricularPanel({
           </div>
         </div>
         {optionalPrograms && (
-          <div className="subtab-bar" role="tablist" aria-label="Bagian kokurikuler">
+          <div className="subtab-bar" role="tablist" aria-label="Bagian kokurikuler" style={{ padding: "0 12px" }}>
             <button type="button" role="tab" aria-selected={panelTab === "empowerment"} className={`subtab-btn ${panelTab === "empowerment" ? "active" : ""}`} onClick={() => setPanelTab("empowerment")}>
-              1. Pemberdayaan ({empowermentSubjects.length})
+              Pemberdayaan ({empowermentSubjects.length})
             </button>
             <button
               type="button"
@@ -432,7 +444,7 @@ export function CocurricularPanel({
               className={`subtab-btn ${panelTab === "program" ? "active" : ""}`}
               onClick={() => setPanelTab("program")}
             >
-              2. Kokurikuler &amp; 8 DPL ({filledCount}/{allClassStudents.length})
+              8 DPL ({filledCount}/{allClassStudents.length})
             </button>
             <button
               type="button"
@@ -441,7 +453,7 @@ export function CocurricularPanel({
               className={`subtab-btn ${panelTab === "habits" ? "active" : ""}`}
               onClick={() => setPanelTab("habits")}
             >
-              3. 7 KAIH ({filledHabitsStudents}/{allClassStudents.length})
+              7 KAIH ({filledHabitsStudents}/{allClassStudents.length})
             </button>
           </div>
         )}
@@ -689,106 +701,100 @@ export function CocurricularPanel({
         </section>
       ) : (
       <>
-      {/* Pengaturan Tema & Dimensi (Ringkas) */}
+      {/* Pengaturan Tema & Generate Cepat (Compact & Profesional) */}
       <section className="card">
-        <div className="card-heading">
-          <div>
-            <h2>Pengaturan Kokurikuler · Semester {semester}</h2>
-            <p>Acuan Permendikdasmen No. 13/2025 · otomatis tampil pada bagian <strong>B. Kokurikuler</strong> Cetak Rapor</p>
+        <div className="rpt-head">
+          <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", minWidth: 0 }}>
+            <strong style={{ fontSize: 13.5 }}>Tema &amp; Generate Kokurikuler</strong>
+            <span className="badge blue">{focusDims.length}/8 dimensi</span>
+            {lockedStudentsCount > 0 && <span className="badge amber">{lockedStudentsCount} terkunci</span>}
           </div>
-          <div className="button-group">
-            {canEdit && changedRecords.length > 0 && (
-              <button type="button" className="button primary" disabled={busy} onClick={() => void saveAll()}>
-                <Check size={15} />Simpan ({changedRecords.length})
+          <div className="rpt-head-right">
+            {canEdit && (
+              <button
+                type="button"
+                className="button tiny primary"
+                disabled={busy || !resolvedTitle || !editableStudentsCount}
+                onClick={generateForClass}
+                title="Generate draf narasi & rubrik kokurikuler untuk seluruh siswa yang tidak terkunci"
+              >
+                <Wand2 size={13} />Generate Kelas ({editableStudentsCount})
               </button>
             )}
             <button
               type="button"
-              className="button secondary"
+              className="button tiny secondary"
               onClick={() => setSetupExpanded(v => !v)}
               aria-expanded={setupExpanded}
             >
-              {setupExpanded ? <ChevronUp size={15} /> : <ChevronDown size={15} />}
-              {setupExpanded ? "Ringkas" : "Ubah Tema & Dimensi"}
+              {setupExpanded ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+              {setupExpanded ? "Ringkas" : "Atur Tema"}
             </button>
           </div>
         </div>
 
         {setupExpanded && (
-          <div className="cocur-setup-body">
-            {/* Tahap 1 */}
-            <div className="cocur-stage">
-              <div className="cocur-stage-head">
-                <span className="cocur-stage-badge">Tahap 1</span>
-                <div>
-                  <h3>Pilih Rombel &amp; Tema Kegiatan</h3>
-                  <p>Tentukan kelas sasaran serta bentuk kegiatan kokurikuler pada semester ini.</p>
-                </div>
-              </div>
-
-              <div className="cocur-stage-grid">
-                <label>
-                  Rombongan Belajar
-                  <select value={effectiveClassId} onChange={e => { setClassroom(e.target.value); setSearch(""); setStatusFilter("all"); }}>
-                    {activeClasses.map(c => <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>)}
-                    {!activeClasses.length && <option value="">Belum ada rombel aktif</option>}
-                  </select>
-                </label>
-
-                <div className="cocur-mode-field">
-                  <span className="cocur-field-label">Bentuk Kegiatan (BSKAP 2025)</span>
-                  <div className="cocur-mode-grid" role="radiogroup" aria-label="Bentuk kegiatan kokurikuler">
-                    {MODE_OPTIONS.map(opt => (
-                      <button
-                        key={opt.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={mode === opt.id}
-                        className={`cocur-mode-card ${mode === opt.id ? "active" : ""}`}
-                        onClick={() => handleSelectMode(opt.id)}
-                      >
-                        <strong>{opt.title}</strong>
-                        <small>{opt.desc}</small>
-                      </button>
-                    ))}
-                  </div>
+          <div className="form-panel stack" style={{ paddingTop: 12, gap: 12 }}>
+            {/* Row 1: Bentuk + Tema + Capaian Default */}
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(210px, 1fr))", gap: 10, alignItems: "end" }}>
+              <div>
+                <span className="cocur-field-label" style={{ display: "block", marginBottom: 6 }}>Bentuk Kegiatan</span>
+                <div className="adm-seg" role="radiogroup" aria-label="Bentuk kegiatan kokurikuler" style={{ width: "100%", display: "grid", gridTemplateColumns: "repeat(3, 1fr)" }}>
+                  {MODE_OPTIONS.map(opt => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={mode === opt.id}
+                      className={mode === opt.id ? "is-active" : ""}
+                      onClick={() => handleSelectMode(opt.id)}
+                      title={opt.desc}
+                    >
+                      {opt.title}
+                    </button>
+                  ))}
                 </div>
               </div>
 
               {mode !== "mandiri" ? (
-                <label style={{ marginTop: 12 }}>
+                <label style={{ gridColumn: "span 2" }}>
                   Tema Kokurikuler
                   <select value={presetId} onChange={e => handleSelectPreset(e.target.value)}>
                     {modePresets.map(p => <option key={p.id} value={p.id}>{p.title}</option>)}
                   </select>
-                  {activePreset && (
-                    <small className="cocur-theme-preview">Fokus kegiatan: {activePreset.summary}.</small>
-                  )}
                 </label>
               ) : (
-                <div className="form-grid" style={{ marginTop: 12 }}>
-                  <label>
-                    Judul Tema Mandiri PKBM
-                    <input value={customTitle} onChange={e => setCustomTitle(e.target.value)} placeholder="Contoh: Projek Pengolahan Produk Lokal & Pemasaran Digital" />
-                  </label>
-                  <label>
-                    Ringkasan Aktivitas (opsional)
-                    <input value={customSummary} onChange={e => setCustomSummary(e.target.value)} placeholder="Contoh: merancang kemasan produk, menghitung biaya, dan presentasi karya" />
-                  </label>
-                </div>
+                <label style={{ gridColumn: "span 2" }}>
+                  Judul Tema Mandiri
+                  <input value={customTitle} onChange={e => setCustomTitle(e.target.value)} placeholder="Contoh: Projek Pengolahan Produk Lokal" />
+                </label>
               )}
+
+              <label>
+                Capaian Default
+                <select value={defaultLevel} onChange={e => setDefaultLevel(e.target.value as typeof defaultLevel)}>
+                  <option value="Konsisten">Konsisten (Sangat Baik)</option>
+                  <option value="Mandiri">Mandiri (Cakap)</option>
+                  <option value="Dengan bimbingan">Dengan bimbingan</option>
+                </select>
+              </label>
             </div>
 
-            {/* Tahap 2 */}
-            <div className="cocur-stage">
-              <div className="cocur-stage-head">
-                <span className="cocur-stage-badge">Tahap 2</span>
-                <div>
-                  <h3>Fokus 8 Dimensi Profil Lulusan &amp; Generate Otomatis</h3>
-                  <p>Pilih dimensi yang dinilai ({focusDims.length} dipilih), tentukan capaian awal, lalu generate draf narasi kelas.</p>
-                </div>
-              </div>
+            {mode === "mandiri" && (
+              <label>
+                Ringkasan Aktivitas (opsional)
+                <input value={customSummary} onChange={e => setCustomSummary(e.target.value)} placeholder="Contoh: merancang kemasan produk, menghitung biaya, dan presentasi karya" />
+              </label>
+            )}
 
+            {/* Row 2: 8 Dimensi Profil Lulusan Chips */}
+            <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+                <span className="cocur-field-label">Fokus 8 Dimensi Profil Lulusan ({focusDims.length} dipilih)</span>
+                {activePreset && mode !== "mandiri" && (
+                  <small className="muted" style={{ fontSize: 11 }}>{activePreset.summary}</small>
+                )}
+              </div>
               <div className="cocur-dim-chips">
                 {dimensions.map(dim => {
                   const selected = focusDims.includes(dim);
@@ -800,38 +806,11 @@ export function CocurricularPanel({
                       onClick={() => toggleDimension(dim)}
                       title={dim}
                     >
-                      {selected && <Check size={13} />}
+                      {selected && <Check size={12} />}
                       <span>{SHORT_DIM_LABEL[dim] || dim}</span>
                     </button>
                   );
                 })}
-              </div>
-
-              <div className="cocur-generate-bar">
-                <label className="cocur-level-select">
-                  Capaian Awal Default
-                  <select value={defaultLevel} onChange={e => setDefaultLevel(e.target.value as typeof defaultLevel)}>
-                    <option value="Konsisten">Konsisten (Berkembang Sangat Baik)</option>
-                    <option value="Mandiri">Mandiri (Cakap)</option>
-                    <option value="Dengan bimbingan">Dengan bimbingan (Berkembang)</option>
-                  </select>
-                </label>
-
-                {canEdit && (
-                  <div className="cocur-generate-action">
-                    <button
-                      type="button"
-                      className="button primary"
-                      disabled={busy || !resolvedTitle || !editableStudentsCount}
-                      onClick={generateForClass}
-                    >
-                      <Wand2 size={15} />Generate ke Seluruh Kelas ({editableStudentsCount})
-                    </button>
-                    {lockedStudentsCount > 0 && (
-                      <small className="muted">{lockedStudentsCount} siswa terkunci rapor (perlu buka revisi) tidak diubah.</small>
-                    )}
-                  </div>
-                )}
               </div>
             </div>
           </div>
@@ -1034,6 +1013,86 @@ export function CocurricularPanel({
         )}
       </section>
       </>
+      )}
+
+      {/* Popup Setting Modal: Kokurikuler & 8 DPL + 7 KAIH */}
+      {showSettingsModal && isAdmin && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="cocu-settings-title"
+          onClick={e => { if (e.target === e.currentTarget) setShowSettingsModal(false); }}
+          style={{ position: "fixed", inset: 0, zIndex: 1000, background: "rgba(15,23,42,.5)", display: "flex", alignItems: "center", justifyContent: "center", padding: 16, backdropFilter: "blur(3px)" }}
+        >
+          <section className="card" style={{ width: "100%", maxWidth: 460, overflow: "hidden" }}>
+            <div className="rpt-head" style={{ justifyContent: "space-between", alignItems: "center" }}>
+              <div>
+                <strong id="cocu-settings-title" style={{ fontSize: 14.5 }}>Pengaturan Kokurikuler</strong>
+                <small className="cell-sub">Atur tab tambahan pada modul ini</small>
+              </div>
+              <button type="button" className="icon-button" aria-label="Tutup" onClick={() => setShowSettingsModal(false)}>
+                <X size={16} />
+              </button>
+            </div>
+            <div className="form-panel stack" style={{ gap: 14, paddingTop: 14 }}>
+              <label
+                style={{
+                  display: "flex",
+                  alignItems: "flex-start",
+                  gap: 10,
+                  padding: "12px",
+                  borderRadius: 10,
+                  border: "1px solid var(--border)",
+                  background: "var(--surface-alt)",
+                  cursor: "pointer",
+                  margin: 0
+                }}
+              >
+                <input
+                  type="checkbox"
+                  checked={enableExtraDraft}
+                  onChange={e => setEnableExtraDraft(e.target.checked)}
+                  style={{ width: 17, height: 17, marginTop: 2, accentColor: "#005bbf", flexShrink: 0 }}
+                />
+                <span>
+                  <strong style={{ display: "block", fontSize: 13 }}>
+                    Aktifkan Program Kokurikuler &amp; 8 DPL dan Pemantauan 7 KAIH (K1–K7)
+                  </strong>
+                  <small className="muted" style={{ display: "block", marginTop: 4, lineHeight: 1.45 }}>
+                    Pemberdayaan sesuai Dapodik tetap tampil. Menonaktifkan tab tambahan tidak menghapus catatan yang sudah tersimpan.
+                  </small>
+                </span>
+              </label>
+
+              <div className="button-group" style={{ justifyContent: "flex-end" }}>
+                <button type="button" className="button secondary" onClick={() => setShowSettingsModal(false)}>
+                  Batal
+                </button>
+                <button
+                  type="button"
+                  className="button primary"
+                  disabled={busy}
+                  onClick={() => void onAct(
+                    {
+                      action: "institution",
+                      record: {
+                        ...data.institution,
+                        enableCocurricularPrograms: enableExtraDraft
+                      }
+                    },
+                    enableExtraDraft
+                      ? "Program Kokurikuler & 8 DPL serta 7 KAIH diaktifkan."
+                      : "Tab tambahan dinonaktifkan. Catatan tersimpan tetap aman."
+                  ).then(ok => {
+                    if (ok) setShowSettingsModal(false);
+                  })}
+                >
+                  <Check size={14} />Simpan Pengaturan
+                </button>
+              </div>
+            </div>
+          </section>
+        </div>
       )}
     </div>
   );

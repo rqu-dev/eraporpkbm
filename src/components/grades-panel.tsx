@@ -2,7 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { AlertTriangle, ArrowDownToLine, ArrowRight, BookMarked, Check, ClipboardCheck, FileSpreadsheet, Lock, Pencil, Search, Sparkles, Trash2 } from "lucide-react";
 import type { Boot, Classroom, Student, Subject } from "@/lib/types";
-import { canTeach, composeCompetencyDescription, formatPersonName, mappedSubjects, matchesObjectivePhase, scoreDisplay } from "@/lib/domain";
+import { autoSelectObjectivesForScore, canTeach, composeCompetencyDescription, composePtsNote, formatPersonName, gradePredicate, mappedSubjects, matchesObjectivePhase, scoreDisplay } from "@/lib/domain";
 import { gradingLockReason, isGradingLocked } from "@/lib/grading-lock";
 import { confirmAction } from "./alpine-dialog";
 import { TablePaginationBar, useTablePagination } from "./table-pagination";
@@ -13,6 +13,7 @@ interface DraftValue {
   achieved: string[];
   improvement: string[];
   manualDescription?: boolean;
+  manualTp?: boolean;
 }
 
 type GradeTab = "input" | "descriptions" | "saved" | "midterm";
@@ -64,7 +65,7 @@ export function GradesPanel({
   }
   const periodLockMessage = !isAdmin && ["tutor", "wali", "kepala"].includes(data.user.role) ? gradingLockReason(data.gradingLock, classroomId) : null;
   const isPeriodLocked = !!periodLockMessage;
-  const canEdit = isAdmin || (!isPeriodLocked && ["tutor", "wali", "kepala"].includes(data.user.role));
+  const canEdit = !isAdmin && !isPeriodLocked && ["tutor", "wali", "kepala"].includes(data.user.role);
   const closeDate = (data.gradingLock?.closeDate && /^\d{4}-\d{2}-\d{2}$/.test(data.gradingLock.closeDate) ? data.gradingLock.closeDate : "")
     || (data.gradingLock?.lockDate && /^\d{4}-\d{2}-\d{2}$/.test(data.gradingLock.lockDate) ? data.gradingLock.lockDate : "");
   const daysLeft = closeDate ? Math.ceil((new Date(closeDate + "T23:59:59+07:00").getTime() - Date.now()) / 86400000) : null;
@@ -120,12 +121,14 @@ export function GradesPanel({
     const next: Record<string, DraftValue> = {};
     for (const s of filteredStudents) {
       const g = data.grades.find(item => item.studentId === s.id && item.subjectId === subjectId && item.semester === semester);
+      const hasSavedTp = Boolean((g?.achievedObjectiveIds?.length || 0) + (g?.improvementObjectiveIds?.length || 0));
       next[s.id] = {
         score: g?.score === null || g?.score === undefined ? "" : String(g.score),
         description: g?.description || "",
         achieved: g?.achievedObjectiveIds || [],
         improvement: g?.improvementObjectiveIds || [],
-        manualDescription: Boolean(g?.description && !(g.achievedObjectiveIds?.length || g.improvementObjectiveIds?.length))
+        manualDescription: Boolean(g?.description && !hasSavedTp),
+        manualTp: hasSavedTp
       };
     }
     setDrafts(next);
@@ -186,9 +189,18 @@ export function GradesPanel({
     const value = normalizeScoreInput(score);
     setDrafts(prev => {
       const cur = prev[studentId] || getDraft(studentId);
+      const scoreNum = value.trim() === "" ? null : Number(value);
+      const validScore = scoreNum !== null && Number.isFinite(scoreNum) ? Math.max(0, Math.min(100, scoreNum)) : null;
       const updated: DraftValue = { ...cur, score: value };
-      if (!cur.manualDescription && (cur.achieved.length || cur.improvement.length)) {
-        updated.description = autoCompose(updated);
+      if (!cur.manualTp && linkedObjectives.length > 0) {
+        const autoTp = autoSelectObjectivesForScore(validScore, linkedObjectives);
+        updated.achieved = autoTp.achieved;
+        updated.improvement = autoTp.improvement;
+      }
+      if (!cur.manualDescription) {
+        updated.description = validScore === null && !updated.achieved.length && !updated.improvement.length
+          ? ""
+          : autoCompose(updated);
       }
       return { ...prev, [studentId]: updated };
     });
@@ -205,6 +217,7 @@ export function GradesPanel({
         ...cur,
         [bucket]: nextBucket,
         [other]: nextOther,
+        manualTp: true,
         manualDescription: false
       };
       updated.description = autoCompose(updated);
@@ -222,9 +235,28 @@ export function GradesPanel({
         ...cur,
         achieved: [...cur.achieved.filter(id => !allIds.includes(id)), ...(alreadyAll ? [] : allIds)],
         improvement: cur.improvement.filter(id => !allIds.includes(id)),
+        manualTp: true,
         manualDescription: false
       };
       updated.description = autoCompose(updated);
+      return { ...prev, [studentId]: updated };
+    });
+  }
+
+  function resetRowToAuto(studentId: string) {
+    setDrafts(prev => {
+      const cur = prev[studentId] || getDraft(studentId);
+      const scoreNum = cur.score.trim() === "" ? null : Number(cur.score);
+      const validScore = scoreNum !== null && Number.isFinite(scoreNum) ? Math.max(0, Math.min(100, scoreNum)) : null;
+      const autoTp = autoSelectObjectivesForScore(validScore, linkedObjectives);
+      const updated: DraftValue = {
+        ...cur,
+        achieved: autoTp.achieved,
+        improvement: autoTp.improvement,
+        manualTp: false,
+        manualDescription: false
+      };
+      updated.description = validScore === null ? "" : autoCompose(updated);
       return { ...prev, [studentId]: updated };
     });
   }
@@ -236,16 +268,28 @@ export function GradesPanel({
     });
   }
 
-  function generateAllDescriptions() {
+  function generateAllDescriptions(forceAutoTp = false) {
     if (!selectedSubject) return;
     setDrafts(prev => {
       const next = { ...prev };
       for (const s of filteredStudents) {
         if (isLocked(s.id)) continue;
         const cur = next[s.id] || getDraft(s.id);
-        if (cur.score.trim() === "" && !cur.achieved.length && !cur.improvement.length) continue;
-        const composed = autoCompose(cur);
-        if (composed) next[s.id] = { ...cur, description: composed, manualDescription: false };
+        const scoreNum = cur.score.trim() === "" ? null : Number(cur.score);
+        const validScore = scoreNum !== null && Number.isFinite(scoreNum) ? Math.max(0, Math.min(100, scoreNum)) : null;
+        if (validScore === null && !cur.achieved.length && !cur.improvement.length) continue;
+        let achieved = cur.achieved;
+        let improvement = cur.improvement;
+        let manualTp = cur.manualTp;
+        if (linkedObjectives.length > 0 && validScore !== null && (forceAutoTp || !cur.manualTp || (!cur.achieved.length && !cur.improvement.length))) {
+          const autoTp = autoSelectObjectivesForScore(validScore, linkedObjectives);
+          achieved = autoTp.achieved;
+          improvement = autoTp.improvement;
+          manualTp = false;
+        }
+        const updated: DraftValue = { ...cur, achieved, improvement, manualTp, manualDescription: false };
+        const composed = autoCompose(updated);
+        if (composed) next[s.id] = { ...updated, description: composed };
       }
       return next;
     });
@@ -329,21 +373,49 @@ export function GradesPanel({
   // Nilai yang sudah disimpan langsung masuk rekap wali kelas: tidak ada tombol
   // kirim dan tidak ada konfirmasi wali kelas sebelum rekap terisi.
 
+  const isPtsMode = tab === "midterm";
+
   return (
     <section className="card">
-      <div className="card-heading">
-        <div>
-          <h2>Input Nilai {selectedSubject && <span className="count-pill">{classCompleteCount}/{filteredStudents.length} lengkap</span>}</h2>
-          <p>{selectedSubject ? `${selectedClass?.name} · ${selectedSubject.reportName || selectedSubject.name} · ${semester}` : "Pilih rombel, lalu mata pelajaran yang Anda ampu."}</p>
-        </div>
+      {/* Top Primary Mode Separation: Nilai Rapor vs Nilai PTS */}
+      <div className="stu-tabbar">
+        <nav className="stu-tabs" role="tablist" aria-label="Pilih jenis nilai">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={!isPtsMode}
+            className={!isPtsMode ? "is-active" : ""}
+            onClick={() => setTab(canEdit ? "input" : "saved")}
+          >
+            <ClipboardCheck size={14} />
+            <span>Nilai Rapor</span>
+            {selectedSubject && <em className="stu-tab-count">{classCompleteCount}/{filteredStudents.length}</em>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={isPtsMode}
+            className={isPtsMode ? "is-active" : ""}
+            onClick={() => setTab("midterm")}
+          >
+            <BookMarked size={14} />
+            <span>Nilai PTS</span>
+            {selectedSubject && <em className="stu-tab-count">{savedMidtermCount}/{filteredStudents.length}</em>}
+          </button>
+        </nav>
+
         <div className="button-group">
-          <a className="button secondary" href={`/api/export?type=template&classroom=${encodeURIComponent(classroomId)}&subject=${encodeURIComponent(subjectId)}`}>
-            <ArrowDownToLine size={15} />Template Excel
-          </a>
-          {canEdit && (
-            <button type="button" className="button secondary" onClick={onTriggerImport} disabled={busy}>
-              <FileSpreadsheet size={15} />Impor Excel
-            </button>
+          {!isPtsMode && (
+            <>
+              <a className="button tiny secondary" href={`/api/export?type=template&classroom=${encodeURIComponent(classroomId)}&subject=${encodeURIComponent(subjectId)}`}>
+                <ArrowDownToLine size={13} />Template
+              </a>
+              {canEdit && (
+                <button type="button" className="button tiny secondary" onClick={onTriggerImport} disabled={busy}>
+                  <FileSpreadsheet size={13} />Impor Excel
+                </button>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -400,6 +472,15 @@ export function GradesPanel({
         </div>
       )}
 
+      {isAdmin && (
+        <div className="field-note" role="status" style={{ margin: "0 18px 12px" }}>
+          <Lock size={15} />
+          <span>
+            <strong>Mode Lihat (Administrator):</strong> Administrator tidak dapat menginput atau mengubah nilai secara langsung. Penginputan nilai dilakukan oleh Tutor/Wali Kelas.
+          </span>
+        </div>
+      )}
+
       {!isPeriodLocked && canEdit && closeDate && daysLeft !== null && (
         <div
           className="field-note"
@@ -423,68 +504,70 @@ export function GradesPanel({
 
       {classroomId && subjectId && selectedSubject && (
         <>
-          <div className="grade-context-bar" style={{ margin: "0 18px 12px" }}>
-            <div className="grade-context-meta">
-              <span>Tutor: <strong>{assignedTutorName}</strong></span>
-              <span>SKK: <strong>{selectedSubject.skk}</strong></span>
-              <span>TP: <strong>{linkedObjectives.length}</strong></span>
-              <span>Lengkap: <strong>{classCompleteCount}/{filteredStudents.length}</strong></span>
+          {!isPtsMode && (
+            <div className="grade-context-bar" style={{ margin: "0 18px 10px" }}>
+              <div className="grade-context-meta">
+                <span>Tutor: <strong>{assignedTutorName}</strong></span>
+                <span>SKK: <strong>{selectedSubject.skk}</strong></span>
+                <span>TP: <strong>{linkedObjectives.length}</strong></span>
+                <span>Lengkap: <strong>{classCompleteCount}/{filteredStudents.length}</strong></span>
+              </div>
+              <div className="button-group">
+                <button type="button" className="text-button" disabled={busy || !!changedRecords.length} title={changedRecords.length ? "Simpan perubahan nilai terlebih dahulu" : undefined} onClick={() => onNavigate("objectives")}><BookMarked size={13} />Kelola TP</button>
+                {canRevise && selectedClass && filteredStudents.some(s => isLocked(s.id)) && (
+                  <button type="button" className="text-button" disabled={busy} onClick={() => void openRevisionClass()}><Pencil size={13} />Buka Revisi</button>
+                )}
+                {data.empowermentSubjectIds[classroomId]?.includes(subjectId) &&
+                  <button type="button" className="text-button" disabled={busy || !!changedRecords.length} onClick={() => onNavigate("cocurricular")}>Rekap Pemberdayaan</button>}
+              </div>
             </div>
-            <div className="button-group">
-              <span className="muted" style={{ fontSize: 11 }}>
-                Setelah disimpan, nilai langsung masuk ke rekap wali kelas.
-              </span>
-              <button type="button" className="text-button" disabled={busy || !!changedRecords.length} title={changedRecords.length ? "Simpan perubahan nilai terlebih dahulu" : undefined} onClick={() => onNavigate("objectives")}><BookMarked size={13} />Kelola TP</button>
-              {canRevise && selectedClass && filteredStudents.some(s => isLocked(s.id)) && (
-                <button type="button" className="text-button" disabled={busy} onClick={() => void openRevisionClass()}><Pencil size={13} />Buka Revisi Kelas</button>
-              )}
-              {data.empowermentSubjectIds[classroomId]?.includes(subjectId) &&
-                <button type="button" className="text-button" disabled={busy || !!changedRecords.length} onClick={() => onNavigate("cocurricular")}>Lihat rekap pemberdayaan</button>}
-            </div>
-          </div>
+          )}
 
+          {!isPtsMode && (
           <div className="subtab-bar">
             {canEdit && (
               <>
                 <button type="button" className={`subtab-btn ${tab === "input" ? "active" : ""}`} onClick={() => setTab("input")}>
-                  1. Edit Nilai &amp; Pilih TP
+                  Edit Nilai &amp; TP
                 </button>
                 <button type="button" className={`subtab-btn ${tab === "descriptions" ? "active" : ""}`} onClick={() => setTab("descriptions")}>
-                  2. Deskripsi Rapor
+                  Deskripsi Rapor
                 </button>
               </>
             )}
             <button type="button" className={`subtab-btn ${tab === "saved" ? "active" : ""}`} onClick={() => setTab("saved")}>
-              {canEdit ? "3. " : ""}Nilai Tersimpan ({savedGradesCount})
-            </button>
-            <button type="button" className={`subtab-btn ${tab === "midterm" ? "active" : ""}`} onClick={() => setTab("midterm")}>
-              {canEdit ? "4. " : ""}Nilai PTS ({savedMidtermCount})
+              Tersimpan ({savedGradesCount})
             </button>
             {canEdit && tab === "input" && (
               <div className="button-group" style={{ marginLeft: "auto" }}>
                 {linkedObjectives.length > 0 && (
-                  <>
-                    <button
-                      type="button"
-                      className="button tiny secondary"
-                      onClick={() => setTpCompact(v => !v)}
-                      title="Ubah tampilan TP antara mode ringkas atau detail teks penuh"
-                    >
-                      {tpCompact ? "Tampilkan Teks TP" : "Mode TP Ringkas"}
-                    </button>
-                    <button type="button" className="button tiny secondary" disabled={busy} onClick={generateAllDescriptions}>
-                      <Sparkles size={13} />Susun deskripsi otomatis
-                    </button>
-                  </>
+                  <button
+                    type="button"
+                    className="button tiny secondary"
+                    onClick={() => setTpCompact(v => !v)}
+                    title="Ubah tampilan TP antara mode ringkas atau detail teks penuh"
+                  >
+                    {tpCompact ? "Tampilkan Teks TP" : "Mode TP Ringkas"}
+                  </button>
                 )}
+                <button
+                  type="button"
+                  className="button tiny secondary"
+                  disabled={busy}
+                  onClick={() => generateAllDescriptions(true)}
+                  title="Ceklist TP dan susun deskripsi otomatis sesuai grade nilai seluruh siswa"
+                >
+                  <Sparkles size={13} />Auto TP &amp; Deskripsi
+                </button>
               </div>
             )}
             {canEdit && tab === "descriptions" && (
-              <button type="button" className="button tiny secondary" style={{ marginLeft: "auto" }} disabled={busy} onClick={generateAllDescriptions}>
+              <button type="button" className="button tiny secondary" style={{ marginLeft: "auto" }} disabled={busy} onClick={() => generateAllDescriptions(false)}>
                 <Sparkles size={13} />Susun deskripsi otomatis
               </button>
             )}
           </div>
+          )}
         </>
       )}
 
@@ -494,7 +577,7 @@ export function GradesPanel({
             <>
               {linkedObjectives.length > 0 ? (
                 <details className="tp-legend-bar">
-                  <summary>Referensi TP ({linkedObjectives.length}) · T: tercapai, R: perlu peningkatan</summary>
+                  <summary>Referensi TP ({linkedObjectives.length}) · Ceklist T/R &amp; deskripsi terisi otomatis sesuai grade (A ≥85, B 75–84, C 65–74, D &lt;65) · klik T/R bila perlu ubah manual</summary>
                   <div className="tp-legend-items">
                     {linkedObjectives.map(o => (
                       <div key={o.id} className="tp-legend-pill" title={o.description}>
@@ -530,6 +613,7 @@ export function GradesPanel({
                       const draft = getDraft(s.id);
                       const hasScore = draft.score.trim() !== "";
                       const hasDesc = Boolean(draft.description.trim());
+                      const scoreBand = hasScore ? gradePredicate(Number(draft.score)) : null;
                       const allAchieved = linkedObjectives.length > 0 && linkedObjectives.every(o => draft.achieved.includes(o.id));
                       return (
                         <tr key={s.id}>
@@ -542,16 +626,23 @@ export function GradesPanel({
                             {locked ? (
                               <span className="score-value">{!hasScore ? "—" : scoreDisplay(Number(draft.score))}</span>
                             ) : (
-                              <input
-                                id={`grade-score-${s.id}`}
-                                aria-label={`Nilai ${s.name}`}
-                                className="inline-score-input"
-                                type="text"
-                                inputMode="decimal"
-                                placeholder="Kosong"
-                                value={draft.score}
-                                onChange={e => updateScore(s.id, e.target.value)}
-                              />
+                              <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <input
+                                  id={`grade-score-${s.id}`}
+                                  aria-label={`Nilai ${s.name}`}
+                                  className="inline-score-input"
+                                  type="text"
+                                  inputMode="decimal"
+                                  placeholder="Kosong"
+                                  value={draft.score}
+                                  onChange={e => updateScore(s.id, e.target.value)}
+                                />
+                                {scoreBand && (
+                                  <span className={`badge ${scoreBand.tone}`} style={{ fontSize: 10.5, padding: "1px 6px", width: "fit-content" }}>
+                                    Grade {scoreBand.letter} · {scoreBand.label}
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </td>
                           <td data-label="Ketercapaian TP">
@@ -601,6 +692,16 @@ export function GradesPanel({
                                     title={allAchieved ? "Kosongkan pilihan TP siswa ini" : "Tandai semua TP Optimal (T)"}
                                   >
                                     {allAchieved ? "Reset" : "Semua T"}
+                                  </button>
+                                )}
+                                {!locked && hasScore && draft.manualTp && (
+                                  <button
+                                    type="button"
+                                    className="tp-all-btn"
+                                    onClick={() => resetRowToAuto(s.id)}
+                                    title="Kembalikan ceklist TP & deskripsi otomatis sesuai grade nilai"
+                                  >
+                                    Auto TP
                                   </button>
                                 )}
                               </div>
@@ -789,11 +890,42 @@ export function GradesPanel({
 
           {tab === "midterm" && (
             <>
-              <div className="field-note" style={{ margin: "12px 18px 0" }}>
-                <ClipboardCheck size={15} />
-                <span>
-                  <strong>Nilai Tengah Semester (PTS)</strong> dicatat terpisah dari nilai rapor akhir dan tidak otomatis dihitung ke nilai rapor. Nilai kosong (belum dinilai) berbeda dari 0.
+              <div className="field-note" style={{ margin: "12px 18px 0", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                  <ClipboardCheck size={15} />
+                  <span>
+                    <strong>Nilai PTS</strong> terpisah dari nilai rapor akhir. Nilai kosong berbeda dari 0.
+                  </span>
                 </span>
+                {canEdit && selectedSubject && (
+                  <button
+                    type="button"
+                    className="button tiny secondary"
+                    disabled={busy}
+                    title={`Susun catatan PTS otomatis berdasarkan grade nilai dan ${linkedObjectives.length} TP`}
+                    onClick={() => {
+                      const subjName = selectedSubject.reportName || selectedSubject.name;
+                      setMidtermDrafts(prev => {
+                        const next = { ...prev };
+                        for (const s of filteredStudents) {
+                          if (isLocked(s.id)) continue;
+                          const saved = midtermList.find(g => g.studentId === s.id && g.subjectId === subjectId && g.semester === semester);
+                          const cur = next[s.id] || {
+                            score: saved?.score === null || saved?.score === undefined ? "" : String(saved.score),
+                            description: saved?.description || ""
+                          };
+                          if (cur.score.trim() === "") continue;
+                          const n = Number(cur.score);
+                          if (!Number.isFinite(n) || n < 0 || n > 100) continue;
+                          next[s.id] = { ...cur, description: composePtsNote(n, subjName, linkedObjectives) };
+                        }
+                        return next;
+                      });
+                    }}
+                  >
+                    <Sparkles size={13} />Generate Catatan PTS (TP)
+                  </button>
+                )}
               </div>
               <div className="table-scroll">
                 <table className="responsive-table ta-table">

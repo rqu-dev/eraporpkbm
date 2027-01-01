@@ -24,7 +24,7 @@ export function PackageComparisonChart({ items }: { items: PackageMetric[] }) {
             </span>
             <span className="chart-bar-nums">
               <span>Nilai {item.gradePct}%</span>
-              <span>Terbit {item.published}/{item.students}</span>
+              <span>{item.published}/{item.students} terbit</span>
             </span>
           </div>
           <svg viewBox="0 0 320 18" className="chart-svg-bar" aria-hidden="true">
@@ -36,8 +36,8 @@ export function PackageComparisonChart({ items }: { items: PackageMetric[] }) {
         </div>
       ))}
       <div className="chart-legend-inline">
-        <span><i style={{ background: "var(--primary)" }} />Kelengkapan nilai</span>
-        <span><i style={{ background: "var(--blue)" }} />Rapor diterbitkan</span>
+        <span><i style={{ background: "var(--primary)" }} />Ketuntasan nilai</span>
+        <span><i style={{ background: "var(--blue)" }} />Penerbitan rapor</span>
       </div>
     </div>
   );
@@ -47,9 +47,9 @@ export function ReportStatusDonut({ counts }: { counts: { published: number; rev
   const total = counts.published + counts.reviewed + counts.submitted + counts.revision + counts.draft;
   const segments = [
     { key: "published", label: "Terbit", value: counts.published, color: "var(--blue)" },
-    { key: "reviewed", label: "Siap terbit (lama)", value: counts.reviewed, color: "var(--primary)" },
-    { key: "submitted", label: "Diproses (lama)", value: counts.submitted, color: "var(--amber)" },
-    { key: "revision", label: "Revisi", value: counts.revision, color: "var(--purple)" },
+    { key: "reviewed", label: "Verifikasi", value: counts.reviewed, color: "var(--primary)" },
+    { key: "submitted", label: "Pengajuan", value: counts.submitted, color: "var(--amber)" },
+    { key: "revision", label: "Dalam revisi", value: counts.revision, color: "var(--purple)" },
     { key: "draft", label: "Belum terbit", value: counts.draft, color: "var(--border)" }
   ];
   const r = 42;
