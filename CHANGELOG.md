@@ -2,6 +2,13 @@
 
 Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
 
+## [1.0.2] — 2027-01-02
+
+### Diperbarui
+- Migrasi penuh logika installer ke **Rust / Tauri v2** (`installer-tauri/src-tauri/src/main.rs`) tanpa bergantung pada `bootstrap.cmd` / `setup-gui.ps1`.
+- Penambahan build otomatis **Rust / Tauri v2 (`nsis/*.exe` & `msi/*.msi`)** pada workflow GitHub Actions `.github/workflows/release.yml`.
+- Perbaikan ekstraksi `bootstrap.cmd` (bebas bug *delayed expansion*) untuk paket self-extracting cadangan.
+
 ## [1.0.1] — 2027-01-02
 
 ### Diperbaiki & Ditingkatkan
