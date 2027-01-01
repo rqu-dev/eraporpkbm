@@ -44,8 +44,11 @@ jobs:
         working-directory: installer-tauri
         shell: pwsh
         run: |
-          npm ci
+          $ErrorActionPreference = "Stop"
+          npm install
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
