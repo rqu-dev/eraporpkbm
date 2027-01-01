@@ -9,11 +9,41 @@ export function BrandIcon({ size = 40 }: { size?: number }) {
       aria-hidden="true"
       className="brand-mark-svg"
     >
-      <rect width="64" height="64" rx="16" fill="#153B68" />
-      <path d="M12 16C20 14 26 17 32 21C38 17 44 14 52 16V35C44 33 38 35 32 39C26 35 20 33 12 35V16Z" stroke="white" strokeWidth="2.5" strokeLinejoin="round" />
-      <path d="M32 22V38" stroke="white" strokeWidth="2.5" strokeLinecap="round" />
-      <path d="M19 24H25M19 29H25M39 24H45M39 29H45" stroke="#72E0CF" strokeWidth="2.5" strokeLinecap="round" />
-      <text x="32" y="53" textAnchor="middle" fill="white" fontSize="11.5" fontWeight="800" fontFamily="Arial, Helvetica, sans-serif" letterSpacing="1.6">PK</text>
+      <defs>
+        <linearGradient id="epkBrandBg" x1="0" y1="0" x2="64" y2="64" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#1E528E" />
+          <stop offset="100%" stopColor="#0E2847" />
+        </linearGradient>
+        <linearGradient id="epkBrandAccent" x1="16" y1="20" x2="48" y2="34" gradientUnits="userSpaceOnUse">
+          <stop offset="0%" stopColor="#89F0E0" />
+          <stop offset="100%" stopColor="#48C9B6" />
+        </linearGradient>
+      </defs>
+      <rect x="2" y="2" width="60" height="60" rx="16" fill="url(#epkBrandBg)" />
+      <rect x="3" y="3" width="58" height="58" rx="15" stroke="#72E0CF" strokeOpacity="0.32" strokeWidth="1.5" />
+      <path
+        d="M13 18.5C20.5 16.5 26.5 18.8 32 22.8C37.5 18.8 43.5 16.5 51 18.5V35.5C43.5 33.5 37.5 35.8 32 39.8C26.5 35.8 20.5 33.5 13 35.5V18.5Z"
+        fill="#FFFFFF"
+        fillOpacity="0.08"
+        stroke="#FFFFFF"
+        strokeWidth="2.6"
+        strokeLinejoin="round"
+      />
+      <path d="M32 23V39.2" stroke="url(#epkBrandAccent)" strokeWidth="2.6" strokeLinecap="round" />
+      <path d="M19.5 24.5H26M19.5 29.8H26M38 24.5H44.5M38 29.8H44.5" stroke="url(#epkBrandAccent)" strokeWidth="2.5" strokeLinecap="round" />
+      <circle cx="32" cy="14" r="2.2" fill="#72E0CF" />
+      <text
+        x="32"
+        y="54"
+        textAnchor="middle"
+        fill="#FFFFFF"
+        fontSize="11.5"
+        fontWeight="800"
+        fontFamily="Segoe UI, Arial, Helvetica, sans-serif"
+        letterSpacing="2"
+      >
+        PK
+      </text>
     </svg>
   );
 }

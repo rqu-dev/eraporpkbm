@@ -30,6 +30,7 @@ $files = @(
   "setup-gui.ps1",
   "build-info.json",
   "install-windows.ps1",
+  "start-eraporpk.vbs",
   "start-eraporpk.bat",
   "stop-eraporpk.bat",
   "README-WINDOWS.md"

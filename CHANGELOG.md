@@ -2,6 +2,18 @@
 
 Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
 
+## [1.1.2] — 2027-01-02
+
+Pembaruan besar sistem setup & installer Windows, mode latar belakang tanpa pop-up, logo baru, dan tautan developer:
+
+### Diperbarui & Diperbaiki
+- **Berjalan di latar belakang tanpa pop-up:** menambahkan launcher senyap `installer/start-eraporpk.vbs`, memperbarui `installer/start-eraporpk.bat` (tanpa flag duplikat & tanpa `pause`), serta memakai `CREATE_NO_WINDOW` pada seluruh proses anak installer Tauri v2.
+- **Deteksi otomatis browser PDF (Chromium / Chrome / Edge / Brave):** menambahkan `src/lib/browser.ts` untuk rute PDF (`pdf`, `pbd/pdf`, `teaching-doc`) dan memperbarui installer agar **melewati** auto-update/unduh Chromium jika salah satu browser sudah terpasang.
+- **Seluruh proses di dalam box setup:** `bootstrap.cmd`, `setup-gui.ps1`, dan Tauri v2 menjalankan ekstraksi, instalasi prasyarat, `npm ci`, dan `next build` secara tersembunyi dengan progres & log terintegrasi di dalam jendela setup.
+- **UI, tata letak & logo baru:** memperbarui logo (`icon.svg`, `brand-mark.tsx`, `icon.png`, `icon.ico` multi-resolusi) serta desain installer Tauri v2 & PowerShell.
+- **Tanpa ceklis shortcut Desktop & perbaikan setup berulang:** menghapus ceklis shortcut Desktop di installer dan tidak menyalin ulang skrip build (`build-exe.ps1`, `build-full-bundle.ps1`, `bootstrap.cmd`, `setup-gui.ps1`) ke folder instalasi akhir.
+- **Tautan developer:** menampilkan tautan `https://github.com/rqu-dev/eraporpkbm` pada footer aplikasi, halaman panduan, serta installer.
+
 ## [1.1.1] — 2027-01-02
 
 Pembaruan sistem installer Windows (Tauri v2 & PowerShell), stabilisasi dependensi, dan *patch* keamanan:

@@ -47,12 +47,16 @@ foreach ($item in $includeItems) {
   }
 }
 
-# Salin skrip installer (tanpa folder dist/ & staging)
+# Salin skrip runtime installer saja (tanpa skrip build ulang & tanpa dist/ agar tidak berulang)
 $stageInst = Join-Path $StageApp "installer"
 New-Item -ItemType Directory -Path $stageInst | Out-Null
-foreach ($f in @("bootstrap.cmd", "setup-gui.ps1", "install-windows.ps1", "start-eraporpk.bat", "stop-eraporpk.bat", "update-windows.ps1", "build-exe.ps1", "build-full-bundle.ps1", "README-WINDOWS.md")) {
+foreach ($f in @("install-windows.ps1", "start-eraporpk.vbs", "start-eraporpk.bat", "stop-eraporpk.bat", "update-windows.ps1", "README-WINDOWS.md")) {
   $p = Join-Path $InstallerDir $f
   if (Test-Path $p) { Copy-Item -Path $p -Destination (Join-Path $stageInst $f) -Force }
+}
+$iconSrc = Join-Path $ProjectRoot "installer-tauri\src-tauri\icons\icon.ico"
+if (Test-Path $iconSrc) {
+  Copy-Item -Path $iconSrc -Destination (Join-Path $stageInst "icon.ico") -Force
 }
 
 # Metadata build
@@ -84,6 +88,7 @@ $sedFiles = @(
   "setup-gui.ps1",
   "build-info.json",
   "install-windows.ps1",
+  "start-eraporpk.vbs",
   "start-eraporpk.bat",
   "stop-eraporpk.bat",
   "README-WINDOWS.md"

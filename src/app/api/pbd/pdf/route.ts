@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { chromium } from "playwright";
+import { launchPdfBrowser } from "@/lib/browser";
 import { requireUser } from "@/lib/auth";
 import { audit, institution } from "@/lib/db";
 import { getPbdStore, getPbdPagu, pbdProgramLabel, type PbdProgram } from "@/lib/pbd";
@@ -155,7 +155,7 @@ export async function POST(req: NextRequest) {
 
     pdfRenderState.eraporPdfRendering = true;
     ownsLock = true;
-    const browser = await chromium.launch({ headless: true });
+    const browser = await launchPdfBrowser();
     try {
       const page = await browser.newPage();
       await page.route("**/*", route => route.abort());

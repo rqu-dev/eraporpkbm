@@ -1,6 +1,6 @@
 [package]
 name = "eraporpk-setup"
-version = "1.1.1"
+version = "1.1.2"
 description = "Installer GUI eRapor PK untuk Windows (Tauri v2)"
 authors = ["eRapor PK"]
 edition = "2021"

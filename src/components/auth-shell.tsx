@@ -106,7 +106,15 @@ export function AuthShell({
           {/* 5. Footer inside card */}
           <footer className="epk-footer">
             <span>
-              © {yearLabel} <strong>eRapor PK</strong>
+              © {yearLabel} <strong>eRapor PK</strong> ·{" "}
+              <a
+                href="https://github.com/rqu-dev/eraporpkbm"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 2 }}
+              >
+                Developer
+              </a>
             </span>
             <span className="epk-version" aria-label={`Versi aplikasi ${APP_VERSION}`}>
               v{APP_VERSION}

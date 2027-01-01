@@ -290,6 +290,18 @@ export default function Guide() {
           </div>
         </Section>
         </div>
+
+        <footer style={{ textAlign: "center", paddingTop: 12, fontSize: 13, color: "var(--muted)" }}>
+          Pengembang aplikasi:{" "}
+          <a
+            href="https://github.com/rqu-dev/eraporpkbm"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ color: "var(--primary)", fontWeight: 600, textDecoration: "underline" }}
+          >
+            github.com/rqu-dev/eraporpkbm
+          </a>
+        </footer>
       </div>
     </main>
   );

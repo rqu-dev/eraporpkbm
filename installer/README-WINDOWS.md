@@ -27,8 +27,14 @@ Panduan instalasi dan penggunaan server lokal **eRapor PK** pada komputer Window
    - Tidak membuat shortcut Desktop untuk **`eRapor PK Setup`**; shortcut **`eRapor PK`** hanya dibuat di Desktop **setelah** pemasangan selesai
 
 ## Menjalankan & Menghentikan
-- **Mulai:** klik ganda shortcut **`eRapor PK`** di Desktop atau `installer\start-eraporpk.bat`. Browser otomatis membuka `http://localhost:5000`.
-- **Berhenti:** klik ganda `installer\stop-eraporpk.bat` atau tutup jendela server.
+- **Mulai:** aplikasi otomatis berjalan di latar belakang tanpa pop-up konsol setelah instalasi selesai. Untuk membuka ulang, jalankan `installer\start-eraporpk.vbs` atau `installer\start-eraporpk.bat`.
+- **Berhenti:** jalankan `installer\stop-eraporpk.bat`.
+
+## Browser PDF Otomatis
+Installer & aplikasi otomatis mendeteksi **Chromium**, **Google Chrome**, **Microsoft Edge**, atau **Brave** yang sudah terpasang. Jika salah satunya tersedia, installer **tidak** mengunduh atau melakukan auto-update browser tambahan.
+
+## Developer
+- Repository / Developer: https://github.com/rqu-dev/eraporpkbm
 
 ## Pembaruan Aplikasi
 Jalankan ulang `.\installer\install-windows.ps1`. Database SQLite dan file `.env.local` yang sudah ada **tidak akan dihapus atau ditimpa**.
