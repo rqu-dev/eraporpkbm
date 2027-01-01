@@ -1,0 +1,31 @@
+# Changelog — eRapor PK
+
+Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
+
+## [1.0.0] — 2027-01-02
+
+### Ditambahkan
+- **Installer Windows GUI `.EXE` 1-file gabungan** (`installer/dist/eRaporPK-Setup-v1.0.0.exe`):
+  - Identitas visual Navy (`#153B68`) & Toska (`#72E0CF`) dengan versi & tanggal build otomatis (`build-info.json`).
+  - Checklist kelengkapan sistem jelas untuk **Node.js LTS (>= 20)**, **Google Chrome / Chromium PDF**, berkas proyek (`package.json`), dan keamanan database lama (`data/` & `.env.local`).
+  - Tombol **Unduh / Perbarui otomatis** untuk Node.js LTS & Google Chrome melalui `winget` / sumber resmi.
+- **Skrip Release & Update**: `installer/update-windows.ps1`, `installer/release.ps1`, dan GitHub Actions `.github/workflows/release.yml`.
+- **Pusat Cetak 2-Panel Live Preview**:
+  - Live preview langsung setinggi 1 halaman penuh (`1260px`) dengan penggaris margin drag-and-drop (`PbdMarginRuler`) untuk **Rapor**, **PTS**, **Buku Induk**, dan **Surat Keterangan Aktif**.
+  - Preview layar penuh tanpa panel samping untuk **Leger (+ Excel)** dan **Tanda Terima**.
+  - Editor template **Piagam Penghargaan / Prestasi** 1 baris dengan 4 tema warna, upload desain latar (`PNG`/`JPG`/`WebP`), tata letak logo, dan tata letak TTD (`/api/certificate-template`).
+- **Rapor Pendidikan (PBD → RKT / RKJP → ARKAS)**:
+  - Pagu BOSP terpisah per `(program, year)`, roadmap **3 tahun**, cetak dokumen **A4 (spasi 1.5 / 1.5)** dengan **PDF Playwright** langsung dan ekspor **PowerPoint (`.pptx`)** native.
+- **AI Core Executive Decision Brief** terintegrasi di Dashboard & Analisis.
+- **Input Ekstrakurikuler** otomatis muncul di `/?view=grades` untuk tutor yang ditugaskan sebagai pembina ekskul.
+- **Pemisahan Tujuan Pembelajaran (TP)** per **Fase & Tingkat Kelas** (`level?: string`) dengan form pop-up modal (Pengaturan KKTP, Generate TP AI, Tambah TP).
+- **Preview Screenshot Live** di `docs/screenshots/` (`login-desktop.png`, `login-mobile.png`, `panduan-install.png`).
+
+### Diperbaiki & Disederhanakan
+- Login screen desktop dengan 4 wallpaper SVG Pendidikan Kesetaraan bergantian otomatis & mobile navigasi bawah sederhana.
+- Header keamanan `X-Frame-Options: SAMEORIGIN` / `frame-ancestors 'self'` khusus rute pratinjau `/cetak` dan `/api/teaching/:path*`.
+- Status Penilaian (`/?view=reports`): kartu KPI ringkas dapat diklik ke halaman input terkait, matriks **Nilai Mapel** berwarna dengan nama singkat, tombol **Selesaikan Semua** otomatis non-aktif ketika selesai, dan auto-selesai revisi saat periode ditutup.
+- Analisis & Leger (`/?view=analytics`): digabung menjadi 1 dashboard utuh dengan perbandingan **PTS vs Akhir Semester (Δ Tren)** dan menghapus tabel ganda pada tampilan Tutor.
+- Kokurikuler (`/?view=cocurricular`): header ringkas 1 baris dengan badge status inline.
+- Rute `/portal` dinonaktifkan dan diarahkan kembali ke `/`.
+- Dokumentasi `PRD.md`, `DASAR-PENGEMBANGAN.md`, `README.md`, dan `/panduan` diperbarui lengkap.
