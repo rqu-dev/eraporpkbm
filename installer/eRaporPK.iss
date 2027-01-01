@@ -3,7 +3,7 @@
 
 [Setup]
 AppName=eRapor PK
-AppVersion=1.0.0
+AppVersion=1.1.1
 AppPublisher=PKBM
 DefaultDirName=C:\eraporpkbm
 DefaultGroupName=eRapor PK

@@ -35,9 +35,9 @@ Write-Host "`n[3/5] Menjalankan pengujian domain..." -ForegroundColor Yellow
 & npm.cmd test
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
-# 4. Build installer Windows EXE
+# 4. Build paket lengkap installer Windows (ZIP + EXE)
 Write-Host "`n[4/5] Membangun installer Windows v$Version..." -ForegroundColor Yellow
-& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "build-exe.ps1")
+& powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "build-full-bundle.ps1")
 if ($LASTEXITCODE -ne 0) { exit 1 }
 
 # 5. Commit, Tag & Push
