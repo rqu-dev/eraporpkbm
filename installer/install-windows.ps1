@@ -10,6 +10,20 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 Set-Location $ProjectRoot
 
+$AppVersion = "1.1.4"
+$PkgFile = Join-Path $ProjectRoot "package.json"
+if (Test-Path $PkgFile) {
+  try { $AppVersion = [string]((Get-Content $PkgFile -Raw | ConvertFrom-Json).version) } catch {}
+}
+
+# Utamakan Node.js built-in (runtime\node\) jika tersedia
+$BundledNodeDir = Join-Path $ProjectRoot "runtime\node"
+$BundledNodeExe = Join-Path $BundledNodeDir "node.exe"
+if (Test-Path $BundledNodeExe) {
+  $env:PATH = "$BundledNodeDir;$env:PATH"
+  Write-Output "[0/5] Menggunakan Node.js built-in: $BundledNodeExe"
+}
+
 function Find-SupportedBrowser {
   $candidates = @(
     @{ Name = "Chromium";       Path = "$env:ProgramFiles\Chromium\Application\chrome.exe" },
@@ -35,24 +49,22 @@ function Find-SupportedBrowser {
   return $null
 }
 
-Write-Output "=== Installer eRapor PK untuk Windows ==="
+Write-Output "=== Installer eRapor PK v$AppVersion untuk Windows ==="
 Write-Output "Lokasi instalasi: $ProjectRoot"
 
-# 1. Periksa Node.js
-Write-Output "[1/5] Memeriksa Node.js..."
-$nodeCmd = Get-Command node -ErrorAction SilentlyContinue
-if (-not $nodeCmd) {
-  Write-Output "ERROR: Node.js belum terpasang."
+# 1. Periksa Node.js (built-in atau sistem)
+Write-Output "[1/5] Memeriksa runtime Node.js..."
+$nodeExe = if (Test-Path $BundledNodeExe) { $BundledNodeExe } else { (Get-Command node -ErrorAction SilentlyContinue).Source }
+if (-not $nodeExe) {
+  Write-Output "ERROR: Node.js tidak ditemukan (baik built-in maupun sistem)."
   exit 1
 }
-$nodeVersion = (& node -v).Trim()
-Write-Output "Ditemukan Node.js $nodeVersion"
+$nodeVersion = (& $nodeExe -v).Trim()
+$nodeKind = if ($nodeExe -eq $BundledNodeExe) { "built-in" } else { "sistem" }
+Write-Output "Ditemukan Node.js $nodeVersion ($nodeKind)"
 
-$major = 0
-if ($nodeVersion -match '^v(\d+)\.') { $major = [int]$Matches[1] }
-if ($major -lt 20) {
-  Write-Output "WARNING: Disarankan Node.js >= 20 LTS (terdeteksi $nodeVersion)."
-}
+$npmCmd = if (Test-Path (Join-Path $BundledNodeDir "npm.cmd")) { Join-Path $BundledNodeDir "npm.cmd" } else { "npm.cmd" }
+$npxCmd = if (Test-Path (Join-Path $BundledNodeDir "npx.cmd")) { Join-Path $BundledNodeDir "npx.cmd" } else { "npx.cmd" }
 
 # 2. Hentikan server aktif pada port agar file node_modules (.node) tidak terkunci
 Write-Output "[2/5] Memasang dependensi aplikasi..."
@@ -66,13 +78,13 @@ try {
 } catch {}
 
 if (Test-Path (Join-Path $ProjectRoot "package-lock.json")) {
-  & npm.cmd ci --no-audit --no-fund
+  & $npmCmd ci --no-audit --no-fund
   if ($LASTEXITCODE -ne 0) {
     Write-Output "npm ci gagal, mencoba npm install..."
-    & npm.cmd install --no-audit --no-fund
+    & $npmCmd install --no-audit --no-fund
   }
 } else {
-  & npm.cmd install --no-audit --no-fund
+  & $npmCmd install --no-audit --no-fund
 }
 if ($LASTEXITCODE -ne 0) {
   Write-Output "ERROR: Gagal memasang dependensi npm."
@@ -87,7 +99,7 @@ if ($SkipChromium) {
   Write-Output "[3/5] $($detectedBrowser.Name) terdeteksi — tidak perlu auto-update/unduh Chromium."
 } else {
   Write-Output "[3/5] Browser belum terdeteksi, memasang Chromium untuk cetak PDF..."
-  & npx.cmd playwright install chromium
+  & $npxCmd playwright install chromium
   if ($LASTEXITCODE -ne 0) {
     Write-Output "WARNING: Pemasangan Chromium gagal. Cetak PDF server mungkin belum aktif."
   }
@@ -109,7 +121,7 @@ if (-not (Test-Path $envFile)) {
 
 # 5. Build produksi
 Write-Output "[5/5] Membangun aplikasi produksi (next build)..."
-& npm.cmd run build
+& $npmCmd run build
 if ($LASTEXITCODE -ne 0) {
   Write-Output "ERROR: Build produksi gagal."
   exit 1
@@ -129,13 +141,82 @@ try {
   }
 } catch {}
 
-# Jalankan di latar belakang tanpa pop-up bila diminta
+# Jalankan server di latar belakang tanpa pop-up
 if ($StartInBackground) {
   $vbs = Join-Path $PSScriptRoot "start-eraporpk.vbs"
   if (Test-Path $vbs) {
     Start-Process -FilePath "wscript.exe" -ArgumentList @("//nologo", "`"$vbs`"", "--no-browser") -WindowStyle Hidden
+    Start-Sleep -Milliseconds 1200
     Write-Output "Server eRapor PK aktif di latar belakang (http://localhost:$Port)."
   }
 }
 
-Write-Output "SELESAI: Instalasi eRapor PK siap di http://localhost:$Port"
+# SETELAH instalasi selesai & server jalan, buat shortcut Desktop 'eRapor PK' dan README-eRaporPK.txt
+if (-not $NoShortcut) {
+  try {
+    $desktop = [Environment]::GetFolderPath("Desktop")
+    $vbs = Join-Path $PSScriptRoot "start-eraporpk.vbs"
+    $ico = Join-Path $PSScriptRoot "icon.ico"
+    if (-not (Test-Path $ico)) {
+      $ico = Join-Path $ProjectRoot "installer-tauri\src-tauri\icons\icon.ico"
+    }
+
+    $shortcutPath = Join-Path $desktop "eRapor PK.lnk"
+    $wsh = New-Object -ComObject WScript.Shell
+    $sc = $wsh.CreateShortcut($shortcutPath)
+    if (Test-Path $vbs) {
+      $sc.TargetPath = (Join-Path $env:SystemRoot "System32\wscript.exe")
+      $sc.Arguments = "//nologo `"$vbs`""
+    } else {
+      $sc.TargetPath = (Join-Path $PSScriptRoot "start-eraporpk.bat")
+    }
+    $sc.WorkingDirectory = $ProjectRoot
+    $sc.Description = "Buka eRapor PK (berjalan di latar belakang)"
+    if (Test-Path $ico) { $sc.IconLocation = $ico }
+    $sc.Save()
+    Write-Output "Shortcut Desktop dibuat: $shortcutPath"
+
+    $readmePath = Join-Path $desktop "README-eRaporPK.txt"
+    $readmeLines = @(
+      "============================================================"
+      "  eRapor PK v$AppVersion — Pendidikan Kesetaraan (PKBM)"
+      "============================================================"
+      ""
+      "ALAMAT AKSES APLIKASI"
+      "  http://localhost:$Port"
+      ""
+      "CARA MENJALANKAN"
+      "  Klik ganda shortcut 'eRapor PK' di Desktop."
+      "  Server berjalan otomatis di latar belakang tanpa jendela pop-up."
+      ""
+      "CARA MENGHENTIKAN SERVER"
+      "  Jalankan: $PSScriptRoot\stop-eraporpk.bat"
+      ""
+      "LOKASI INSTALASI & DATA"
+      "  Folder aplikasi : $ProjectRoot"
+      "  Database SQLite : $ProjectRoot\data\"
+      "  Konfigurasi     : $ProjectRoot\.env.local"
+      "  Node.js runtime : $(if (Test-Path $BundledNodeExe) { 'Built-in (' + $BundledNodeDir + ')' } else { 'Sistem' })"
+      ""
+      "BACKUP & KEAMANAN DATA"
+      "  Simpan salinan folder data\ dan file .env.local secara berkala."
+      "  Proses pembaruan aplikasi TIDAK menghapus atau menimpa data lama."
+      ""
+      "CETAK PDF"
+      "  Mendukung Chromium, Google Chrome, Microsoft Edge, dan Brave"
+      "  yang sudah terpasang di komputer Anda."
+      ""
+      "DEVELOPER & DOKUMENTASI"
+      "  https://github.com/rqu-dev/eraporpkbm"
+      "  Panduan lengkap dalam aplikasi: http://localhost:$Port/panduan"
+      ""
+      "Terima kasih telah menggunakan eRapor PK."
+    ) -join "`r`n"
+    Set-Content -Path $readmePath -Value $readmeLines -Encoding UTF8
+    Write-Output "README Desktop dibuat: $readmePath"
+  } catch {
+    Write-Output "WARNING: Gagal membuat shortcut/README Desktop: $($_.Exception.Message)"
+  }
+}
+
+Write-Output "SELESAI: Instalasi eRapor PK v$AppVersion siap di http://localhost:$Port"

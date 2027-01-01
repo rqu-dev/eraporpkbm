@@ -2,6 +2,20 @@
 
 Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
 
+## [1.1.4] — 2027-01-02
+
+Pembaruan besar installer Windows **v1.1.4** dengan wizard profesional selaras desain halaman login, runtime Node.js bawaan, dan shortcut/panduan Desktop otomatis pasca-instalasi:
+
+### Ditambahkan & Diperbarui
+- **Runtime Node.js built-in (`runtime/node/`):** installer lengkap kini menyertakan `node.exe` dan `npm` bawaan agar **eRapor PK** dapat langsung dipasang dan dijalankan tanpa instalasi Node.js terpisah.
+- **Wizard setup profesional selaras halaman login:** desain ulang penuh (`installer-tauri/src/index.html` & `installer/setup-gui.ps1`) mengikuti palet glassmorphism biru-navy halaman login (`#f5f8fe → #eaf1fb`, `#05194d`, `#005bbf → #1a73e8`, `#72E0CF`) dalam 5 langkah bersih:
+  1. Selamat Datang & **Syarat dan Ketentuan** (wajib dibaca & disetujui)
+  2. **Petunjuk Penggunaan Lengkap** & Lokasi Instalasi
+  3. Pemeriksaan Sistem (Node.js built-in/sistem, Browser PDF Chromium/Chrome/Edge/Brave, Berkas Proyek, Keamanan Database)
+  4. Proses Instalasi & Build (tersembunyi penuh di dalam jendela setup)
+  5. Selesai & Ringkasan Akses
+- **Shortcut Desktop `eRapor PK` & `README-eRaporPK.txt` otomatis:** dibuat otomatis **setelah** instalasi selesai dan server aktif berjalan di latar belakang tanpa pop-up.
+
 ## [1.1.2] — 2027-01-02
 
 Pembaruan besar sistem setup & installer Windows, mode latar belakang tanpa pop-up, logo baru, dan tautan developer:

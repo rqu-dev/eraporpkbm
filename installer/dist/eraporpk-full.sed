@@ -21,11 +21,11 @@ AdminQuietInstCmd=%AdminQuietInstCmd%
 UserQuietInstCmd=%UserQuietInstCmd%
 SourceFiles=SourceFiles
 [Strings]
-InstallPrompt=Pasang Paket Lengkap eRapor PK v1.1.0 (Build 2027-01-02 03:34)?
+InstallPrompt=Pasang Paket Lengkap eRapor PK v1.1.4 (Build 2027-01-02 05:07)?
 DisplayLicense=
 FinishMessage=
-TargetName=D:\eraporpkbm\installer\dist\eRaporPK-Setup-v1.1.0.exe
-FriendlyName=eRapor PK Full Setup v1.1.0
+TargetName=D:\eraporpkbm\installer\dist\eRaporPK-Setup-v1.1.4.exe
+FriendlyName=eRapor PK Full Setup v1.1.4
 AppLaunched=cmd.exe /c bootstrap.cmd
 PostInstallCmd=<None>
 AdminQuietInstCmd=
@@ -34,10 +34,12 @@ FILE0="bootstrap.cmd"
 FILE1="setup-gui.ps1"
 FILE2="build-info.json"
 FILE3="install-windows.ps1"
-FILE4="start-eraporpk.bat"
-FILE5="stop-eraporpk.bat"
-FILE6="README-WINDOWS.md"
-FILE7="app-bundle.zip"
+FILE4="start-eraporpk.vbs"
+FILE5="start-eraporpk.bat"
+FILE6="stop-eraporpk.bat"
+FILE7="README-WINDOWS.md"
+FILE8="icon.ico"
+FILE9="app-bundle.zip"
 [SourceFiles]
 SourceFiles0=D:\eraporpkbm\installer\dist\_stage_sed\
 [SourceFiles0]
@@ -49,3 +51,5 @@ SourceFiles0=D:\eraporpkbm\installer\dist\_stage_sed\
 %FILE5%=
 %FILE6%=
 %FILE7%=
+%FILE8%=
+%FILE9%=

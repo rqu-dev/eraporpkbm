@@ -1,6 +1,6 @@
 Option Explicit
 
-Dim shell, fso, scriptDir, projectDir, envFile, port, line, parts, nextBin, psCheck, isRunning, cmd, url
+Dim shell, fso, scriptDir, projectDir, envFile, port, line, nodeExe, nextBin, isRunning, cmd, url
 Set shell = CreateObject("WScript.Shell")
 Set fso = CreateObject("Scripting.FileSystemObject")
 
@@ -21,6 +21,12 @@ If fso.FileExists(envFile) Then
   ts.Close
 End If
 
+' Utamakan Node.js built-in (runtime\node\node.exe), fallback ke Node.js sistem
+nodeExe = projectDir & "\runtime\node\node.exe"
+If Not fso.FileExists(nodeExe) Then
+  nodeExe = "node"
+End If
+
 ' Cek apakah server sudah aktif di port target
 isRunning = shell.Run("powershell.exe -NoProfile -WindowStyle Hidden -Command ""try { $c = New-Object Net.Sockets.TcpClient('127.0.0.1'," & port & "); $c.Close(); exit 0 } catch { exit 1 }""", 0, True)
 
@@ -28,7 +34,7 @@ If isRunning <> 0 Then
   shell.CurrentDirectory = projectDir
   nextBin = projectDir & "\node_modules\next\dist\bin\next"
   If fso.FileExists(nextBin) Then
-    cmd = "node """ & nextBin & """ start -H 0.0.0.0 -p " & port
+    cmd = """" & nodeExe & """ """ & nextBin & """ start -H 0.0.0.0 -p " & port
   Else
     cmd = "cmd.exe /c npm.cmd run start"
   End If

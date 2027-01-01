@@ -1,4 +1,8 @@
 #requires -Version 5.1
+param(
+  [switch]$NoBundleNode
+)
+
 $ErrorActionPreference = "Stop"
 
 $InstallerDir = $PSScriptRoot
@@ -22,7 +26,7 @@ Write-Host "  Build Paket Lengkap eRapor PK v$AppVersion" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 
 # 1. Salin seluruh file aplikasi (kecuali node_modules, .next, data, .git, dist, debug.log)
-Write-Host "`n[1/3] Menyiapkan berkas aplikasi..." -ForegroundColor Yellow
+Write-Host "`n[1/4] Menyiapkan berkas aplikasi..." -ForegroundColor Yellow
 $includeItems = @(
   "src",
   "public",
@@ -59,17 +63,46 @@ if (Test-Path $iconSrc) {
   Copy-Item -Path $iconSrc -Destination (Join-Path $stageInst "icon.ico") -Force
 }
 
+# 2. Sertakan runtime Node.js built-in (portable) agar instalasi tidak butuh download Node.js terpisah
+$bundledNodeLabel = "tanpa Node.js built-in"
+if (-not $NoBundleNode) {
+  $nodeCmd = Get-Command node -ErrorAction SilentlyContinue
+  if ($nodeCmd) {
+    $nodeDir = Split-Path -Parent $nodeCmd.Source
+    $npmPkgDir = Join-Path $nodeDir "node_modules\npm"
+    Write-Host "`n[2/4] Menyertakan runtime Node.js built-in ($(& node -v))..." -ForegroundColor Yellow
+    $stageNode = Join-Path $StageApp "runtime\node"
+    New-Item -ItemType Directory -Path $stageNode -Force | Out-Null
+    Copy-Item -Path $nodeCmd.Source -Destination (Join-Path $stageNode "node.exe") -Force
+    foreach ($nf in @("npm", "npm.cmd", "npx", "npx.cmd")) {
+      $np = Join-Path $nodeDir $nf
+      if (Test-Path $np) { Copy-Item -Path $np -Destination (Join-Path $stageNode $nf) -Force }
+    }
+    if (Test-Path $npmPkgDir) {
+      $stageNodeMods = Join-Path $stageNode "node_modules"
+      New-Item -ItemType Directory -Path $stageNodeMods -Force | Out-Null
+      Copy-Item -Path $npmPkgDir -Destination (Join-Path $stageNodeMods "npm") -Recurse -Force
+    }
+    $bundledNodeLabel = "Node.js $(& node -v) built-in"
+  } else {
+    Write-Host "`n[2/4] WARNING: node.exe tidak ditemukan, paket dibangun tanpa runtime Node.js built-in." -ForegroundColor Yellow
+  }
+} else {
+  Write-Host "`n[2/4] Lewati bundling Node.js (-NoBundleNode)." -ForegroundColor DarkGray
+}
+
 # Metadata build
 $buildInfo = [ordered]@{
   name = "eRapor PK"
   version = $AppVersion
   builtAt = $BuiltAt
+  bundledNode = (-not $NoBundleNode -and (Test-Path (Join-Path $StageApp "runtime\node\node.exe")))
 } | ConvertTo-Json
 Set-Content -Path (Join-Path $InstallerDir "build-info.json") -Value $buildInfo -Encoding UTF8
 Set-Content -Path (Join-Path $stageInst "build-info.json") -Value $buildInfo -Encoding UTF8
 
-# 2. Kompres app-bundle.zip & eRaporPK-Full-v<ver>.zip
-Write-Host "`n[2/3] Mengemas arsip lengkap ZIP..." -ForegroundColor Yellow
+# 3. Kompres app-bundle.zip & eRaporPK-Full-v<ver>.zip
+Write-Host "`n[3/4] Mengemas arsip lengkap ZIP ($bundledNodeLabel)..." -ForegroundColor Yellow
 $FullZip = Join-Path $DistDir "eRaporPK-Full-v$AppVersion.zip"
 $BundleZip = Join-Path $StageSed "app-bundle.zip"
 $ProgressPreference = "SilentlyContinue"
@@ -81,8 +114,8 @@ Copy-Item -Path $FullZip -Destination $BundleZip -Force
 $zipMb = [Math]::Round((Get-Item $FullZip).Length / 1MB, 2)
 Write-Host "Dibuat: $FullZip ($zipMb MB)" -ForegroundColor Green
 
-# 3. Bangun 1 file gabungan EXE self-extracting (installer + seluruh file aplikasi)
-Write-Host "`n[3/3] Membangun installer self-extracting EXE..." -ForegroundColor Yellow
+# 4. Bangun 1 file gabungan EXE self-extracting (installer + seluruh file aplikasi + Node.js built-in)
+Write-Host "`n[4/4] Membangun installer self-extracting EXE..." -ForegroundColor Yellow
 $sedFiles = @(
   "bootstrap.cmd",
   "setup-gui.ps1",
@@ -95,6 +128,10 @@ $sedFiles = @(
 )
 foreach ($f in $sedFiles) {
   Copy-Item -Path (Join-Path $InstallerDir $f) -Destination (Join-Path $StageSed $f) -Force
+}
+if (Test-Path $iconSrc) {
+  Copy-Item -Path $iconSrc -Destination (Join-Path $StageSed "icon.ico") -Force
+  $sedFiles = $sedFiles + @("icon.ico")
 }
 $allSedFiles = $sedFiles + @("app-bundle.zip")
 
@@ -161,6 +198,6 @@ Remove-Item $StageApp -Recurse -Force
 Remove-Item $StageSed -Recurse -Force
 
 $exeMb = [Math]::Round((Get-Item $OutExe).Length / 1MB, 2)
-Write-Host "`nBERHASIL! Paket Lengkap eRapor PK v$AppVersion selesai:" -ForegroundColor Green
+Write-Host "`nBERHASIL! Paket Lengkap eRapor PK v$AppVersion ($bundledNodeLabel) selesai:" -ForegroundColor Green
 Write-Host "  - $OutExe ($exeMb MB)" -ForegroundColor Green
 Write-Host "  - $FullZip ($zipMb MB)" -ForegroundColor Green

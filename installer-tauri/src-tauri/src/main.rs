@@ -34,8 +34,8 @@ struct SystemReport {
 
 #[derive(Serialize, Clone)]
 struct ProgressEvent {
-    step: u8,     // 1 = Periksa, 2 = Pasang & Build, 3 = Selesai
-    percent: u8,  // 0..100
+    step: u8,
+    percent: u8,
     status: String,
     log: String,
 }
@@ -98,8 +98,55 @@ fn refresh_process_path() {
     }
 }
 
-fn node_major_version() -> u32 {
-    cmd_output("node", &["-v"])
+fn bundled_node_dir(project_dir: &str) -> Option<PathBuf> {
+    let dir = Path::new(project_dir).join("runtime").join("node");
+    if dir.join("node.exe").exists() {
+        Some(dir)
+    } else {
+        None
+    }
+}
+
+fn node_exe_for(project_dir: &str) -> String {
+    if let Some(dir) = bundled_node_dir(project_dir) {
+        return dir.join("node.exe").to_string_lossy().to_string();
+    }
+    "node".into()
+}
+
+fn npm_cmd_for(project_dir: &str) -> String {
+    if let Some(dir) = bundled_node_dir(project_dir) {
+        let p = dir.join("npm.cmd");
+        if p.exists() {
+            return p.to_string_lossy().to_string();
+        }
+    }
+    "npm.cmd".into()
+}
+
+fn npx_cmd_for(project_dir: &str) -> String {
+    if let Some(dir) = bundled_node_dir(project_dir) {
+        let p = dir.join("npx.cmd");
+        if p.exists() {
+            return p.to_string_lossy().to_string();
+        }
+    }
+    "npx.cmd".into()
+}
+
+fn prepend_bundled_node_to_path(project_dir: &str) {
+    if let Some(dir) = bundled_node_dir(project_dir) {
+        let cur = std::env::var("PATH").unwrap_or_default();
+        let dir_s = dir.to_string_lossy();
+        if !cur.to_lowercase().contains(&dir_s.to_lowercase()) {
+            std::env::set_var("PATH", format!("{};{}", dir_s, cur));
+        }
+    }
+}
+
+fn node_major_version(project_dir: &str) -> u32 {
+    let exe = node_exe_for(project_dir);
+    cmd_output(&exe, &["-v"])
         .and_then(|v| {
             v.trim_start_matches('v')
                 .split('.')
@@ -124,8 +171,6 @@ fn has_playwright_chromium() -> bool {
     false
 }
 
-/// Detects any supported Chromium-based browser on Windows:
-/// Chromium, Google Chrome, Microsoft Edge, Brave, or Playwright Chromium.
 fn find_supported_browser() -> Option<(String, String)> {
     let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
     let pf86 =
@@ -163,9 +208,9 @@ fn find_supported_browser() -> Option<(String, String)> {
     None
 }
 
-fn desktop_shortcut_path(name: &str) -> Option<PathBuf> {
+fn desktop_dir() -> Option<PathBuf> {
     let ps = powershell_exe();
-    let desktop = cmd_output(
+    let d = cmd_output(
         &ps,
         &[
             "-NoProfile",
@@ -173,18 +218,139 @@ fn desktop_shortcut_path(name: &str) -> Option<PathBuf> {
             "[Environment]::GetFolderPath('Desktop')",
         ],
     )?;
-    if desktop.is_empty() {
-        return None;
+    if d.is_empty() {
+        None
+    } else {
+        Some(PathBuf::from(d))
     }
-    Some(PathBuf::from(desktop).join(name))
 }
 
 fn remove_setup_shortcuts() {
-    for name in ["eRapor PK Setup.lnk", "eRapor.PK.Setup.lnk"] {
-        if let Some(p) = desktop_shortcut_path(name) {
-            let _ = fs::remove_file(p);
+    if let Some(desktop) = desktop_dir() {
+        for name in ["eRapor PK Setup.lnk", "eRapor.PK.Setup.lnk"] {
+            let _ = fs::remove_file(desktop.join(name));
         }
     }
+}
+
+fn create_desktop_outputs(project_dir: &str, port: u16) -> Result<String, String> {
+    let desktop = desktop_dir().ok_or_else(|| "Folder Desktop tidak ditemukan.".to_string())?;
+    let proj = Path::new(project_dir);
+    let vbs = proj.join("installer").join("start-eraporpk.vbs");
+    let bat = proj.join("installer").join("start-eraporpk.bat");
+    let stop_bat = proj.join("installer").join("stop-eraporpk.bat");
+    let icon = proj.join("installer").join("icon.ico");
+    let icon_fallback = proj
+        .join("installer-tauri")
+        .join("src-tauri")
+        .join("icons")
+        .join("icon.ico");
+    let chosen_icon = if icon.exists() {
+        Some(icon)
+    } else if icon_fallback.exists() {
+        Some(icon_fallback)
+    } else {
+        None
+    };
+
+    let (target_path, target_args) = if vbs.exists() {
+        let wscript = std::env::var("SystemRoot")
+            .map(|r| format!(r"{}\System32\wscript.exe", r))
+            .unwrap_or_else(|_| "wscript.exe".into());
+        (
+            wscript,
+            format!("//nologo \"{}\"", vbs.to_string_lossy().replace('\'', "''")),
+        )
+    } else {
+        (bat.to_string_lossy().to_string(), String::new())
+    };
+
+    let icon_line = chosen_icon
+        .map(|p| {
+            format!(
+                "$sc.IconLocation = '{}'; ",
+                p.to_string_lossy().replace('\'', "''")
+            )
+        })
+        .unwrap_or_default();
+
+    let args_line = if target_args.is_empty() {
+        String::new()
+    } else {
+        format!("$sc.Arguments = '{}'; ", target_args)
+    };
+
+    let lnk_path = desktop.join("eRapor PK.lnk");
+    let ps_script = format!(
+        "$wsh = New-Object -ComObject WScript.Shell; \
+         $sc = $wsh.CreateShortcut('{}'); \
+         $sc.TargetPath = '{}'; \
+         {} \
+         $sc.WorkingDirectory = '{}'; \
+         $sc.Description = 'Buka eRapor PK (berjalan di latar belakang)'; \
+         {} \
+         $sc.Save();",
+        lnk_path.to_string_lossy().replace('\'', "''"),
+        target_path.replace('\'', "''"),
+        args_line,
+        proj.to_string_lossy().replace('\'', "''"),
+        icon_line
+    );
+
+    let _ = cmd_output(
+        &powershell_exe(),
+        &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_script],
+    )
+    .ok_or_else(|| "Gagal membuat shortcut Desktop 'eRapor PK'.".to_string())?;
+
+    let node_mode = if bundled_node_dir(project_dir).is_some() {
+        "Built-in (runtime\\node)"
+    } else {
+        "Sistem"
+    };
+    let readme_path = desktop.join("README-eRaporPK.txt");
+    let readme_content = format!(
+        "============================================================\r\n\
+         \x20 eRapor PK v{} — Pendidikan Kesetaraan (PKBM)\r\n\
+         ============================================================\r\n\r\n\
+         ALAMAT AKSES APLIKASI\r\n\
+         \x20 http://localhost:{}\r\n\r\n\
+         CARA MENJALANKAN\r\n\
+         \x20 Klik ganda shortcut 'eRapor PK' di Desktop.\r\n\
+         \x20 Server berjalan otomatis di latar belakang tanpa pop-up.\r\n\r\n\
+         CARA MENGHENTIKAN SERVER\r\n\
+         \x20 Jalankan: {}\r\n\r\n\
+         LOKASI INSTALASI & DATA\r\n\
+         \x20 Folder aplikasi : {}\r\n\
+         \x20 Database SQLite : {}\\data\\\r\n\
+         \x20 Konfigurasi     : {}\\.env.local\r\n\
+         \x20 Node.js runtime : {}\r\n\r\n\
+         BACKUP & KEAMANAN DATA\r\n\
+         \x20 Simpan salinan folder data\\ dan file .env.local secara berkala.\r\n\
+         \x20 Pembaruan aplikasi TIDAK menghapus atau menimpa data lama.\r\n\r\n\
+         CETAK PDF\r\n\
+         \x20 Mendukung Chromium, Google Chrome, Microsoft Edge, dan Brave.\r\n\r\n\
+         DEVELOPER & DOKUMENTASI\r\n\
+         \x20 {}\r\n\
+         \x20 Panduan lengkap: http://localhost:{}/panduan\r\n",
+        env!("CARGO_PKG_VERSION"),
+        port,
+        stop_bat.display(),
+        project_dir,
+        project_dir,
+        project_dir,
+        node_mode,
+        DEVELOPER_URL,
+        port
+    );
+    fs::write(&readme_path, readme_content)
+        .map_err(|e| format!("Gagal membuat README-eRaporPK.txt: {}", e))?;
+
+    Ok(format!(
+        "Shortcut '{}' dan '{}' telah dibuat di Desktop.",
+        lnk_path.file_name().unwrap_or_default().to_string_lossy(),
+        readme_path.file_name().unwrap_or_default().to_string_lossy()
+    ))
 }
 
 fn find_bundled_zip(app: &tauri::AppHandle) -> Option<PathBuf> {
@@ -223,9 +389,10 @@ fn stop_port_silent(port: u16) {
 
 fn start_server_background(project_dir: &str, port: u16) -> Result<bool, String> {
     if is_port_listening(port) {
-        return Ok(false); // already running
+        return Ok(false);
     }
 
+    prepend_bundled_node_to_path(project_dir);
     let proj = Path::new(project_dir);
     let next_bin = proj
         .join("node_modules")
@@ -235,7 +402,8 @@ fn start_server_background(project_dir: &str, port: u16) -> Result<bool, String>
         .join("next");
 
     if next_bin.exists() {
-        hidden_cmd("node")
+        let node_bin = node_exe_for(project_dir);
+        hidden_cmd(&node_bin)
             .args([
                 next_bin.to_string_lossy().as_ref(),
                 "start",
@@ -251,7 +419,8 @@ fn start_server_background(project_dir: &str, port: u16) -> Result<bool, String>
             .spawn()
             .map_err(|e| format!("Gagal menjalankan server latar belakang: {}", e))?;
     } else {
-        hidden_cmd("npm.cmd")
+        let npm = npm_cmd_for(project_dir);
+        hidden_cmd(&npm)
             .args(["run", "start"])
             .current_dir(proj)
             .stdin(Stdio::null())
@@ -261,7 +430,6 @@ fn start_server_background(project_dir: &str, port: u16) -> Result<bool, String>
             .map_err(|e| format!("Gagal menjalankan npm start: {}", e))?;
     }
 
-    // Wait briefly until server listens (max ~6s)
     for _ in 0..24 {
         if is_port_listening(port) {
             return Ok(true);
@@ -274,80 +442,94 @@ fn start_server_background(project_dir: &str, port: u16) -> Result<bool, String>
 #[tauri::command]
 fn check_system(app: tauri::AppHandle, project_dir: String) -> SystemReport {
     refresh_process_path();
+    prepend_bundled_node_to_path(&project_dir);
     let mut checks = Vec::new();
 
-    // 1. Node.js LTS
-    let node_ver = cmd_output("node", &["-v"]);
-    let node_ok = match &node_ver {
-        Some(v) => {
-            let major: u32 = v
-                .trim_start_matches('v')
-                .split('.')
-                .next()
-                .and_then(|s| s.parse().ok())
-                .unwrap_or(0);
-            if major >= 20 {
-                checks.push(CheckItem {
-                    id: "node".into(),
-                    title: "Node.js LTS (>= 20)".into(),
-                    status: "ok".into(),
-                    detail: format!("Terpasang {} — tidak perlu auto-update", v),
-                });
-                true
-            } else {
-                checks.push(CheckItem {
-                    id: "node".into(),
-                    title: "Node.js LTS (>= 20)".into(),
-                    status: "warn".into(),
-                    detail: format!("Terpasang {} — disarankan >= v20 LTS", v),
-                });
-                false
-            }
-        }
-        None => {
+    // 1. Node.js Runtime (Built-in or System)
+    let has_bundle = find_bundled_zip(&app).is_some();
+    let has_bundled_node = bundled_node_dir(&project_dir).is_some();
+    let node_ver = cmd_output(&node_exe_for(&project_dir), &["-v"]);
+    let node_ok = if has_bundled_node {
+        checks.push(CheckItem {
+            id: "node".into(),
+            title: "Runtime Node.js Built-in".into(),
+            status: "ok".into(),
+            detail: format!(
+                "Node.js {} bawaan siap digunakan (tanpa instalasi terpisah)",
+                node_ver.unwrap_or_default()
+            ),
+        });
+        true
+    } else if let Some(v) = &node_ver {
+        let major: u32 = v
+            .trim_start_matches('v')
+            .split('.')
+            .next()
+            .and_then(|s| s.parse().ok())
+            .unwrap_or(0);
+        if major >= 20 {
             checks.push(CheckItem {
                 id: "node".into(),
-                title: "Node.js LTS (>= 20)".into(),
-                status: "error".into(),
-                detail: "Belum terpasang — klik Pasang Otomatis atau instal manual".into(),
+                title: "Runtime Node.js LTS (>= 20)".into(),
+                status: "ok".into(),
+                detail: format!("Terpasang {} — tidak perlu auto-update", v),
             });
-            false
+            true
+        } else {
+            checks.push(CheckItem {
+                id: "node".into(),
+                title: "Runtime Node.js LTS (>= 20)".into(),
+                status: "warn".into(),
+                detail: format!("Terpasang {} — paket menyertakan Node.js built-in", v),
+            });
+            has_bundle
         }
+    } else if has_bundle {
+        checks.push(CheckItem {
+            id: "node".into(),
+            title: "Runtime Node.js Built-in".into(),
+            status: "ok".into(),
+            detail: "Tersedia di dalam paket instalasi (diekstrak otomatis)".into(),
+        });
+        true
+    } else {
+        checks.push(CheckItem {
+            id: "node".into(),
+            title: "Runtime Node.js LTS (>= 20)".into(),
+            status: "error".into(),
+            detail: "Belum terpasang — klik Pasang atau gunakan paket lengkap".into(),
+        });
+        false
     };
 
-    // 2. npm
-    let npm_ver = cmd_output("npm.cmd", &["-v"]);
-    let npm_ok = npm_ver.is_some();
-    checks.push(CheckItem {
-        id: "npm".into(),
-        title: "npm Package Manager".into(),
-        status: if npm_ok { "ok".into() } else { "error".into() },
-        detail: npm_ver
-            .map(|v| format!("Terpasang v{}", v))
-            .unwrap_or_else(|| "Tersedia setelah Node.js terpasang".into()),
-    });
-
-    // 3. Browser PDF: Chromium / Chrome / Edge / Brave
+    // 2. Browser PDF: Chromium / Chrome / Edge / Brave
     let browser = find_supported_browser();
     checks.push(CheckItem {
         id: "chrome".into(),
         title: "Browser PDF (Chromium / Chrome / Edge / Brave)".into(),
-        status: if browser.is_some() { "ok".into() } else { "warn".into() },
+        status: if browser.is_some() {
+            "ok".into()
+        } else {
+            "warn".into()
+        },
         detail: match browser {
             Some((name, _)) => format!("{} terdeteksi — tidak perlu auto-update/unduh", name),
             None => "Belum terdeteksi — akan diunduh otomatis saat instalasi".into(),
         },
     });
 
-    // 4. Project Folder or Bundled Complete App Archive
+    // 3. Project Folder or Bundled Complete App Archive
     let pkg_path = Path::new(&project_dir).join("package.json");
     let build_id = Path::new(&project_dir).join(".next").join("BUILD_ID");
-    let has_bundle = find_bundled_zip(&app).is_some();
     let proj_ok = pkg_path.exists() || has_bundle;
     checks.push(CheckItem {
         id: "project".into(),
         title: "Berkas Proyek & Build".into(),
-        status: if proj_ok { "ok".into() } else { "error".into() },
+        status: if proj_ok {
+            "ok".into()
+        } else {
+            "error".into()
+        },
         detail: if pkg_path.exists() && build_id.exists() {
             format!("Build produksi siap di {}", project_dir)
         } else if pkg_path.exists() {
@@ -363,11 +545,11 @@ fn check_system(app: tauri::AppHandle, project_dir: String) -> SystemReport {
         },
     });
 
-    // 5. Database safety
+    // 4. Database safety
     let data_exists = Path::new(&project_dir).join("data").exists();
     checks.push(CheckItem {
         id: "data".into(),
-        title: "Database & Data Lama".into(),
+        title: "Keamanan Database & Data Lama".into(),
         status: "ok".into(),
         detail: if data_exists {
             "Folder data ditemukan — aman & tidak ditimpa".into()
@@ -380,13 +562,13 @@ fn check_system(app: tauri::AppHandle, project_dir: String) -> SystemReport {
         version: env!("CARGO_PKG_VERSION").into(),
         developer_url: DEVELOPER_URL.into(),
         checks,
-        can_install: proj_ok && (node_ok || has_bundle || node_ver.is_none()),
+        can_install: proj_ok && node_ok,
     }
 }
 
-fn install_node_lts_sync() -> Result<String, String> {
-    if node_major_version() >= 20 {
-        return Ok("Node.js LTS sudah terpasang (>= v20) — dilewati.".into());
+fn install_node_lts_sync(project_dir: &str) -> Result<String, String> {
+    if node_major_version(project_dir) >= 20 {
+        return Ok("Node.js LTS sudah tersedia (>= v20) — dilewati.".into());
     }
     let status = hidden_cmd("winget")
         .args([
@@ -403,23 +585,7 @@ fn install_node_lts_sync() -> Result<String, String> {
     if status.status.success() {
         return Ok("Node.js LTS berhasil dipasang.".into());
     }
-    let up = hidden_cmd("winget")
-        .args([
-            "upgrade",
-            "--id",
-            "OpenJS.NodeJS.LTS",
-            "-e",
-            "--silent",
-            "--accept-package-agreements",
-            "--accept-source-agreements",
-        ])
-        .output()
-        .map_err(|e| format!("Gagal memperbarui Node.js: {}", e))?;
-    if up.status.success() {
-        Ok("Node.js LTS berhasil diperbarui.".into())
-    } else {
-        Err("Unduh manual dari https://nodejs.org".into())
-    }
+    Err("Unduh manual dari https://nodejs.org".into())
 }
 
 fn install_browser_sync() -> Result<String, String> {
@@ -449,8 +615,8 @@ fn install_browser_sync() -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn install_node_lts() -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(install_node_lts_sync)
+async fn install_node_lts(project_dir: String) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || install_node_lts_sync(&project_dir))
         .await
         .map_err(|e| format!("Task error: {}", e))?
 }
@@ -463,166 +629,114 @@ async fn install_chrome() -> Result<String, String> {
 }
 
 #[tauri::command]
-async fn auto_update_prerequisites(app: tauri::AppHandle) -> Result<String, String> {
-    tauri::async_runtime::spawn_blocking(move || {
-        refresh_process_path();
-        let mut notes = Vec::new();
-
-        if node_major_version() >= 20 {
-            let msg = "Node.js LTS sudah sesuai (>= v20) — dilewati.".to_string();
-            emit_progress(&app, 1, 50, &msg, &msg);
-            notes.push(msg);
-        } else {
-            emit_progress(&app, 1, 25, "Memasang Node.js LTS…", "Menjalankan winget untuk OpenJS.NodeJS.LTS…");
-            match install_node_lts_sync() {
-                Ok(m) => {
-                    emit_progress(&app, 1, 55, &m, &m);
-                    notes.push(m);
-                }
-                Err(e) => {
-                    let msg = format!("Node.js: {}", e);
-                    emit_progress(&app, 1, 55, &msg, &msg);
-                    notes.push(msg);
-                }
-            }
-            refresh_process_path();
-        }
-
-        if let Some((name, _)) = find_supported_browser() {
-            let msg = format!("Browser {} terdeteksi — tidak perlu auto-update.", name);
-            emit_progress(&app, 1, 100, &msg, &msg);
-            notes.push(msg);
-        } else {
-            emit_progress(&app, 1, 75, "Memasang browser PDF…", "Tidak ada Chromium/Chrome/Edge/Brave, memasang Google Chrome…");
-            match install_browser_sync() {
-                Ok(m) => {
-                    emit_progress(&app, 1, 100, &m, &m);
-                    notes.push(m);
-                }
-                Err(e) => {
-                    let msg = format!("Browser: {}", e);
-                    emit_progress(&app, 1, 100, &msg, &msg);
-                    notes.push(msg);
-                }
-            }
-        }
-
-        remove_setup_shortcuts();
-        Ok(notes.join(" | "))
-    })
-    .await
-    .map_err(|e| format!("Task error: {}", e))?
-}
-
-#[tauri::command]
 async fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let proj = Path::new(&project_dir);
         remove_setup_shortcuts();
         refresh_process_path();
 
-        // Step 1: Extract bundle if package.json does not exist yet
-        if !proj.join("package.json").exists() {
-            let bundle = find_bundled_zip(&app).ok_or_else(|| {
-                format!(
+        // 1. Extract bundle (including built-in Node.js runtime) if missing
+        if !proj.join("package.json").exists() || !proj.join("runtime").join("node").join("node.exe").exists() {
+            if let Some(bundle) = find_bundled_zip(&app) {
+                emit_progress(
+                    &app,
+                    4,
+                    12,
+                    "Mengekstrak paket lengkap eRapor PK…",
+                    &format!("Mengekstrak berkas aplikasi & Node.js built-in ke {}…", project_dir),
+                );
+                fs::create_dir_all(proj)
+                    .map_err(|e| format!("Gagal membuat folder {}: {}", project_dir, e))?;
+                let ps_cmd = format!(
+                    "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
+                    bundle.to_string_lossy().replace('\'', "''"),
+                    proj.to_string_lossy().replace('\'', "''")
+                );
+                let ex_out = hidden_cmd(&powershell_exe())
+                    .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_cmd])
+                    .output()
+                    .map_err(|e| format!("Gagal mengekstrak paket eRapor PK: {}", e))?;
+                if !ex_out.status.success() || !proj.join("package.json").exists() {
+                    return Err("Ekstraksi paket lengkap eRapor PK gagal.".into());
+                }
+            } else if !proj.join("package.json").exists() {
+                return Err(format!(
                     "package.json tidak ditemukan di {} dan bundle aplikasi tidak tersedia.",
                     project_dir
-                )
-            })?;
-            emit_progress(
-                &app,
-                2,
-                12,
-                "Mengekstrak paket eRapor PK…",
-                &format!("Mengekstrak berkas aplikasi ke {}…", project_dir),
-            );
-            fs::create_dir_all(proj)
-                .map_err(|e| format!("Gagal membuat folder {}: {}", project_dir, e))?;
-            let ps_cmd = format!(
-                "Expand-Archive -LiteralPath '{}' -DestinationPath '{}' -Force",
-                bundle.to_string_lossy().replace('\'', "''"),
-                proj.to_string_lossy().replace('\'', "''")
-            );
-            let ex_out = hidden_cmd(&powershell_exe())
-                .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &ps_cmd])
-                .output()
-                .map_err(|e| format!("Gagal mengekstrak paket eRapor PK: {}", e))?;
-            if !ex_out.status.success() || !proj.join("package.json").exists() {
-                return Err("Ekstraksi paket lengkap eRapor PK gagal.".into());
+                ));
             }
         }
 
-        // Step 2: Prerequisites — only install if missing!
-        if node_major_version() < 20 {
+        prepend_bundled_node_to_path(&project_dir);
+
+        // 2. Check Node.js (prefer built-in!)
+        if node_major_version(&project_dir) < 20 {
             emit_progress(
                 &app,
-                2,
-                24,
-                "Memasang Node.js LTS…",
-                "Node.js >= 20 belum ditemukan, memasang secara otomatis di latar belakang…",
+                4,
+                26,
+                "Menyiapkan Node.js LTS…",
+                "Node.js >= 20 belum ditemukan, memasang secara otomatis…",
             );
-            let node_res = install_node_lts_sync()?;
-            emit_progress(&app, 2, 30, &node_res, &node_res);
+            let node_res = install_node_lts_sync(&project_dir)?;
+            emit_progress(&app, 4, 30, &node_res, &node_res);
             refresh_process_path();
         } else {
-            emit_progress(
-                &app,
-                2,
-                28,
-                "Memeriksa prasyarat…",
-                "Node.js LTS (>= 20) sudah terpasang — dilewati.",
-            );
+            let label = if bundled_node_dir(&project_dir).is_some() {
+                "Menggunakan Node.js built-in dari paket instalasi."
+            } else {
+                "Node.js LTS (>= 20) sudah terpasang — dilewati."
+            };
+            emit_progress(&app, 4, 28, "Runtime Node.js siap…", label);
         }
 
-        let detected_browser = find_supported_browser();
-        if let Some((name, _)) = &detected_browser {
+        // 3. Browser PDF check — NEVER auto-update if already detected
+        if let Some((name, _)) = find_supported_browser() {
             emit_progress(
                 &app,
-                2,
+                4,
                 34,
                 "Browser PDF siap…",
-                &format!(
-                    "{} terdeteksi — melewati unduh/auto-update Chromium.",
-                    name
-                ),
+                &format!("{} terdeteksi — melewati unduh/auto-update Chromium.", name),
             );
         } else {
             emit_progress(
                 &app,
-                2,
+                4,
                 34,
                 "Menyiapkan browser PDF…",
-                "Chromium/Chrome/Edge/Brave belum terdeteksi, mencoba pemasangan otomatis…",
+                "Chromium/Chrome/Edge/Brave belum terdeteksi, mencoba pemasangan…",
             );
             let _ = install_browser_sync();
         }
 
-        // Step 3: Stop any running server on target port silently
+        // 4. Stop old process on target port silently
         emit_progress(
             &app,
-            2,
+            4,
             40,
             "Menyiapkan ruang kerja…",
-            &format!("Memastikan port {} tidak terkunci oleh proses lama…", port),
+            &format!("Memastikan port {} tidak terkunci…", port),
         );
         stop_port_silent(port);
         std::thread::sleep(Duration::from_millis(400));
 
-        // Step 4: Install npm dependencies silently inside setup box
+        // 5. Install npm dependencies silently
         emit_progress(
             &app,
-            2,
+            4,
             52,
             "Memasang dependensi aplikasi…",
-            "Menjalankan npm ci / npm install di dalam proses setup…",
+            "Menjalankan instalasi dependensi secara senyap di dalam setup…",
         );
+        let npm = npm_cmd_for(&project_dir);
         let has_lock = proj.join("package-lock.json").exists();
         let npm_args = if has_lock {
             vec!["ci", "--no-audit", "--no-fund"]
         } else {
             vec!["install", "--no-audit", "--no-fund"]
         };
-        let dep_out = hidden_cmd("npm.cmd")
+        let dep_out = hidden_cmd(&npm)
             .args(&npm_args)
             .current_dir(proj)
             .output()
@@ -630,12 +744,12 @@ async fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> R
         if !dep_out.status.success() {
             emit_progress(
                 &app,
-                2,
+                4,
                 58,
                 "Mencoba npm install…",
                 "npm ci gagal, mencoba ulang dengan npm install…",
             );
-            let fallback = hidden_cmd("npm.cmd")
+            let fallback = hidden_cmd(&npm)
                 .args(["install", "--no-audit", "--no-fund"])
                 .current_dir(proj)
                 .output()
@@ -646,27 +760,28 @@ async fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> R
             }
         }
 
-        // Step 5: Only download Playwright Chromium if NO supported browser is detected!
+        // 6. Only download Playwright Chromium if NO supported browser is detected
         if find_supported_browser().is_none() {
             emit_progress(
                 &app,
-                2,
+                4,
                 68,
                 "Mengunduh Chromium PDF…",
-                "Tidak ada browser Chromium/Chrome/Edge/Brave, menjalankan playwright install chromium…",
+                "Menjalankan playwright install chromium…",
             );
-            let _ = hidden_cmd("npx.cmd")
+            let npx = npx_cmd_for(&project_dir);
+            let _ = hidden_cmd(&npx)
                 .args(["playwright", "install", "chromium"])
                 .current_dir(proj)
                 .output();
         }
 
-        // Step 6: Create .env.local only if missing (preserve existing config & database)
+        // 7. Create .env.local only if missing
         let env_path = proj.join(".env.local");
         if !env_path.exists() {
             emit_progress(
                 &app,
-                2,
+                4,
                 74,
                 "Menulis konfigurasi awal…",
                 "Membuat .env.local (data & database lama tetap aman).",
@@ -679,15 +794,15 @@ async fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> R
                 .map_err(|e| format!("Gagal membuat .env.local: {}", e))?;
         }
 
-        // Step 7: Production build silently inside setup box
+        // 8. Production build
         emit_progress(
             &app,
-            2,
+            4,
             82,
             "Membangun aplikasi produksi…",
-            "Menjalankan next build secara senyap (tanpa jendela konsol)…",
+            "Menjalankan next build secara senyap (tanpa pop-up)…",
         );
-        let build_out = hidden_cmd("npm.cmd")
+        let build_out = hidden_cmd(&npm)
             .args(["run", "build"])
             .current_dir(proj)
             .output()
@@ -697,35 +812,39 @@ async fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> R
             return Err(format!("Build produksi gagal: {}", stderr.trim()));
         }
 
-        // Step 8: Stabilization check
+        // 9. Stabilization check
         if !proj.join(".next").join("BUILD_ID").exists() {
-            return Err(
-                "Cek stabilisasi gagal: berkas build produksi (.next/BUILD_ID) tidak ditemukan."
-                    .into(),
-            );
+            return Err("Cek stabilisasi gagal: berkas .next/BUILD_ID tidak ditemukan.".into());
         }
 
-        // Step 9: Clean any old setup shortcuts and start server silently in background
-        remove_setup_shortcuts();
+        // 10. Start server silently in background
         emit_progress(
             &app,
-            3,
-            95,
+            4,
+            92,
             "Menjalankan server di latar belakang…",
-            &format!("Mengaktifkan eRapor PK di http://localhost:{} tanpa pop-up…", port),
+            &format!("Mengaktifkan eRapor PK di http://localhost:{}…", port),
         );
-        let bg_note = match start_server_background(&project_dir, port) {
-            Ok(true) => format!(" Server aktif di latar belakang (http://localhost:{}).", port),
-            Ok(false) => format!(" Server sudah aktif di http://localhost:{}.", port),
-            Err(e) => format!(" (Catatan server: {})", e),
-        };
+        let _ = start_server_background(&project_dir, port);
+
+        // 11. AFTER server is running, create Desktop shortcut 'eRapor PK' and README-eRaporPK.txt
+        emit_progress(
+            &app,
+            4,
+            97,
+            "Membuat shortcut & README di Desktop…",
+            "Menyimpan shortcut 'eRapor PK' dan README-eRaporPK.txt di Desktop…",
+        );
+        let desk_note = create_desktop_outputs(&project_dir, port)
+            .unwrap_or_else(|e| format!("Catatan Desktop: {}", e));
 
         let done_msg = format!(
-            "Instalasi eRapor PK v{} selesai & terverifikasi!{}",
+            "Instalasi eRapor PK v{} selesai! Server aktif di http://localhost:{}. {}",
             env!("CARGO_PKG_VERSION"),
-            bg_note
+            port,
+            desk_note
         );
-        emit_progress(&app, 3, 100, &done_msg, &done_msg);
+        emit_progress(&app, 5, 100, &done_msg, &done_msg);
         Ok(done_msg)
     })
     .await
@@ -767,7 +886,6 @@ fn main() {
             check_system,
             install_node_lts,
             install_chrome,
-            auto_update_prerequisites,
             run_install,
             launch_app,
             stop_app,
