@@ -794,22 +794,32 @@ async fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> R
                 .map_err(|e| format!("Gagal membuat .env.local: {}", e))?;
         }
 
-        // 8. Production build
-        emit_progress(
-            &app,
-            4,
-            82,
-            "Membangun aplikasi produksi…",
-            "Menjalankan next build secara senyap (tanpa pop-up)…",
-        );
-        let build_out = hidden_cmd(&npm)
-            .args(["run", "build"])
-            .current_dir(proj)
-            .output()
-            .map_err(|e| format!("Gagal menjalankan next build: {}", e))?;
-        if !build_out.status.success() {
-            let stderr = String::from_utf8_lossy(&build_out.stderr);
-            return Err(format!("Build produksi gagal: {}", stderr.trim()));
+        // 8. Production build (skip if pre-built .next/BUILD_ID already came from the unified bundle)
+        if !proj.join(".next").join("BUILD_ID").exists() {
+            emit_progress(
+                &app,
+                4,
+                82,
+                "Membangun aplikasi produksi…",
+                "Menjalankan next build secara senyap (tanpa pop-up)…",
+            );
+            let build_out = hidden_cmd(&npm)
+                .args(["run", "build"])
+                .current_dir(proj)
+                .output()
+                .map_err(|e| format!("Gagal menjalankan next build: {}", e))?;
+            if !build_out.status.success() {
+                let stderr = String::from_utf8_lossy(&build_out.stderr);
+                return Err(format!("Build produksi gagal: {}", stderr.trim()));
+            }
+        } else {
+            emit_progress(
+                &app,
+                4,
+                85,
+                "Build produksi sudah siap…",
+                "Menggunakan .next/BUILD_ID dari paket lengkap (tanpa build ulang).",
+            );
         }
 
         // 9. Stabilization check

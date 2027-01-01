@@ -2,6 +2,15 @@
 
 Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
 
+## [1.1.5] — 2027-01-02
+
+Penyatuan **1 Build Lengkap & Setup** (**eRapor PK v1.1.5**):
+
+### Diperbarui & Disatukan
+- **1 build lengkap siap pasang:** menyatukan hasil build produksi (`.next/` tanpa cache), kode aplikasi, runtime **Node.js built-in (`runtime/node/`)**, launcher latar belakang tanpa pop-up, logo baru, dan wizard setup 5 langkah ke dalam satu paket **`eRaporPK-Setup-v1.1.5.exe`** & **`eRaporPK-Full-v1.1.5.zip`**.
+- **Instalasi lebih cepat:** jika `.next/BUILD_ID` sudah tersedia dari paket lengkap, installer langsung melewati proses `next build` ulang yang memakan waktu (tetap dapat dipaksa build ulang dengan `-ForceRebuild`).
+- **Pembersihan artefak setup lama:** menghapus file installer versi lama (`1.1.2`/`1.1.4`) dari `installer/dist/` agar hanya tersisa 1 versi setup terbaru.
+
 ## [1.1.4] — 2027-01-02
 
 Pembaruan besar installer Windows **v1.1.4** dengan wizard profesional selaras desain halaman login, runtime Node.js bawaan, dan shortcut/panduan Desktop otomatis pasca-instalasi:

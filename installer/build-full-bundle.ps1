@@ -1,6 +1,7 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 param(
-  [switch]$NoBundleNode
+  [switch]$NoBundleNode,
+  [switch]$SkipBuild
 )
 
 $ErrorActionPreference = "Stop"
@@ -25,8 +26,27 @@ Write-Host "========================================" -ForegroundColor Cyan
 Write-Host "  Build Paket Lengkap eRapor PK v$AppVersion" -ForegroundColor Cyan
 Write-Host "========================================" -ForegroundColor Cyan
 
-# 1. Salin seluruh file aplikasi (kecuali node_modules, .next, data, .git, dist, debug.log)
-Write-Host "`n[1/4] Menyiapkan berkas aplikasi..." -ForegroundColor Yellow
+# Pastikan build produksi (.next) terbaru tersedia untuk digabung ke 1 paket lengkap
+$nextDir = Join-Path $ProjectRoot ".next"
+$buildIdFile = Join-Path $nextDir "BUILD_ID"
+if (-not $SkipBuild -and (-not (Test-Path $buildIdFile))) {
+  Write-Host "`n[0/4] Membangun aplikasi produksi (next build)..." -ForegroundColor Yellow
+  Push-Location $ProjectRoot
+  & npm.cmd run build
+  Pop-Location
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path $buildIdFile)) {
+    Write-Error "Build produksi gagal — .next\BUILD_ID tidak ditemukan."
+    exit 1
+  }
+}
+
+# Bersihkan artefak versi lama di installer/dist agar hanya tersisa 1 versi setup terbaru
+Get-ChildItem -File $DistDir -ErrorAction SilentlyContinue |
+  Where-Object { $_.Name -match '^(eRaporPK-(Full|Setup)|eRapor\.PK\.Setup|eraporpk.*\.sed)' } |
+  Remove-Item -Force -ErrorAction SilentlyContinue
+
+# 1. Salin seluruh file aplikasi + build produksi (.next tanpa cache)
+Write-Host "`n[1/4] Menyiapkan berkas aplikasi & build produksi (.next)..." -ForegroundColor Yellow
 $includeItems = @(
   "src",
   "public",
@@ -49,6 +69,16 @@ foreach ($item in $includeItems) {
   if (Test-Path $srcPath) {
     Copy-Item -Path $srcPath -Destination (Join-Path $StageApp $item) -Recurse -Force
   }
+}
+
+# Gabungkan hasil build produksi .next (tanpa cache, dev, dan junction node_modules) ke dalam paket lengkap
+if (Test-Path $buildIdFile) {
+  $stageNext = Join-Path $StageApp ".next"
+  New-Item -ItemType Directory -Path $stageNext -Force | Out-Null
+  Get-ChildItem -Path $nextDir -Force | Where-Object { $_.Name -notin @("cache", "dev", "node_modules") } | ForEach-Object {
+    Copy-Item -Path $_.FullName -Destination (Join-Path $stageNext $_.Name) -Recurse -Force
+  }
+  Write-Host "  + Build produksi .next disertakan (tanpa cache/dev)." -ForegroundColor Green
 }
 
 # Salin skrip runtime installer saja (tanpa skrip build ulang & tanpa dist/ agar tidak berulang)
@@ -97,6 +127,7 @@ $buildInfo = [ordered]@{
   version = $AppVersion
   builtAt = $BuiltAt
   bundledNode = (-not $NoBundleNode -and (Test-Path (Join-Path $StageApp "runtime\node\node.exe")))
+  prebuiltNext = (Test-Path (Join-Path $StageApp ".next\BUILD_ID"))
 } | ConvertTo-Json
 Set-Content -Path (Join-Path $InstallerDir "build-info.json") -Value $buildInfo -Encoding UTF8
 Set-Content -Path (Join-Path $stageInst "build-info.json") -Value $buildInfo -Encoding UTF8

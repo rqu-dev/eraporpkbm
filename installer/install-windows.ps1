@@ -3,7 +3,8 @@ param(
   [int]$Port = 5000,
   [switch]$SkipChromium,
   [switch]$NoShortcut,
-  [switch]$StartInBackground
+  [switch]$StartInBackground,
+  [switch]$ForceRebuild
 )
 
 $ErrorActionPreference = "Stop"
@@ -119,15 +120,20 @@ if (-not (Test-Path $envFile)) {
   Write-Output "[4/5] .env.local sudah ada, dipertahankan."
 }
 
-# 5. Build produksi
-Write-Output "[5/5] Membangun aplikasi produksi (next build)..."
-& $npmCmd run build
-if ($LASTEXITCODE -ne 0) {
-  Write-Output "ERROR: Build produksi gagal."
-  exit 1
+# 5. Build produksi (lewati bila .next\BUILD_ID sudah disertakan dari paket lengkap)
+$buildIdPath = Join-Path $ProjectRoot ".next\BUILD_ID"
+if (-not $ForceRebuild -and (Test-Path $buildIdPath)) {
+  Write-Output "[5/5] Build produksi (.next\BUILD_ID) sudah tersedia dari paket lengkap — melewati next build ulang."
+} else {
+  Write-Output "[5/5] Membangun aplikasi produksi (next build)..."
+  & $npmCmd run build
+  if ($LASTEXITCODE -ne 0) {
+    Write-Output "ERROR: Build produksi gagal."
+    exit 1
+  }
 }
 
-if (-not (Test-Path (Join-Path $ProjectRoot ".next\BUILD_ID"))) {
+if (-not (Test-Path $buildIdPath)) {
   Write-Output "ERROR: Cek stabilisasi gagal — berkas .next\BUILD_ID tidak ditemukan."
   exit 1
 }

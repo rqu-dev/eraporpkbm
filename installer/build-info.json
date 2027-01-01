@@ -1,6 +1,7 @@
 ﻿{
     "name":  "eRapor PK",
-    "version":  "1.1.4",
-    "builtAt":  "2027-01-02 05:07",
-    "bundledNode":  true
+    "version":  "1.1.5",
+    "builtAt":  "2027-01-02 05:20",
+    "bundledNode":  true,
+    "prebuiltNext":  true
 }

@@ -12,7 +12,7 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $ScriptDir = $PSScriptRoot
 $DeveloperUrl = "https://github.com/rqu-dev/eraporpkbm"
 $BuildMetaFile = Join-Path $ScriptDir "build-info.json"
-$AppVersion = "1.1.4"
+$AppVersion = "1.1.5"
 $BuildStamp = (Get-Date -Format "dd MMM yyyy HH:mm")
 $BundleHasNode = $false
 if (Test-Path $BuildMetaFile) {
