@@ -346,8 +346,50 @@ fn create_desktop_outputs(project_dir: &str, port: u16) -> Result<String, String
     fs::write(&readme_path, readme_content)
         .map_err(|e| format!("Gagal membuat README-eRaporPK.txt: {}", e))?;
 
+    // Daftarkan ke Start Menu dan Windows Apps (Installed Apps) dengan Uninstaller
+    let uninst_ps = proj.join("installer").join("uninstall-eraporpk.ps1");
+    if uninst_ps.exists() {
+        let ps_exe = powershell_exe();
+        let reg_script = format!(
+            "$smDir = Join-Path ([Environment]::GetFolderPath('Programs')) 'eRapor PK'; \
+             if (-not (Test-Path $smDir)) {{ New-Item -ItemType Directory -Path $smDir -Force | Out-Null }}; \
+             $wsh = New-Object -ComObject WScript.Shell; \
+             $scUn = $wsh.CreateShortcut((Join-Path $smDir 'Uninstall eRapor PK.lnk')); \
+             $scUn.TargetPath = '{}'; \
+             $scUn.Arguments = '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File \"{}\"'; \
+             $scUn.WorkingDirectory = '{}'; \
+             $scUn.Description = 'Hapus instalasi eRapor PK'; \
+             $scUn.Save(); \
+             $reg = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\eRaporPK'; \
+             New-Item -Path $reg -Force | Out-Null; \
+             Set-ItemProperty -Path $reg -Name 'DisplayName' -Value 'eRapor PK'; \
+             Set-ItemProperty -Path $reg -Name 'DisplayVersion' -Value '{}'; \
+             Set-ItemProperty -Path $reg -Name 'Publisher' -Value 'rqu-dev (Pendidikan Kesetaraan)'; \
+             Set-ItemProperty -Path $reg -Name 'InstallLocation' -Value '{}'; \
+             Set-ItemProperty -Path $reg -Name 'UninstallString' -Value '\"{}\" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -STA -File \"{}\"'; \
+             Set-ItemProperty -Path $reg -Name 'QuietUninstallString' -Value '\"{}\" -NoProfile -ExecutionPolicy Bypass -File \"{}\" -Silent'; \
+             Set-ItemProperty -Path $reg -Name 'URLInfoAbout' -Value '{}'; \
+             Set-ItemProperty -Path $reg -Name 'NoModify' -Value 1 -Type DWord; \
+             Set-ItemProperty -Path $reg -Name 'NoRepair' -Value 1 -Type DWord;",
+            ps_exe.replace('\'', "''"),
+            uninst_ps.to_string_lossy().replace('\'', "''"),
+            proj.to_string_lossy().replace('\'', "''"),
+            env!("CARGO_PKG_VERSION"),
+            proj.to_string_lossy().replace('\'', "''"),
+            ps_exe.replace('\'', "''"),
+            uninst_ps.to_string_lossy().replace('\'', "''"),
+            ps_exe.replace('\'', "''"),
+            uninst_ps.to_string_lossy().replace('\'', "''"),
+            DEVELOPER_URL
+        );
+        let _ = cmd_output(
+            &ps_exe,
+            &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &reg_script],
+        );
+    }
+
     Ok(format!(
-        "Shortcut '{}' dan '{}' telah dibuat di Desktop.",
+        "Shortcut '{}', '{}', dan Uninstaller Windows Apps telah dibuat.",
         lnk_path.file_name().unwrap_or_default().to_string_lossy(),
         readme_path.file_name().unwrap_or_default().to_string_lossy()
     ))

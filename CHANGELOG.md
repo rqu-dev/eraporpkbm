@@ -2,6 +2,15 @@
 
 Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
 
+## [1.1.7] — 2027-01-02
+
+Penambahan **Uninstaller Windows Apps** & peningkatan UI setup modern HD:
+
+### Ditambahkan & Diperbarui
+- **Uninstaller resmi di Windows Apps & Start Menu:** menambahkan `installer/uninstall-eraporpk.ps1` & `uninstall-eraporpk.cmd`, membuat shortcut Start Menu (`eRapor PK`, `Hentikan eRapor PK`, `Uninstall eRapor PK`), serta mendaftarkan aplikasi di `HKCU\Software\Microsoft\Windows\CurrentVersion\Uninstall\eRaporPK` agar tampil di **Windows Settings → Apps → Installed apps** (tanpa butuh admin UAC).
+- **Opsi simpan data aman saat uninstall:** secara default folder `data\` dan `.env.local` tetap dipertahankan kecuali pengguna mencentang opsi hapus data.
+- **UI setup lebih modern & HD:** mengaktifkan DPI-Awareness (`SetProcessDPIAware`), merender logo pada resolusi tinggi (`128px` + `Zoom`), menambahkan aksen atas gradien biru–toska, tipografi halus (`antialiased`), serta kartu info Uninstaller pada tahap Selesai.
+
 ## [1.1.6] — 2027-01-02
 
 Perbaikan kritis installer setelah ekstraksi & pembaruan versi aplikasi ke **`1.1.6`**:

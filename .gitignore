@@ -8,3 +8,4 @@ playwright-report/
 .opencode/
 .env*
 !.env.example
+installer/

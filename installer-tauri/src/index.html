@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>eRapor PK — Setup Installer v1.1.6</title>
+  <title>eRapor PK — Setup Installer v1.1.7</title>
   <style>
     :root {
       --primary: #005bbf;
@@ -27,7 +27,7 @@
       --err: #b91c1c;
       --err-bg: #fee2e2;
     }
-    * { box-sizing: border-box; font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; }
+    * { box-sizing: border-box; font-family: "Inter", "Segoe UI", system-ui, -apple-system, sans-serif; -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility; }
     html, body {
       height: 100%; margin: 0; color: var(--text); overflow: hidden; user-select: none;
       background-color: var(--bg);
@@ -41,12 +41,17 @@
     }
     .card {
       width: 100%; height: 100%; max-width: 680px;
+      position: relative; overflow: hidden;
       background: var(--card);
-      backdrop-filter: blur(12px);
-      border-radius: 16px;
-      padding: 20px 24px 14px;
-      box-shadow: var(--shadow), 0 0 0 1px var(--ring);
+      backdrop-filter: blur(16px);
+      border-radius: 18px;
+      padding: 24px 26px 14px;
+      box-shadow: 0 24px 60px rgba(9, 30, 93, 0.14), 0 0 0 1px var(--ring);
       display: flex; flex-direction: column;
+    }
+    .card::before {
+      content: ""; position: absolute; top: 0; left: 0; right: 0; height: 4px;
+      background: linear-gradient(90deg, var(--primary) 0%, var(--primary-end) 55%, var(--toska) 100%);
     }
 
     /* Header matching login page */
@@ -241,7 +246,7 @@
             <span>Pendidikan Kesetaraan (Paket A / B / C)</span>
           </div>
         </div>
-        <span class="ver-pill" id="verPill">v1.1.6</span>
+        <span class="ver-pill" id="verPill">v1.1.7</span>
       </header>
 
       <nav class="stepper" aria-label="Tahapan instalasi">
@@ -366,8 +371,8 @@
               <strong>eRapor PK (siap digunakan)</strong>
             </div>
             <div class="done-tile">
-              <small>PANDUAN DESKTOP</small>
-              <strong>README-eRaporPK.txt</strong>
+              <small>PANDUAN &amp; UNINSTALLER</small>
+              <strong>README &amp; Windows Apps</strong>
             </div>
           </div>
           <div class="scroll-box" style="flex:0 1 auto;">
