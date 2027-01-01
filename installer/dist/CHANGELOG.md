@@ -2,6 +2,14 @@
 
 Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
 
+## [1.1.6] — 2027-01-02
+
+Perbaikan kritis installer setelah ekstraksi & pembaruan versi aplikasi ke **`1.1.6`**:
+
+### Diperbaiki
+- **Setup GUI tidak muncul setelah ekstraksi IExpress:** menghapus pemanggilan asinkron `start ""` pada `installer/bootstrap.cmd` dan mengganti quoting ganda pada `-BundleZip` agar PowerShell dijalankan secara sinkron. Dengan demikian IExpress tidak menghapus folder sementara (`IXP*.TMP`) sebelum jendela Setup GUI terbuka.
+- **Sinkronisasi versi aplikasi & installer:** memperbarui versi ke **`v1.1.6`** pada aplikasi (`package.json` / `APP_VERSION`), installer self-extracting EXE, Inno Setup, dan Tauri v2.
+
 ## [1.1.5] — 2027-01-02
 
 Penyatuan **1 Build Lengkap & Setup** (**eRapor PK v1.1.5**):

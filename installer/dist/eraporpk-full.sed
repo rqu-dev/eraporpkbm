@@ -21,11 +21,11 @@ AdminQuietInstCmd=%AdminQuietInstCmd%
 UserQuietInstCmd=%UserQuietInstCmd%
 SourceFiles=SourceFiles
 [Strings]
-InstallPrompt=Pasang Paket Lengkap eRapor PK v1.1.5 (Build 2027-01-02 05:20)?
+InstallPrompt=Pasang Paket Lengkap eRapor PK v1.1.6 (Build 2027-01-02 05:26)?
 DisplayLicense=
 FinishMessage=
-TargetName=D:\eraporpkbm\installer\dist\eRaporPK-Setup-v1.1.5.exe
-FriendlyName=eRapor PK Full Setup v1.1.5
+TargetName=D:\eraporpkbm\installer\dist\eRaporPK-Setup-v1.1.6.exe
+FriendlyName=eRapor PK Full Setup v1.1.6
 AppLaunched=cmd.exe /c bootstrap.cmd
 PostInstallCmd=<None>
 AdminQuietInstCmd=
