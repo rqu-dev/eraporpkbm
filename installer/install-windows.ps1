@@ -31,8 +31,16 @@ if ($major -lt 20) {
   Write-Host "WARNING: Disarankan Node.js >= 20 LTS (terdeteksi $nodeVersion)." -ForegroundColor Yellow
 }
 
-# 2. Pasang dependensi npm
+# 2. Hentikan server aktif pada port agar file node_modules (.node) tidak terkunci
 Write-Host "`n[2/5] Memasang dependensi aplikasi..." -ForegroundColor Yellow
+try {
+  $conns = Get-NetTCPConnection -LocalPort $Port -State Listen -ErrorAction SilentlyContinue
+  foreach ($c in $conns) {
+    Write-Host "Menghentikan proses server lama pada port $Port (PID $($c.OwningProcess))..." -ForegroundColor DarkYellow
+    Stop-Process -Id $c.OwningProcess -Force -ErrorAction SilentlyContinue
+  }
+  if ($conns) { Start-Sleep -Milliseconds 600 }
+} catch {}
 if (Test-Path (Join-Path $ProjectRoot "package-lock.json")) {
   & npm.cmd ci
   if ($LASTEXITCODE -ne 0) {

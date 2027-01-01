@@ -260,6 +260,13 @@ fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> Result<
         }
     }
 
+    // 0b. Stop any running server on target port so Windows doesn't lock next-swc*.node during npm ci
+    let stop_cmd = format!(
+        "for /f \"tokens=5\" %P in ('netstat -ano ^| findstr \":{} \" ^| findstr \"LISTENING\"') do taskkill /PID %P /F",
+        port
+    );
+    let _ = Command::new("cmd.exe").args(["/c", &stop_cmd]).status();
+
     // 1. Install dependencies directly via npm.cmd
     let has_lock = proj.join("package-lock.json").exists();
     let npm_args = if has_lock { vec!["ci"] } else { vec!["install"] };
