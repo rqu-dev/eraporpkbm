@@ -21,6 +21,7 @@ if (Test-Path $BuildMetaFile) {
 
 $candidates = @(
   $DefaultDir,
+  $env:ERAPOR_DEFAULT_DIR,
   (Split-Path -Parent $ScriptDir),
   (Get-Location).Path,
   "D:\eraporpkbm",
