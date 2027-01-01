@@ -21,19 +21,32 @@ Urutan bawaan mapping mengikuti susunan [Lampiran II bagian I, Tabel 27–29 Per
 Delapan dimensi profil lulusan: keimanan dan ketakwaan terhadap Tuhan Yang Maha Esa, kewargaan, penalaran kritis, kreativitas, kolaborasi, kemandirian, kesehatan, komunikasi.
 
 ## Arsitektur aktual
-- Next.js 16 App Router, React 19, TypeScript.
-- CSS design tokens dan Lucide; komponen aksesibel dengan dua tema dan mode sistem.
-- SQLite bawaan Node untuk deployment lokal satu instance.
-- Repository record JSON berversi; relasi dan constraint domain diperiksa dalam transaksi server.
-- Zod untuk validasi input.
-- Sesi opaque dengan hash token di database; kata sandi scrypt.
-- `read-excel-file` / `write-excel-file` untuk XLSX.
-- Playwright Chromium untuk PDF; renderer HTML yang sama dengan pratinjau.
+- **Next.js 16.5.1 (Turbopack) App Router**, **React 19**, **TypeScript 5**.
+- CSS design tokens (`src/app/erapor-ui.css`) dan **Lucide**; komponen aksesibel dengan tema terang/gelap/sistem dan layout mobile-first.
+- **SQLite bawaan Node** (`data/erapor.sqlite`) untuk deployment lokal satu instance — tanpa Redis/service database tambahan.
+- Repository record JSON berversi (`version`, `updatedAt`, `source`); relasi dan constraint domain diperiksa dalam transaksi server.
+- **Zod** untuk validasi input ketat pada seluruh API dan mutasi.
+- Sesi opaque dengan hash token di database (default 8 jam; opsional 30 hari bila `remember: true`), kata sandi **scrypt**.
+- `read-excel-file` / `write-excel-file` / `@e965/xlsx` untuk impor/ekspor XLSX (termasuk Rapor Pendidikan multi-paket & ARKAS).
+- `fflate` untuk ekspor native PowerPoint (`.pptx`) pada modul PBD dan antrean arsip ZIP.
+- **Playwright Chromium** untuk PDF resmi (Rapor, PTS, Leger, Tanda Terima, Piagam, Buku Induk, Surat Aktif, dan Dokumen PBD A4); renderer HTML yang sama dengan pratinjau live.
+- **Keamanan iframe preview:** global `X-Frame-Options: DENY` dan `frame-ancestors 'none'`; khusus rute pratinjau (`/cetak` dan `/api/teaching/:path*`) dioverride menjadi `SAMEORIGIN` / `frame-ancestors 'self'`.
+- **Installer Windows 1-file gabungan (`installer/dist/eRaporPK-Setup-v1.0.0.exe`):** GUI Windows Forms (`setup-gui.ps1`) + bundle `iexpress.exe` bawaan Windows dengan pemeriksaan otomatis Node.js LTS, Google Chrome/Chromium, versi build, dan keamanan folder `data/` serta `.env.local`.
 
 ## Penyesuaian dari rancangan awal
 Rancangan awal PostgreSQL/Prisma dan Tailwind/shadcn diganti SQLite dan CSS komponen untuk menghasilkan instalasi lokal yang langsung dapat dijalankan. Tidak diperlukan Redis atau service database tambahan.
 
-Konsekuensi: belum ada skala multi-instance, antrean persisten dan indeks relasional untuk seluruh field JSON. Target 2.000 warga belajar/20 pengguna belum dibenchmark; jangan mengklaim target tersebut sudah tercapai. Migrasi PostgreSQL tetap menjadi arah jika deployment online/multi-instance dipilih.
+Konsekuensi: belum ada skala multi-instance, antrean persisten penuh dan indeks relasional untuk seluruh field JSON. Target 2.000 warga belajar/20 pengguna belum dibenchmark; jangan mengklaim target tersebut sudah tercapai. Migrasi PostgreSQL tetap menjadi arah jika deployment online/multi-instance dipilih.
+
+## Aplikasi & lingkungan pengembangan yang dibutuhkan
+- **Node.js >= 20 LTS** (disarankan 22 LTS) & **npm** (`npm.cmd` pada Windows PowerShell).
+- **Google Chrome / Chromium** (`npx.cmd playwright install chromium`) untuk cetak PDF server.
+- **Windows 10/11 (64-bit)** dengan `iexpress.exe` bawaan Windows untuk membangun installer `.EXE`, atau Inno Setup (`installer/eRaporPK.iss`) sebagai opsi lanjutan.
+- Perintah verifikasi rutin:
+  - `npm.cmd run typecheck` — validasi TypeScript (`tsc --noEmit`).
+  - `npm.cmd test` — pengujian domain terpisah (`tests/domain.test.ts`).
+  - `npm.cmd run build` — build produksi Next.js Turbopack.
+  - `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\build-exe.ps1` — membangun ulang `eRaporPK-Setup-v1.0.0.exe`.
 
 ## Integritas
 - Tiap record memiliki `id`, `version`, `updatedAt` dan `source`.

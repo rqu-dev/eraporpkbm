@@ -27,10 +27,28 @@ Nama resmi aplikasi: **eRapor PK** · Versi aplikasi: **1.0.0** (mengikuti `pack
 
 UI bukan batas keamanan: seluruh mutasi diverifikasi di server menggunakan autentikasi sesi, otorisasi peran, validasi Zod, dan transaksi SQLite.
 
-## 3. Arsitektur Antarmuka (Mobile-First → Desktop-Expanded)
-- **Identitas visual:** **eRapor PK** (logo PKBM tanpa bingkai berlebih, Navy `#153B68` + Toska `#72E0CF`), dukungan tema terang/gelap, halaman login dengan wallpaper SVG Pendidikan Kesetaraan bergantian pada desktop dan panel navigasi bawah sederhana pada mobile. Footer tahun otomatis (`© 2026–<tahun> eRapor PK`).
+## 3. Arsitektur Antarmuka & Tampilan Login Screen
+- **Identitas visual:** **eRapor PK** (logo PKBM tanpa bingkai berlebih, Navy `#153B68` + Toska `#72E0CF`), dukungan tema terang/gelap, dan footer tahun otomatis (`© 2026–<tahun> eRapor PK`).
+- **Login Screen Desktop (`>= 768px`):** kartu kaca mengambang (*floating glass card*) di atas 4 **wallpaper SVG Pendidikan Kesetaraan** bergantian otomatis setiap 8 detik (*cross-fade* + pemilih tema di sudut kiri bawah), sapaan terpusat **`Selamat datang` / `Silahkan masuk`**, form ringkas (`Username`, `Kata sandi` + `Lupa?`, `PKBM` & `Semester`), tanpa checkbox "Ingat saya" dan tanpa tautan portal siswa.
+- **Login Screen Mobile (`< 768px`):** tata letak bersih, fleksibel, fokus pada form masuk, disertai **panel navigasi bawah** (`Masuk` / `Panduan`).
 - **Pola navigasi ringkas:** Tab bar terpadu (`.stu-tabbar`, `.adm-tabs`, `.rpt-head`), semua form utama (TP/KKTP/AI, Pagu/RKAS, Tambah Pembina Ekskul) memakai **pop-up modal** agar tabel tetap bersih dan mudah dibaca.
 - **Toast notifikasi modern** dengan feedback error bahasa Indonesia yang ramah pengguna.
+
+### Pratinjau Screenshot Halaman
+| Login Screen (Desktop) | Login Screen (Mobile) | Halaman Instalasi & Panduan |
+| --- | --- | --- |
+| ![Login Desktop](screenshots/login-desktop.png) | ![Login Mobile](screenshots/login-mobile.png) | ![Panduan Instalasi](screenshots/panduan-install.png) |
+
+## 3.1 Aplikasi & Prasyarat Sistem yang Dibutuhkan
+| Kebutuhan | Spesifikasi / Peran |
+| --- | --- |
+| **Sistem Operasi** | Windows 10 / 11 (64-bit) untuk installer `.EXE` lokal, atau Linux/macOS via CLI. |
+| **Node.js LTS** | Versi **>= 20 LTS** (disarankan 22 LTS). Otomatis diperiksa dan dapat diunduh/diperbarui melalui `eRaporPK-Setup.exe` (`winget` / `nodejs.org`). |
+| **npm** | Terbawa otomatis bersama Node.js untuk pemasangan dependensi & build. |
+| **Google Chrome / Chromium** | Untuk pratinjau cetak & pembuatan **PDF Playwright** resmi. Dapat diperiksa/diperbarui otomatis dari GUI installer (`winget install Google.Chrome` / `playwright install chromium`). |
+| **Database** | **SQLite bawaan Node** (`data/erapor.sqlite`) — tidak memerlukan server PostgreSQL/MySQL tambahan untuk instalasi tunggal. |
+| **Browser Klien** | Chrome / Edge / Firefox versi terbaru (mendukung tampilan mobile & desktop). |
+| **Opsional** | `winget` (App Installer Windows) untuk unduh/update Node.js & Chrome otomatis; Web Service **Dapodik lokal** (`localhost:5774`) bila sinkronisasi aktif. |
 
 ## 4. Inventaris Modul eRapor PK
 | Modul | Route / Komponen | Status |

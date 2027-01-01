@@ -1,10 +1,28 @@
-# eRaporPK — Pendidikan Kesetaraan
+# eRapor PK — Pendidikan Kesetaraan
 
-Aplikasi Next.js untuk **satu PKBM**, mendukung Paket A/B/C berdasarkan rombel aktif, pendekatan Pembelajaran Mendalam, dan antarmuka terang/gelap/sistem.
+Aplikasi **Next.js 16** terpadu untuk **satu lembaga PKBM**, mendukung **Paket A, B, dan C** berdasarkan rombel aktif, pendekatan Pembelajaran Mendalam, Rapor Pendidikan (PBD → RKT/RKJP → ARKAS), Pusat Cetak 2-Panel Live Preview, serta Installer Windows `.EXE`.
 
-## Jalankan
+## Pratinjau Tampilan
 
-Prasyarat: Node.js >= 22.13, npm, Windows/Linux. Database SQLite dibuat otomatis pada aktivasi.
+| Login Screen (Desktop) | Login Screen (Mobile) | Instalasi & Panduan |
+| --- | --- | --- |
+| ![Login Desktop](docs/screenshots/login-desktop.png) | ![Login Mobile](docs/screenshots/login-mobile.png) | ![Panduan Instalasi](docs/screenshots/panduan-install.png) |
+
+## Aplikasi & Prasyarat yang Dibutuhkan
+
+- **Sistem Operasi:** Windows 10/11 (64-bit) untuk installer `.EXE`, atau Linux/macOS via CLI.
+- **Node.js LTS (>= 20)** & **npm** — dapat diperiksa/diunduh otomatis melalui `eRaporPK-Setup.exe`.
+- **Google Chrome / Chromium** — untuk cetak **PDF Playwright** resmi (`npx.cmd playwright install chromium` atau otomatis via installer).
+- **Database:** SQLite bawaan Node (`data/erapor.sqlite`) — tidak perlu server database tambahan.
+- **Opsional:** `winget` (Windows App Installer) untuk pembaruan otomatis Node.js & Chrome; Web Service Dapodik lokal (`localhost:5774`).
+
+## Instalasi Cepat (Windows `.EXE`)
+
+1. Jalankan **`installer\dist\eRaporPK-Setup-v1.0.0.exe`** (atau **`installer\dist\eRaporPK-Setup.exe`**).
+2. GUI installer otomatis memeriksa **Node.js LTS**, **Google Chrome / Chromium**, folder proyek, dan keamanan database lama (`data/` & `.env.local` tidak ditimpa).
+3. Klik **Pasang / Perbarui eRapor PK**, lalu klik **Buka Aplikasi** (atau shortcut Desktop **`eRapor PK`**).
+
+## Jalankan via Terminal
 
 ```powershell
 npm.cmd install
@@ -12,7 +30,7 @@ npx.cmd playwright install chromium
 npm.cmd run dev
 ```
 
-Buka **http://localhost:5000**, buat akun administrator pertama, lalu lengkapi profil PKBM. Form aktivasi sudah terisi saran default nama `Administrator` dan email `administrator@pkbm.sch.id` — ubah sesuai kebutuhan sebelum disimpan; kata sandi selalu ditentukan sendiri. Tidak ada kata sandi bawaan atau data siswa contoh pada instalasi utama.
+Buka **http://localhost:5000** (panduan lengkap tersedia di **http://localhost:5000/panduan**).
 
 Produksi:
 
@@ -21,61 +39,36 @@ npm.cmd run build
 npm.cmd start
 ```
 
-Di Linux/macOS gunakan `npm`/`npx` tanpa `.cmd`. Untuk mengatur environment, salin `.env.example` menjadi `.env.local`. Aktifkan `COOKIE_SECURE=true` saat memakai HTTPS. Jangan membuka instalasi awal ke jaringan publik sebelum akun administrator dibuat.
+Build ulang installer `.EXE` Windows:
 
-## Fitur tersedia
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\build-exe.ps1
+```
 
-- Login sesi 8 jam, scrypt password hashing, pembatasan percobaan masuk, pengguna aktif/nonaktif dan reset kata sandi oleh admin.
-- Profil lembaga, logo, semester, penandatangan dan pengaturan rapor.
-- Rombel, warga belajar, mapel, kelompok pemberdayaan/keterampilan dan SKK.
-- Hak akses admin, operator, tutor, wali kelas dan kepala PKBM, dukungan peran tambahan serta ganti kata sandi mandiri.
-- CP/TP, kriteria ketercapaian, versi referensi kurikulum terkelola, dan pengalaman memahami–mengaplikasi–merefleksi.
-- Asesmen formatif/sumatif, hasil dan umpan balik; pengolahan sumatif berbobot dengan pembulatan 2 desimal dan trace perhitungan.
-- Nilai akhir, deskripsi, impor XLSX berpratinjau dengan transaksi atomik dan deteksi versi usang.
-- Impor GTK via XLSX (nama, email, peran, NIP, penugasan) tanpa kata sandi, plus penugasan tutor per pasangan rombel-mapel yang unik.
-- Kehadiran, kokurikuler (narasi dan rubrik 8 dimensi profil lulusan), ekstrakurikuler, prestasi, catatan dan keputusan wali kelas.
-- Penerbitan langsung oleh wali kelas yang ditugaskan, admin atau kepala setelah data lengkap, tanpa wajib mengajukan ke kepala. Revisi mempertahankan snapshot lama; warga belajar mengakses hasil melalui `/portal`.
-- Cetak A4/PDF individual dan batch: rapor, sampul, identitas, leger, tanda terima, QR verifikasi checksum snapshot (`/verifikasi`), serta antrean persisten arsip ZIP PDF massal dengan progres dan retry (`/api/jobs`).
-- Analitik visual SVG (perbandingan paket, status penerbitan rapor, distribusi nilai akhir, ringkasan kehadiran) dan antarmuka mobile-first yang compact.
-- Leger nilai terbit dan rekap kehadiran XLSX.
-- Audit dengan pencarian & pagination server (`/api/records`), backup database konsisten dan script pemulihan.
-- Web Service Dapodik langsung: tes koneksi, staging dengan pratinjau diff per-field, sinkronisasi GTK, referensi mapel dan pengiriman nilai rapor terbit.
+## Fitur Utama
 
-## Batas dukungan yang perlu diketahui
-
-**eRaporPK bukan aplikasi e-Rapor resmi pemerintah.** Template kesetaraan masih memerlukan pencocokan dengan panduan resmi dan persetujuan PKBM sebelum penggunaan operasional.
-
-Kontrak baca diperiksa pada layanan Dapodik lokal. Alur kirim nilai memakai Web Service Dapodik dan memerlukan konfirmasi administrator; penerimaan tulisan pada instalasi operasional masih perlu UAT.
-
-PDF langsung dibatasi 100 rapor per request (gunakan antrean **Arsip ZIP PDF massal** untuk batch lebih besar hingga 2.000 rapor). Migrasi PostgreSQL dan benchmark skala multi-instance belum tersedia. Lihat `docs/PRD.md`.
-
-## Penyimpanan
-
-- Database: `data/erapor.sqlite`; bisa diubah melalui `DATABASE_PATH`.
-- SQLite dipilih untuk instalasi lokal tanpa layanan database tambahan. Ini merupakan penyesuaian dari rancangan awal PostgreSQL/Prisma.
-- Satu instance Node/server per database lokal. Jangan letakkan database SQLite di shared network drive.
-- Tidak cocok untuk deployment serverless dengan filesystem sementara. Migrasi PostgreSQL diperlukan untuk skala multi-instance.
-- File logo dan snapshot ikut dalam database; PDF dihasilkan ulang dari snapshot.
+- **Login Screen Modern:** Kartu kaca mengambang di desktop dengan 4 wallpaper SVG Pendidikan Kesetaraan bergantian otomatis, sapaan terpusat (`Selamat datang / Silahkan masuk`), dan tampilan mobile sederhana dengan navigasi bawah.
+- **RBAC & Keamanan:** Admin, Operator, Kepala PKBM, Tutor, dan Wali Kelas; Administrator bersifat *view-only* pada input nilai; hash scrypt; validasi Zod; `X-Frame-Options: SAMEORIGIN` khusus rute `/cetak`.
+- **Akademik & Pembelajaran:** Warga & Rombel (1 tabel terpadu), Mapel & Ekstrakurikuler (otomatis terhubung dengan input wali kelas & tab khusus bagi tutor pembina ekskul), TP terkelompok per **Fase & Tingkat Kelas** (form pop-up), RPP/Modul Ajar (PDF/Word + AI), Media, Jurnal & Presensi.
+- **Status Penilaian & Auto-Selesai Revisi:** Kartu KPI ringkas yang dapat diklik, matriks **Nilai Mapel** berwarna dengan nama singkat, tombol **Selesaikan Semua** otomatis non-aktif ketika selesai, serta penyelesaian revisi otomatis saat periode ditutup.
+- **Analisis & Leger Terpadu:** Penggabungan Analisis Mapel, TP, Deteksi Dini, perbandingan **PTS vs Semester (Δ Tren)**, rekomendasi otomatis, dan **AI Core Executive Decision Brief**.
+- **Pusat Cetak 2-Panel Live Preview:** Pratinjau langsung setinggi 1 halaman penuh dengan penggaris margin drag-and-drop (`PbdMarginRuler`) untuk **Rapor**, **PTS**, **Buku Induk**, **Surat Aktif**, pratinjau penuh **Leger (+ Excel)** & **Tanda Terima**, serta editor template **Piagam** (tema, logo, TTD, upload desain latar).
+- **Rapor Pendidikan (PBD → RKT/RKJP → ARKAS):** Multi-paket & multi-tahun, pagu BOSP terpisah per `(program, year)`, roadmap 3 tahun, guardrail Permendikdasmen No. 8/2025, cetak dokumen **A4 (1.5/1.5)** PDF Playwright & ekspor **PowerPoint (.pptx)** native.
+- **Dapodik & Utilitas:** Staging & commit Web Service Dapodik, verifikasi QR (`/verifikasi`), backup/restore database, dan arsip ZIP PDF massal. *(Rute `/portal` telah dinonaktifkan dan diarahkan ke `/`.)*
 
 ## Pemeriksaan
 
 ```powershell
 npm.cmd run typecheck
 npm.cmd test
-npm.cmd run test:e2e
 npm.cmd run build
-npm.cmd audit
 ```
-
-E2E menggunakan server port 3101, database terpisah dan fixture Web Service.
 
 ## Dokumentasi
 
-- [Dasar arsitektur](docs/DASAR-PENGEMBANGAN.md)
-- [PRD & status implementasi](docs/PRD.md)
-- [Format cetak](docs/FORMAT-CETAK.md)
+- [PRD & Status Implementasi](docs/PRD.md)
+- [Dasar Pengembangan & Arsitektur](docs/DASAR-PENGEMBANGAN.md)
+- [Format Cetak](docs/FORMAT-CETAK.md)
 - [Web Service Dapodik](docs/DAPODIK.md)
-- [Panduan operator & pemulihan](docs/PANDUAN-OPERATOR.md)
-- [Skill proyek](docs/SKILLS.md)
-
-Skill OpenCode terdapat pada `.opencode/skills/`. Tidak diperlukan untuk menjalankan aplikasi.
+- [Panduan Operator](docs/PANDUAN-OPERATOR.md)
+- [Installer Windows](installer/README-WINDOWS.md)
