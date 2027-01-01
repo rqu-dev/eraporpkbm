@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use serde::Serialize;
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 
@@ -65,35 +66,42 @@ fn check_system(project_dir: String) -> SystemReport {
                 id: "node".into(),
                 title: "Node.js LTS (>= 20)".into(),
                 status: "error".into(),
-                detail: "Belum terpasang — klik Unduh / Perbarui".into(),
+                detail: "Belum terpasang — klik Unduh Otomatis".into(),
             });
             false
         }
     };
 
-    // 2. Google Chrome / Chromium
+    // 2. npm
+    let npm_ver = cmd_output("npm.cmd", &["-v"]);
+    let npm_ok = npm_ver.is_some();
+    checks.push(CheckItem {
+        id: "npm".into(),
+        title: "npm Package Manager".into(),
+        status: if npm_ok { "ok".into() } else { "error".into() },
+        detail: npm_ver
+            .map(|v| format!("Terpasang v{}", v))
+            .unwrap_or_else(|| "Tersedia setelah Node.js terpasang".into()),
+    });
+
+    // 3. Google Chrome / Chromium
     let chrome_paths = [
         r"C:\Program Files\Google\Chrome\Application\chrome.exe",
         r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
     ];
     let has_chrome = chrome_paths.iter().any(|p| Path::new(p).exists());
-    if has_chrome {
-        checks.push(CheckItem {
-            id: "chrome".into(),
-            title: "Chrome / Chromium PDF".into(),
-            status: "ok".into(),
-            detail: "Google Chrome terdeteksi — siap cetak PDF".into(),
-        });
-    } else {
-        checks.push(CheckItem {
-            id: "chrome".into(),
-            title: "Chrome / Chromium PDF".into(),
-            status: "warn".into(),
-            detail: "Belum terdeteksi — klik Unduh / Perbarui".into(),
-        });
-    }
+    checks.push(CheckItem {
+        id: "chrome".into(),
+        title: "Chrome / Chromium PDF".into(),
+        status: if has_chrome { "ok".into() } else { "warn".into() },
+        detail: if has_chrome {
+            "Google Chrome terdeteksi — siap cetak PDF".into()
+        } else {
+            "Belum terdeteksi — klik Unduh Otomatis".into()
+        },
+    });
 
-    // 3. Project Folder
+    // 4. Project Folder
     let pkg_path = Path::new(&project_dir).join("package.json");
     let proj_ok = pkg_path.exists();
     checks.push(CheckItem {
@@ -107,7 +115,7 @@ fn check_system(project_dir: String) -> SystemReport {
         },
     });
 
-    // 4. Database safety
+    // 5. Database safety
     let data_exists = Path::new(&project_dir).join("data").exists();
     checks.push(CheckItem {
         id: "data".into(),
@@ -123,7 +131,7 @@ fn check_system(project_dir: String) -> SystemReport {
     SystemReport {
         version: env!("CARGO_PKG_VERSION").into(),
         checks,
-        can_install: proj_ok && node_ok,
+        can_install: proj_ok && node_ok && npm_ok,
     }
 }
 
@@ -141,24 +149,23 @@ fn install_node_lts() -> Result<String, String> {
         .status()
         .map_err(|e| format!("Gagal menjalankan winget: {}", e))?;
     if status.success() {
-        Ok("Node.js LTS berhasil dipasang / diperbarui.".into())
+        return Ok("Node.js LTS berhasil dipasang.".into());
+    }
+    let up = Command::new("winget")
+        .args([
+            "upgrade",
+            "--id",
+            "OpenJS.NodeJS.LTS",
+            "-e",
+            "--accept-package-agreements",
+            "--accept-source-agreements",
+        ])
+        .status()
+        .map_err(|e| format!("Gagal memperbarui Node.js: {}", e))?;
+    if up.success() {
+        Ok("Node.js LTS berhasil diperbarui.".into())
     } else {
-        let up = Command::new("winget")
-            .args([
-                "upgrade",
-                "--id",
-                "OpenJS.NodeJS.LTS",
-                "-e",
-                "--accept-package-agreements",
-                "--accept-source-agreements",
-            ])
-            .status()
-            .map_err(|e| format!("Gagal memperbarui Node.js: {}", e))?;
-        if up.success() {
-            Ok("Node.js LTS berhasil diperbarui.".into())
-        } else {
-            Err("Unduh manual dari https://nodejs.org".into())
-        }
+        Err("Unduh manual dari https://nodejs.org".into())
     }
 }
 
@@ -175,9 +182,7 @@ fn install_chrome() -> Result<String, String> {
         ])
         .status()
         .map_err(|e| format!("Gagal menjalankan winget: {}", e))?;
-    if status.success() {
-        Ok("Google Chrome berhasil dipasang.".into())
-    } else {
+    if !status.success() {
         let _ = Command::new("winget")
             .args([
                 "upgrade",
@@ -188,49 +193,87 @@ fn install_chrome() -> Result<String, String> {
                 "--accept-source-agreements",
             ])
             .status();
-        Ok("Proses pembaruan Google Chrome selesai.".into())
     }
+    Ok("Google Chrome siap digunakan.".into())
 }
 
 #[tauri::command]
 fn run_install(project_dir: String, port: u16) -> Result<String, String> {
-    let script = Path::new(&project_dir)
-        .join("installer")
-        .join("install-windows.ps1");
-    if !script.exists() {
-        return Err("Berkas installer\\install-windows.ps1 tidak ditemukan.".into());
+    let proj = Path::new(&project_dir);
+    if !proj.join("package.json").exists() {
+        return Err("package.json tidak ditemukan di folder proyek.".into());
     }
-    let status = Command::new("powershell.exe")
-        .args([
-            "-NoProfile",
-            "-ExecutionPolicy",
-            "Bypass",
-            "-File",
-            script.to_string_lossy().as_ref(),
-            "-Port",
-            &port.to_string(),
-        ])
-        .current_dir(&project_dir)
+
+    // 1. Install dependencies directly via npm.cmd
+    let has_lock = proj.join("package-lock.json").exists();
+    let npm_args = if has_lock { vec!["ci"] } else { vec!["install"] };
+    let dep_status = Command::new("npm.cmd")
+        .args(&npm_args)
+        .current_dir(proj)
         .status()
-        .map_err(|e| format!("Gagal menjalankan installer: {}", e))?;
-    if status.success() {
-        Ok(format!("Instalasi selesai! Siap di http://localhost:{}", port))
-    } else {
-        Err(format!("Instalasi berhenti dengan kode {:?}", status.code()))
+        .map_err(|e| format!("Gagal menjalankan npm: {}", e))?;
+    if !dep_status.success() {
+        let fallback = Command::new("npm.cmd")
+            .arg("install")
+            .current_dir(proj)
+            .status()
+            .map_err(|e| format!("Gagal npm install: {}", e))?;
+        if !fallback.success() {
+            return Err("Pemasangan dependensi npm gagal.".into());
+        }
     }
+
+    // 2. Install Chromium for Playwright PDF (non-fatal if offline)
+    let _ = Command::new("npx.cmd")
+        .args(["playwright", "install", "chromium"])
+        .current_dir(proj)
+        .status();
+
+    // 3. Create .env.local only if missing (never overwrite user config/data)
+    let env_path = proj.join(".env.local");
+    if !env_path.exists() {
+        let content = format!(
+            "PORT={}\r\nAPP_ORIGIN=http://localhost:{}\r\nERAPOR_PUBLIC_URL=http://localhost:{}\r\n",
+            port, port, port
+        );
+        fs::write(&env_path, content).map_err(|e| format!("Gagal membuat .env.local: {}", e))?;
+    }
+
+    // 4. Production build
+    let build_status = Command::new("npm.cmd")
+        .args(["run", "build"])
+        .current_dir(proj)
+        .status()
+        .map_err(|e| format!("Gagal menjalankan next build: {}", e))?;
+    if !build_status.success() {
+        return Err("Build produksi (next build) gagal.".into());
+    }
+
+    Ok(format!("Instalasi selesai! Siap di http://localhost:{}", port))
 }
 
 #[tauri::command]
-fn launch_app(project_dir: String) -> Result<(), String> {
-    let bat = Path::new(&project_dir)
-        .join("installer")
-        .join("start-eraporpk.bat");
-    Command::new("cmd.exe")
-        .args(["/c", "start", "", bat.to_string_lossy().as_ref()])
+fn launch_app(project_dir: String, port: Option<u16>) -> Result<(), String> {
+    let p = port.unwrap_or(5000);
+    let url = format!("http://localhost:{}", p);
+    Command::new("npm.cmd")
+        .args(["run", "start", "--", "-H", "0.0.0.0", "-p", &p.to_string()])
         .current_dir(&project_dir)
         .spawn()
-        .map_err(|e| format!("Gagal membuka aplikasi: {}", e))?;
+        .map_err(|e| format!("Gagal menjalankan server: {}", e))?;
+    let _ = Command::new("cmd.exe").args(["/c", "start", "", &url]).spawn();
     Ok(())
+}
+
+#[tauri::command]
+fn stop_app(port: Option<u16>) -> Result<String, String> {
+    let p = port.unwrap_or(5000);
+    let cmd = format!(
+        "for /f \"tokens=5\" %P in ('netstat -ano ^| findstr \":{} \" ^| findstr \"LISTENING\"') do taskkill /PID %P /F",
+        p
+    );
+    let _ = Command::new("cmd.exe").args(["/c", &cmd]).status();
+    Ok(format!("Server port {} dihentikan.", p))
 }
 
 fn main() {
@@ -240,7 +283,8 @@ fn main() {
             install_node_lts,
             install_chrome,
             run_install,
-            launch_app
+            launch_app,
+            stop_app
         ])
         .run(tauri::generate_context!())
         .expect("Gagal menjalankan eRapor PK Setup");
