@@ -1,4 +1,4 @@
-#requires -Version 5.1
+﻿#requires -Version 5.1
 param(
   [int]$Port = 5000,
   [switch]$SkipChromium,
@@ -89,21 +89,33 @@ if ($LASTEXITCODE -ne 0) {
   exit 1
 }
 
-# Buat shortcut Desktop opsional
-if (-not $NoShortcut) {
-  try {
-    $desktop = [Environment]::GetFolderPath("Desktop")
+# Cek stabilisasi pasca-build
+if (-not (Test-Path (Join-Path $ProjectRoot ".next\BUILD_ID"))) {
+  Write-Host "ERROR: Cek stabilisasi gagal — berkas .next\BUILD_ID tidak ditemukan." -ForegroundColor Red
+  exit 1
+}
+
+# Hapus shortcut lama 'eRapor PK Setup' jika ada, lalu buat shortcut 'eRapor PK' SETELAH instalasi selesai
+try {
+  $desktop = [Environment]::GetFolderPath("Desktop")
+  foreach ($oldName in @("eRapor PK Setup.lnk", "eRapor.PK.Setup.lnk")) {
+    $oldLnk = Join-Path $desktop $oldName
+    if (Test-Path $oldLnk) { Remove-Item $oldLnk -Force -ErrorAction SilentlyContinue }
+  }
+  if (-not $NoShortcut) {
     $shortcutPath = Join-Path $desktop "eRapor PK.lnk"
     $wsh = New-Object -ComObject WScript.Shell
     $sc = $wsh.CreateShortcut($shortcutPath)
     $sc.TargetPath = Join-Path $PSScriptRoot "start-eraporpk.bat"
     $sc.WorkingDirectory = $ProjectRoot
     $sc.Description = "Jalankan server lokal eRapor PK"
+    $iconPath = Join-Path $ProjectRoot "installer-tauri\src-tauri\icons\icon.ico"
+    if (Test-Path $iconPath) { $sc.IconLocation = $iconPath }
     $sc.Save()
     Write-Host "`nShortcut Desktop dibuat: $shortcutPath" -ForegroundColor Green
-  } catch {
-    Write-Host "WARNING: Tidak dapat membuat shortcut Desktop: $($_.Exception.Message)" -ForegroundColor Yellow
   }
+} catch {
+  Write-Host "WARNING: Tidak dapat memperbarui shortcut Desktop: $($_.Exception.Message)" -ForegroundColor Yellow
 }
 
 Write-Host "`n========================================" -ForegroundColor Green

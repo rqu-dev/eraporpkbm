@@ -22,7 +22,6 @@ Source: "README-WINDOWS.md"; DestDir: "{app}\installer"; Flags: ignoreversion
 [Icons]
 Name: "{group}\eRapor PK"; Filename: "{app}\installer\start-eraporpk.bat"
 Name: "{group}\Hentikan eRapor PK"; Filename: "{app}\installer\stop-eraporpk.bat"
-Name: "{commondesktop}\eRapor PK"; Filename: "{app}\installer\start-eraporpk.bat"
 
 [Run]
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\installer\install-windows.ps1"""; StatusMsg: "Menyiapkan eRapor PK..."; Flags: waituntilterminated

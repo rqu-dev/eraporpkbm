@@ -44,6 +44,107 @@ fn cmd_output(prog: &str, args: &[&str]) -> Option<String> {
     if s.is_empty() { None } else { Some(s) }
 }
 
+fn refresh_process_path() {
+    let ps = powershell_exe();
+    let script = r#"$m = [Environment]::GetEnvironmentVariable('Path','Machine'); $u = [Environment]::GetEnvironmentVariable('Path','User'); Write-Output "$m;$u""#;
+    if let Some(combined) = cmd_output(&ps, &["-NoProfile", "-Command", script]) {
+        if !combined.trim().is_empty() {
+            std::env::set_var("PATH", combined.trim());
+        }
+    }
+}
+
+fn find_chrome_installed() -> Option<String> {
+    let mut paths = vec![
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe".to_string(),
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe".to_string(),
+    ];
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        paths.push(format!(r"{}\Google\Chrome\Application\chrome.exe", local));
+    }
+    for p in paths {
+        if Path::new(&p).exists() {
+            return Some(p);
+        }
+    }
+    None
+}
+
+fn has_playwright_chromium() -> bool {
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        let cache = Path::new(&local).join("ms-playwright");
+        if let Ok(entries) = fs::read_dir(cache) {
+            for e in entries.flatten() {
+                let name = e.file_name().to_string_lossy().to_lowercase();
+                if name.starts_with("chromium") {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn desktop_shortcut_path(name: &str) -> Option<PathBuf> {
+    let ps = powershell_exe();
+    let desktop = cmd_output(
+        &ps,
+        &[
+            "-NoProfile",
+            "-Command",
+            "[Environment]::GetFolderPath('Desktop')",
+        ],
+    )?;
+    if desktop.is_empty() {
+        return None;
+    }
+    Some(PathBuf::from(desktop).join(name))
+}
+
+fn remove_setup_shortcuts() {
+    for name in ["eRapor PK Setup.lnk", "eRapor.PK.Setup.lnk"] {
+        if let Some(p) = desktop_shortcut_path(name) {
+            let _ = fs::remove_file(p);
+        }
+    }
+}
+
+fn create_app_desktop_shortcut(project_dir: &str) -> Result<String, String> {
+    let proj = Path::new(project_dir);
+    let target = proj.join("installer").join("start-eraporpk.bat");
+    if !target.exists() {
+        return Err(format!("Launcher tidak ditemukan di {}", target.display()));
+    }
+    let icon_candidates = [
+        proj.join("installer-tauri").join("src-tauri").join("icons").join("icon.ico"),
+        proj.join("public").join("favicon.ico"),
+    ];
+    let icon_line = icon_candidates
+        .iter()
+        .find(|p| p.exists())
+        .map(|p| format!("$sc.IconLocation = '{}'; ", p.to_string_lossy().replace('\'', "''")))
+        .unwrap_or_default();
+
+    let script = format!(
+        "$d = [Environment]::GetFolderPath('Desktop'); \
+         $lnk = Join-Path $d 'eRapor PK.lnk'; \
+         $wsh = New-Object -ComObject WScript.Shell; \
+         $sc = $wsh.CreateShortcut($lnk); \
+         $sc.TargetPath = '{}'; \
+         $sc.WorkingDirectory = '{}'; \
+         $sc.Description = 'Jalankan server lokal eRapor PK'; \
+         {} $sc.Save(); \
+         Write-Output $lnk",
+        target.to_string_lossy().replace('\'', "''"),
+        proj.to_string_lossy().replace('\'', "''"),
+        icon_line
+    );
+
+    let out = cmd_output(&powershell_exe(), &["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script])
+        .ok_or_else(|| "Gagal membuat shortcut Desktop 'eRapor PK'.".to_string())?;
+    Ok(out)
+}
+
 fn find_bundled_zip(app: &tauri::AppHandle) -> Option<PathBuf> {
     if let Ok(res_dir) = app.path().resource_dir() {
         let candidate1 = res_dir.join("resources").join("app-bundle.zip");
@@ -64,6 +165,7 @@ fn find_bundled_zip(app: &tauri::AppHandle) -> Option<PathBuf> {
 
 #[tauri::command]
 fn check_system(app: tauri::AppHandle, project_dir: String) -> SystemReport {
+    refresh_process_path();
     let mut checks = Vec::new();
 
     // 1. Node.js LTS
@@ -99,7 +201,7 @@ fn check_system(app: tauri::AppHandle, project_dir: String) -> SystemReport {
                 id: "node".into(),
                 title: "Node.js LTS (>= 20)".into(),
                 status: "error".into(),
-                detail: "Belum terpasang — klik Unduh Otomatis".into(),
+                detail: "Belum terpasang — akan dipasang otomatis / klik Unduh".into(),
             });
             false
         }
@@ -117,33 +219,38 @@ fn check_system(app: tauri::AppHandle, project_dir: String) -> SystemReport {
             .unwrap_or_else(|| "Tersedia setelah Node.js terpasang".into()),
     });
 
-    // 3. Google Chrome / Chromium
-    let chrome_paths = [
-        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
-        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
-    ];
-    let has_chrome = chrome_paths.iter().any(|p| Path::new(p).exists());
+    // 3. Google Chrome / Chromium Playwright
+    let chrome_exe = find_chrome_installed();
+    let pw_ok = has_playwright_chromium();
+    let has_chrome = chrome_exe.is_some() || pw_ok;
     checks.push(CheckItem {
         id: "chrome".into(),
         title: "Chrome / Chromium PDF".into(),
         status: if has_chrome { "ok".into() } else { "warn".into() },
-        detail: if has_chrome {
-            "Google Chrome terdeteksi — siap cetak PDF".into()
+        detail: if chrome_exe.is_some() && pw_ok {
+            "Google Chrome & Chromium Playwright siap cetak PDF".into()
+        } else if chrome_exe.is_some() {
+            "Google Chrome terdeteksi — Chromium Playwright dipasang saat instalasi".into()
+        } else if pw_ok {
+            "Chromium Playwright terdeteksi — siap cetak PDF".into()
         } else {
-            "Belum terdeteksi — klik Unduh Otomatis".into()
+            "Belum terdeteksi — akan diunduh otomatis saat instalasi".into()
         },
     });
 
     // 4. Project Folder or Bundled Complete App Archive
     let pkg_path = Path::new(&project_dir).join("package.json");
+    let build_id = Path::new(&project_dir).join(".next").join("BUILD_ID");
     let has_bundle = find_bundled_zip(&app).is_some();
     let proj_ok = pkg_path.exists() || has_bundle;
     checks.push(CheckItem {
         id: "project".into(),
         title: "Berkas Proyek & Build".into(),
         status: if proj_ok { "ok".into() } else { "error".into() },
-        detail: if pkg_path.exists() {
-            format!("package.json ditemukan di {}", project_dir)
+        detail: if pkg_path.exists() && build_id.exists() {
+            format!("package.json & build produksi siap di {}", project_dir)
+        } else if pkg_path.exists() {
+            format!("package.json ditemukan di {} (perlu build)", project_dir)
         } else if has_bundle {
             format!(
                 "Paket lengkap v{} siap diekstrak otomatis ke {}",
@@ -168,11 +275,40 @@ fn check_system(app: tauri::AppHandle, project_dir: String) -> SystemReport {
         },
     });
 
+    // 6. Desktop Shortcut (only created after install finishes)
+    let app_lnk = desktop_shortcut_path("eRapor PK.lnk").map(|p| p.exists()).unwrap_or(false);
+    checks.push(CheckItem {
+        id: "shortcut".into(),
+        title: "Shortcut Desktop eRapor PK".into(),
+        status: "ok".into(),
+        detail: if app_lnk {
+            "Tersedia di Desktop (tanpa shortcut Setup)".into()
+        } else {
+            "Dibuat otomatis setelah pemasangan selesai".into()
+        },
+    });
+
     SystemReport {
         version: env!("CARGO_PKG_VERSION").into(),
         checks,
         can_install: proj_ok && node_ok && npm_ok,
     }
+}
+
+#[tauri::command]
+fn auto_update_prerequisites() -> Result<String, String> {
+    let mut notes = Vec::new();
+    match install_node_lts() {
+        Ok(m) => notes.push(m),
+        Err(e) => notes.push(format!("Node.js: {}", e)),
+    }
+    match install_chrome() {
+        Ok(m) => notes.push(m),
+        Err(e) => notes.push(format!("Chrome: {}", e)),
+    }
+    refresh_process_path();
+    remove_setup_shortcuts();
+    Ok(notes.join(" | "))
 }
 
 #[tauri::command]
@@ -240,6 +376,8 @@ fn install_chrome() -> Result<String, String> {
 #[tauri::command]
 fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> Result<String, String> {
     let proj = Path::new(&project_dir);
+    remove_setup_shortcuts();
+    refresh_process_path();
 
     // 0. If package.json is missing, extract bundled app-bundle.zip automatically!
     if !proj.join("package.json").exists() {
@@ -258,6 +396,18 @@ fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> Result<
         if !ex_status.success() || !proj.join("package.json").exists() {
             return Err("Ekstraksi paket lengkap eRapor PK gagal.".into());
         }
+    }
+
+    // 0a. Auto-install / patch Node.js LTS & Chrome if missing or outdated
+    let node_major: u32 = cmd_output("node", &["-v"])
+        .and_then(|v| v.trim_start_matches('v').split('.').next().and_then(|s| s.parse().ok()))
+        .unwrap_or(0);
+    if node_major < 20 {
+        let _ = install_node_lts();
+        refresh_process_path();
+    }
+    if find_chrome_installed().is_none() {
+        let _ = install_chrome();
     }
 
     // 0b. Stop any running server on target port so Windows doesn't lock next-swc*.node during npm ci
@@ -312,7 +462,24 @@ fn run_install(app: tauri::AppHandle, project_dir: String, port: u16) -> Result<
         return Err("Build produksi (next build) gagal.".into());
     }
 
-    Ok(format!("Instalasi eRapor PK v{} selesai! Siap di http://localhost:{}", env!("CARGO_PKG_VERSION"), port))
+    // 5. Stabilization check: ensure build artifact exists
+    if !proj.join(".next").join("BUILD_ID").exists() {
+        return Err("Cek stabilisasi gagal: berkas build produksi (.next/BUILD_ID) tidak ditemukan.".into());
+    }
+
+    // 6. Remove any old "eRapor PK Setup" desktop shortcut, then create "eRapor PK" shortcut ONLY after success
+    remove_setup_shortcuts();
+    let shortcut_note = match create_app_desktop_shortcut(&project_dir) {
+        Ok(path) => format!(" Shortcut Desktop dibuat: {}", path),
+        Err(e) => format!(" (Catatan shortcut: {})", e),
+    };
+
+    Ok(format!(
+        "Instalasi eRapor PK v{} selesai & terverifikasi! Siap di http://localhost:{}.{}",
+        env!("CARGO_PKG_VERSION"),
+        port,
+        shortcut_note
+    ))
 }
 
 #[tauri::command]
@@ -340,11 +507,13 @@ fn stop_app(port: Option<u16>) -> Result<String, String> {
 }
 
 fn main() {
+    remove_setup_shortcuts();
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
             check_system,
             install_node_lts,
             install_chrome,
+            auto_update_prerequisites,
             run_install,
             launch_app,
             stop_app

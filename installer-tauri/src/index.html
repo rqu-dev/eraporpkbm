@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>eRapor PK — Setup Installer v1.1.0</title>
+  <title>eRapor PK — Setup Installer v1.1.1</title>
   <style>
     :root {
       --navy: #153B68;
@@ -116,7 +116,7 @@
       <h1>eRapor PK Setup</h1>
       <p>Installer Desktop Tauri v2 &middot; Pendidikan Kesetaraan (Paket A / B / C)</p>
     </div>
-    <span class="ver-pill" id="ver">v1.1.0</span>
+    <span class="ver-pill" id="ver">v1.1.1</span>
   </header>
 
   <nav class="steps" aria-label="Tahapan instalasi">
@@ -158,7 +158,10 @@
     <div class="log" id="logBox"></div>
 
     <div class="actions">
-      <button class="btn" id="btnRecheck">Periksa Ulang</button>
+      <div style="display:flex;gap:8px;">
+        <button class="btn" id="btnRecheck">Periksa Ulang</button>
+        <button class="btn" id="btnUpdateAll">Update Prasyarat</button>
+      </div>
       <div class="actions-r">
         <button class="btn primary" id="btnInstall">Pasang / Perbarui eRapor PK</button>
         <button class="btn success" id="btnOpen" disabled>Buka Aplikasi</button>
@@ -178,6 +181,7 @@
     const btnInstall = document.getElementById("btnInstall");
     const btnOpen = document.getElementById("btnOpen");
     const btnRecheck = document.getElementById("btnRecheck");
+    const btnUpdateAll = document.getElementById("btnUpdateAll");
 
     function log(msg) {
       const ts = new Date().toTimeString().slice(0, 8);
@@ -305,8 +309,26 @@
       }
     };
 
+    btnUpdateAll.onclick = async () => {
+      if (!invoke) return;
+      btnUpdateAll.disabled = true; btnRecheck.disabled = true;
+      statusEl.textContent = "Memperbarui prasyarat sistem (Node.js LTS & Chrome)…";
+      log("Memulai auto-update prasyarat sistem via winget…");
+      try {
+        const msg = await invoke("auto_update_prerequisites");
+        showAlert("ok", msg);
+        log(msg);
+      } catch (e) {
+        showAlert("err", String(e));
+        log("ERROR update prasyarat: " + String(e));
+      } finally {
+        btnUpdateAll.disabled = false; btnRecheck.disabled = false;
+      }
+      await check();
+    };
+
     btnRecheck.onclick = check;
-    log("eRapor PK Setup v1.1.0 siap.");
+    log("eRapor PK Setup v1.1.1 siap.");
     check();
   </script>
 </body>

@@ -19,12 +19,12 @@ Panduan instalasi dan penggunaan server lokal **eRapor PK** pada komputer Window
    - `-NoShortcut` : tidak membuat shortcut di Desktop
 
 3. Installer akan:
-   - Memeriksa versi Node.js
+   - Memeriksa versi Node.js & prasyarat sistem
    - Memasang dependensi (`npm.cmd ci` / `npm.cmd install`)
    - Memasang Chromium untuk PDF (`npx.cmd playwright install chromium`)
    - Membuat `.env.local` **hanya jika belum ada** (tidak menimpa data pengguna)
-   - Menjalankan build produksi (`npm.cmd run build`)
-   - Membuat shortcut **`eRapor PK`** di Desktop
+   - Menjalankan build produksi (`npm.cmd run build`) & cek stabilisasi (`.next/BUILD_ID`)
+   - Tidak membuat shortcut Desktop untuk **`eRapor PK Setup`**; shortcut **`eRapor PK`** hanya dibuat di Desktop **setelah** pemasangan selesai
 
 ## Menjalankan & Menghentikan
 - **Mulai:** klik ganda shortcut **`eRapor PK`** di Desktop atau `installer\start-eraporpk.bat`. Browser otomatis membuka `http://localhost:5000`.

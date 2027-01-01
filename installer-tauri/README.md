@@ -20,6 +20,8 @@ npm.cmd run build   # hasil: src-tauri/target/release/bundle/nsis/eRapor PK Setu
 
 ## Fitur
 - Header identitas **eRapor PK** (`Navy #153B68` + `Toska #72E0CF`) & versi build otomatis dari `Cargo.toml`.
-- Checklist real-time: **Node.js LTS (>= 20)**, **Google Chrome / Chromium PDF**, **Berkas Proyek (`package.json`)**, dan **Keamanan Database (`data/`)**.
-- Tombol **Unduh / Perbarui otomatis** untuk Node.js LTS & Google Chrome melalui `winget`.
-- Menjalankan `installer\install-windows.ps1` untuk build produksi & membuka aplikasi langsung dari tombol **Buka Aplikasi**.
+- Tidak membuat shortcut Desktop untuk **eRapor PK Setup** (integrasi NSIS hook `src-tauri/windows/hooks.nsh`).
+- Shortcut Desktop **`eRapor PK`** hanya dibuat **setelah** pemasangan, build produksi, dan cek stabilisasi selesai.
+- Checklist real-time: **Node.js LTS (>= 20)**, **Google Chrome / Chromium PDF**, **Berkas Proyek (`package.json` & `.next/BUILD_ID`)**, **Keamanan Database (`data/`)**, dan **Shortcut Desktop eRapor PK**.
+- Auto-update prasyarat (tombol **Update Prasyarat** maupun otomatis saat instalasi) untuk **Node.js LTS** & **Google Chrome** melalui `winget`.
+- Menjalankan ekstraksi bundle, `npm ci`, Playwright Chromium, build produksi, dan membuka aplikasi langsung dari tombol **Buka Aplikasi**.

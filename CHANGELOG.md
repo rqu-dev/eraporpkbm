@@ -2,6 +2,16 @@
 
 Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
 
+## [1.1.1] — 2027-01-02
+
+Pembaruan sistem installer Windows (Tauri v2 & PowerShell), stabilisasi dependensi, dan *patch* keamanan:
+
+### Diperbarui & Diperbaiki
+- **Tanpa shortcut Desktop untuk Setup:** menambahkan NSIS hook (`installer-tauri/src-tauri/windows/hooks.nsh`) dan pembersihan shortcut lama agar **`eRapor PK Setup.lnk`** tidak dibuat di Desktop; menghapus `{commondesktop}\eRapor PK` dari `installer/eRaporPK.iss`.
+- **Shortcut Desktop `eRapor PK` pasca-instalasi:** dibuat otomatis **hanya setelah** ekstraksi, instalasi dependensi, build produksi, dan cek stabilisasi (`.next/BUILD_ID`) selesai.
+- **Auto-update prasyarat sistem:** installer Tauri v2 otomatis memasang/memperbarui **Node.js LTS (>= 20)** dan **Google Chrome** via `winget`, menyegarkan `PATH`, mendeteksi Chromium Playwright, serta menambahkan tombol **Update Prasyarat** dan item checklist **Shortcut Desktop eRapor PK**.
+- **Patch keamanan dependensi:** menjalankan `npm audit fix` untuk menutup 2 kerentanan *moderate* pada `minimatch` dan `@isaacs/nonrecursive-glob-match` (**`0 vulnerabilities`**).
+
 ## [1.1.0] — 2027-01-02
 
 Rilis gabungan terpadu (**eRapor PK v1.1.0**) yang menyatukan seluruh pembaruan dari `v1.0.0`–`v1.0.2` dan memperbaiki masalah `package.json tidak ditemukan` pada installer Tauri v2:
