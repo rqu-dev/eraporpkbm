@@ -2,6 +2,13 @@
 
 Semua perubahan penting pada **eRapor PK** dicatat pada dokumen ini.
 
+## [1.0.1] — 2027-01-02
+
+### Diperbaiki & Ditingkatkan
+- **Installer Windows Penuh (`eRaporPK-Setup-v1.0.1.exe` & `eRaporPK-Full-v1.0.1.zip`):** kini menyertakan **seluruh berkas aplikasi eRapor PK** (`src/`, `public/`, `docs/`, `db/`, `scripts/`, `package.json`, `package-lock.json`, konfigurasi, dan installer) sehingga dapat dipasang langsung pada komputer Windows baru tanpa perlu clone GitHub manual.
+- **Perbaikan pemanggilan PowerShell:** menggunakan path penuh `%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe` di `bootstrap.cmd` dan `setup-gui.ps1` agar tidak gagal dengan error `'powershell.exe' is not recognized`.
+- **Keamanan data terjamin:** ekstraksi dan pembaruan tidak pernah menimpa folder `data/` (database SQLite) maupun `.env.local`.
+
 ## [1.0.0] — 2027-01-02
 
 ### Ditambahkan
