@@ -1,68 +1,56 @@
-# eRapor PK — Pendidikan Kesetaraan
+# e-Rapor Pendidikan Kesetaraan (Next.js) — Terintegrasi Dapodik
 
-Aplikasi **Next.js 16** terpadu untuk **satu lembaga PKBM**, mendukung **Paket A, B, dan C** berdasarkan rombel aktif, pendekatan Pembelajaran Mendalam, Rapor Pendidikan (PBD → RKT/RKJP → ARKAS), Pusat Cetak 2-Panel Live Preview, serta Installer Windows `.EXE`.
+Aplikasi **Next.js 16** terpadu (**eRapor PK `v1.1.7`**) untuk **satu lembaga PKBM**, mendukung **Paket A, B, dan C** berdasarkan rombel semester aktif, pendekatan Pembelajaran Mendalam, **integrasi Web Service Dapodik lokal**, Rapor Pendidikan (PBD → RKT/RKJP → ARKAS), Pusat Cetak 2-Panel Live Preview, Backup standar PostgreSQL (`.sql`), serta Installer Windows lengkap.
+
+> **Catatan:** e-Rapor Pendidikan Kesetaraan ini **bukan** aplikasi e-Rapor resmi pemerintah. Sinkronisasi dan pengiriman nilai ke Dapodik menggunakan **Web Service Dapodik lokal** (`localhost:5774`) dan konfirmasi sinkronisasi pusat dicatat terpisah oleh operator.
 
 ## Pratinjau Tampilan
 
-| Login Screen (Desktop) | Login Screen (Mobile) | Instalasi & Panduan |
+| Halaman Login (Desktop) | Halaman Login (Mobile) | Panduan & Instalasi |
 | --- | --- | --- |
 | ![Login Desktop](docs/screenshots/login-desktop.png) | ![Login Mobile](docs/screenshots/login-mobile.png) | ![Panduan Instalasi](docs/screenshots/panduan-install.png) |
 
-## Aplikasi & Prasyarat yang Dibutuhkan
+## Prasyarat & Lingkungan
 
-- **Sistem Operasi:** Windows 10/11 (64-bit) untuk installer `.EXE`, atau Linux/macOS via CLI.
-- **Node.js LTS (>= 20)** & **npm** — dapat diperiksa/diunduh otomatis melalui `eRaporPK-Setup.exe`.
-- **Google Chrome / Chromium** — untuk cetak **PDF Playwright** resmi (`npx.cmd playwright install chromium` atau otomatis via installer).
-- **Database:** SQLite bawaan Node (`data/erapor.sqlite`) — tidak perlu server database tambahan.
-- **Opsional:** `winget` (Windows App Installer) untuk pembaruan otomatis Node.js & Chrome; Web Service Dapodik lokal (`localhost:5774`).
+- **Sistem Operasi:** Windows 10/11 (64-bit) untuk installer lengkap, atau Linux/macOS via CLI.
+- **Node.js Runtime:** sudah **built-in** di dalam paket installer Windows lengkap (atau Node.js LTS `>= 22.13` bila menjalankan dari source).
+- **Browser PDF:** otomatis mendeteksi **Chromium**, **Google Chrome**, **Microsoft Edge**, atau **Brave** yang sudah terpasang (tanpa auto-update/unduh ulang).
+- **Database:** SQLite lokal (`data/erapor.sqlite`) dengan **backup & restore standar PostgreSQL (`.sql` / `pg_dump`)** ber-checksum SHA-256.
+- **Integrasi Dapodik:** Web Service Dapodik lokal (`http://localhost:5774/WebService`) dengan token Bearer resmi dari menu Web Service aplikasi Dapodik.
 
-## Instalasi Cepat (Windows `.EXE`)
+## Fitur Utama
 
-1. Jalankan **`installer\dist\eRaporPK-Setup-v1.0.0.exe`** (atau **`installer\dist\eRaporPK-Setup.exe`**).
-2. GUI installer otomatis memeriksa **Node.js LTS**, **Google Chrome / Chromium**, folder proyek, dan keamanan database lama (`data/` & `.env.local` tidak ditimpa).
-3. Klik **Pasang / Perbarui eRapor PK**, lalu klik **Buka Aplikasi** (atau shortcut Desktop **`eRapor PK`**).
+- **Halaman Login & Navigasi Modern:** Kartu glassmorphism responsif dengan wallpaper SVG Pendidikan Kesetaraan bergantian otomatis, dukungan mode gelap/terang, logo baru `eRapor PK`, dan tampilan mobile rapi dengan navigasi bawah.
+- **Dashboard Admin & RBAC:** Peran Admin, Operator, Kepala PKBM, Tutor, dan Wali Kelas; Administrator *view-only* pada input nilai; hash `scrypt`; validasi Zod; proteksi CSRF `isSameOrigin` di seluruh endpoint mutasi; header keamanan (`CSP`, `COOP`, `CORP`, `X-Frame-Options`).
+- **Halaman Tutor & Penilaian:** Warga & Rombel terpadu, Mapel & Ekstrakurikuler, TP per Fase/Tingkat, RPP/Modul Ajar (PDF/Word + AI), Media, Jurnal, Presensi, Penilaian Tengah Semester (PTS), serta status penilaian & matriks warna (`nilai kosong ≠ nol`).
+- **Pusat Cetak 2-Panel Live Preview:** Pratinjau langsung setinggi 1 halaman penuh dengan penggaris margin drag-and-drop (`PbdMarginRuler`) untuk **Rapor**, **PTS**, **Buku Induk**, **Surat Aktif**, **Leger (+ Excel)**, **Tanda Terima**, dan **Piagam**. Footer cetak menampilkan border tipis halus (`0.5px solid #cbd5e1`), `eRaporPK v1.1.7` di kiri, dan **`Halaman ke-<n>`** di kanan.
+- **Integrasi Web Service Dapodik:** Staging & commit sinkronisasi GTK, Warga Belajar, Rombel, Pembelajaran, dan Ekstrakurikuler; **Kirim Nilai ke Dapodik** dengan alur 2 tahap (Pratinjau → Konfirmasi SHA-256), cakupan per paket (`A`/`B`/`C`), *receipt* idempoten untuk retry aman, dan pencatatan status sinkron pusat terpisah.
+- **Backup Standar PostgreSQL (1 File `.sql`):** Modul Backup disederhanakan menjadi **1 berkas `.sql`** berformat standar `pg_dump` (`backup-eraporpk-<NPSN>-<TANGGAL>.sql`) lengkap dengan header `SET ...`, transaksi `BEGIN ... COMMIT`, dan verifikasi checksum SHA-256.
+- **Performa & Kestabilan:** Optimasi payload `/api/app` (`-15 MB` per muat halaman) tanpa mengubah snapshot rapor asli di SQLite.
+- **Rapor Pendidikan (PBD → RKT/RKJP → ARKAS):** Multi-paket & multi-tahun, guardrail Permendikdasmen No. 8/2025, cetak PDF A4, dan ekspor `.pptx` native.
 
-## Jalankan via Terminal
+## Menjalankan dari Source (Terminal)
 
 ```powershell
 npm.cmd install
-npx.cmd playwright install chromium
-npm.cmd run dev
-```
-
-Buka **http://localhost:5000** (panduan lengkap tersedia di **http://localhost:5000/panduan**).
-
-Produksi:
-
-```powershell
+npm.cmd run typecheck
+npm.cmd test
 npm.cmd run build
 npm.cmd start
 ```
 
-Build ulang installer `.EXE` Windows:
+Akses aplikasi di **http://localhost:5000** (panduan lengkap: **http://localhost:5000/panduan**).
 
-```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\installer\build-exe.ps1
-```
+## Installer Windows (`v1.1.7`)
 
-## Fitur Utama
+Installer desktop Tauri v2 (`installer-tauri/`) menyediakan:
+- Wizard 5 langkah selaras desain halaman login (**Syarat & Ketentuan → Petunjuk & Lokasi → Pemeriksaan Sistem → Instalasi dalam box → Selesai**).
+- Runtime **Node.js built-in** & pengemasan 1 build lengkap (kode + `.next` produksi tanpa cache/dev).
+- Server berjalan otomatis **di latar belakang tanpa pop-up**, shortcut Desktop **`eRapor PK`**, **`README-eRaporPK.txt`**, shortcut Start Menu, serta **Uninstaller resmi di Windows Apps** (data sekolah tetap aman secara default).
 
-- **Login Screen Modern:** Kartu kaca mengambang di desktop dengan 4 wallpaper SVG Pendidikan Kesetaraan bergantian otomatis, sapaan terpusat (`Selamat datang / Silahkan masuk`), dan tampilan mobile sederhana dengan navigasi bawah.
-- **RBAC & Keamanan:** Admin, Operator, Kepala PKBM, Tutor, dan Wali Kelas; Administrator bersifat *view-only* pada input nilai; hash scrypt; validasi Zod; `X-Frame-Options: SAMEORIGIN` khusus rute `/cetak`.
-- **Akademik & Pembelajaran:** Warga & Rombel (1 tabel terpadu), Mapel & Ekstrakurikuler (otomatis terhubung dengan input wali kelas & tab khusus bagi tutor pembina ekskul), TP terkelompok per **Fase & Tingkat Kelas** (form pop-up), RPP/Modul Ajar (PDF/Word + AI), Media, Jurnal & Presensi.
-- **Status Penilaian & Auto-Selesai Revisi:** Kartu KPI ringkas yang dapat diklik, matriks **Nilai Mapel** berwarna dengan nama singkat, tombol **Selesaikan Semua** otomatis non-aktif ketika selesai, serta penyelesaian revisi otomatis saat periode ditutup.
-- **Analisis & Leger Terpadu:** Penggabungan Analisis Mapel, TP, Deteksi Dini, perbandingan **PTS vs Semester (Δ Tren)**, rekomendasi otomatis, dan **AI Core Executive Decision Brief**.
-- **Pusat Cetak 2-Panel Live Preview:** Pratinjau langsung setinggi 1 halaman penuh dengan penggaris margin drag-and-drop (`PbdMarginRuler`) untuk **Rapor**, **PTS**, **Buku Induk**, **Surat Aktif**, pratinjau penuh **Leger (+ Excel)** & **Tanda Terima**, serta editor template **Piagam** (tema, logo, TTD, upload desain latar).
-- **Rapor Pendidikan (PBD → RKT/RKJP → ARKAS):** Multi-paket & multi-tahun, pagu BOSP terpisah per `(program, year)`, roadmap 3 tahun, guardrail Permendikdasmen No. 8/2025, cetak dokumen **A4 (1.5/1.5)** PDF Playwright & ekspor **PowerPoint (.pptx)** native.
-- **Dapodik & Utilitas:** Staging & commit Web Service Dapodik, verifikasi QR (`/verifikasi`), backup/restore database, dan arsip ZIP PDF massal. *(Rute `/portal` telah dinonaktifkan dan diarahkan ke `/`.)*
+## Pengembang
 
-## Pemeriksaan
-
-```powershell
-npm.cmd run typecheck
-npm.cmd test
-npm.cmd run build
-```
+- **Repository & Developer:** https://github.com/rqu-dev/eraporpkbm
 
 ## Dokumentasi
 
@@ -71,4 +59,3 @@ npm.cmd run build
 - [Format Cetak](docs/FORMAT-CETAK.md)
 - [Web Service Dapodik](docs/DAPODIK.md)
 - [Panduan Operator](docs/PANDUAN-OPERATOR.md)
-- [Installer Windows](installer/README-WINDOWS.md)

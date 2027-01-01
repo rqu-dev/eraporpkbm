@@ -53,7 +53,7 @@ export function AuthShell({
               <BrandIcon size={36} />
               <span className="epk-brand-text">
                 <strong>eRapor PK</strong>
-                <span>Pendidikan Kesetaraan</span>
+                <span>Pendidikan Kesetaraan · Dapodik</span>
               </span>
             </a>
 

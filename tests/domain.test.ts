@@ -786,7 +786,7 @@ test("aturan tanda tangan resmi, mapping tampilan mapel, dan leger matriks per k
   assert.match(customHtml, /class="signatures"/);
   assert.ok(!customHtml.includes("sig-img"));
   assert.ok(!customHtml.includes(sample.snapshot.waliName));
-  assert.match(customHtml, /Hal\. 3/);
+  assert.match(customHtml, /Halaman ke-3/);
   assert.match(customHtml, /eRaporPK v/);
   assert.doesNotMatch(customHtml, /SHA-256 snapshot/);
 });

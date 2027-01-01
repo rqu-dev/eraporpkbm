@@ -4,8 +4,8 @@ import { copyFile, mkdir, readFile, unlink, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { requireUser } from "@/lib/auth";
-import { audit, closeDb, db } from "@/lib/db";
-import { exportEraporCompatPackage, exportModelBundle, exportPostgresSql, restoreModelBundle } from "@/lib/backup-model";
+import { audit, closeDb, db, institution } from "@/lib/db";
+import { exportEraporCompatPackage, exportModelBundle, exportPostgresSql, restoreModelBundle, restorePostgresSql } from "@/lib/backup-model";
 import { isJobQueueRunning } from "@/lib/jobs";
 import { isSameOrigin } from "@/lib/request";
 import { errorMessage } from "@/lib/validation";
@@ -18,8 +18,21 @@ export async function GET(req: NextRequest) {
   let path = "";
   try {
     const user = await requireUser(["admin", "operator"]);
-    const format = (req.nextUrl.searchParams.get("format") || "sqlite").toLowerCase();
+    const format = (req.nextUrl.searchParams.get("format") || "postgres").toLowerCase();
     const today = new Date().toISOString().slice(0, 10);
+    if (format === "postgres" || format === "sql") {
+      const sql = exportPostgresSql();
+      const npsn = (institution().npsn || "").replace(/[^0-9A-Za-z]/g, "");
+      const fileName = npsn ? `backup-eraporpk-${npsn}-${today}.sql` : `backup-eraporpk-${today}.sql`;
+      audit(user.name, "Unduh backup PostgreSQL", `Backup standar PostgreSQL (.sql, ${(sql.length / 1024).toFixed(1)} KB)`);
+      return new NextResponse(sql, {
+        headers: {
+          "Content-Type": "application/sql; charset=utf-8",
+          "Content-Disposition": `attachment; filename="${fileName}"`,
+          "Cache-Control": "no-store"
+        }
+      });
+    }
     if (format === "model") {
       const bundle = exportModelBundle();
       audit(user.name, "Unduh backup model", `${bundle.counts.records} record · SHA-256 ${bundle.checksum.slice(0, 12)}`);
@@ -27,17 +40,6 @@ export async function GET(req: NextRequest) {
         headers: {
           "Content-Type": "application/json; charset=utf-8",
           "Content-Disposition": `attachment; filename="eraporpk-model-${today}.json"`,
-          "Cache-Control": "no-store"
-        }
-      });
-    }
-    if (format === "postgres") {
-      const sql = exportPostgresSql();
-      audit(user.name, "Unduh dump PostgreSQL", `Dump migrasi PostgreSQL (${(sql.length / 1024).toFixed(1)} KB)`);
-      return new NextResponse(sql, {
-        headers: {
-          "Content-Type": "application/sql; charset=utf-8",
-          "Content-Disposition": `attachment; filename="eraporpk-postgres-${today}.sql"`,
           "Cache-Control": "no-store"
         }
       });
@@ -89,16 +91,30 @@ export async function POST(req: NextRequest) {
     const form = await req.formData();
     const file = form.get("file");
     if (!(file instanceof File) || file.size < 100 || file.size > 100_000_000) {
-      throw new Error("Pilih berkas backup SQLite (.sqlite) atau Backup Model (.json) yang valid (maksimal 100 MB).");
+      throw new Error("Pilih berkas backup PostgreSQL (.sql), Backup Model (.json), atau SQLite (.sqlite) yang valid (maksimal 100 MB).");
     }
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const header = new TextDecoder().decode(bytes.slice(0, 16));
-    const isJsonModel = file.name.toLowerCase().endsWith(".json") || header.trimStart().startsWith("{");
+    const header = new TextDecoder().decode(bytes.slice(0, 64));
+    const lowerName = file.name.toLowerCase();
+    const isPostgresSql = lowerName.endsWith(".sql") || header.includes("eraporpk-postgres-backup") || header.trimStart().startsWith("-- Dump Migrasi");
+    if (isPostgresSql) {
+      const dir = resolve("backups");
+      await mkdir(dir, { recursive: true });
+      safetyPath = resolve(dir, `pre-restore-${new Date().toISOString().replace(/[:.]/g, "-")}.sql`);
+      await writeFile(safetyPath, exportPostgresSql(), "utf8");
+      const rawSql = new TextDecoder().decode(bytes);
+      const result = restorePostgresSql(rawSql, user.name, file.name);
+      return NextResponse.json({
+        ok: true,
+        message: `Backup PostgreSQL (.sql) berhasil dipulihkan (${result.records} record, SHA-256 terverifikasi). Silakan masuk kembali.`
+      });
+    }
+    const isJsonModel = lowerName.endsWith(".json") || header.trimStart().startsWith("{");
     if (isJsonModel) {
       const dir = resolve("backups");
       await mkdir(dir, { recursive: true });
-      safetyPath = resolve(dir, `pre-restore-${new Date().toISOString().replace(/[:.]/g, "-")}.sqlite`);
-      await backup(db(), safetyPath);
+      safetyPath = resolve(dir, `pre-restore-${new Date().toISOString().replace(/[:.]/g, "-")}.sql`);
+      await writeFile(safetyPath, exportPostgresSql(), "utf8");
       const rawText = new TextDecoder().decode(bytes);
       const result = restoreModelBundle(rawText, user.name, file.name);
       return NextResponse.json({
@@ -106,8 +122,8 @@ export async function POST(req: NextRequest) {
         message: `Backup model berhasil dipulihkan (${result.records} record, SHA-256 terverifikasi). Silakan masuk kembali.`
       });
     }
-    if (header !== "SQLite format 3\0") {
-      throw new Error("Berkas bukan database SQLite (.sqlite) maupun Backup Model (.json) yang valid.");
+    if (!header.startsWith("SQLite format 3\0")) {
+      throw new Error("Berkas bukan backup PostgreSQL (.sql), Backup Model (.json), maupun database SQLite (.sqlite) yang valid.");
     }
 
     const dir = resolve("backups");
