@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, Building2, Check, CheckCircle2, Copy, Database, GraduationCap, HardDriveDownload, RotateCcw, ShieldCheck, Sparkles, Upload } from "lucide-react";
 import type { Boot } from "@/lib/types";
 import { AiSettingsCard } from "./ai-settings-card";
+import { UpdateCard } from "./update-card";
 import { alertAction, confirmAction } from "./alpine-dialog";
 
 type SettingsTab = "profile" | "ai" | "backup";
@@ -353,46 +354,34 @@ export function SettingsPanel({
             <section className="card">
               <div className="card-heading">
                 <div>
-                  <h2>1. Backup Database Aplikasi (.sqlite)</h2>
-                  <p>Unduh salinan utuh dan konsisten saat aplikasi sedang berjalan (online backup).</p>
+                  <h2>1. Backup Database</h2>
+                  <p>Unduh 1 berkas backup lengkap aplikasi dalam format standar PostgreSQL (<code>.sql</code>).</p>
                 </div>
-                <span className="badge green"><CheckCircle2 size={12} /> Konsisten &amp; Aman</span>
+                <span className="badge green"><CheckCircle2 size={12} /> 1 File Lengkap</span>
               </div>
               <div className="form-panel stack" style={{ gap: 14 }}>
                 <div className="field-note">
                   <HardDriveDownload size={18} />
                   <div>
-                    <strong>Apa saja yang tercakup dalam berkas Backup?</strong>
+                    <strong>Satu Berkas Backup Terstandar (.sql)</strong>
                     <p style={{ margin: "4px 0 0" }}>
-                      Seluruh profil PKBM, akun &amp; kredensial terenkripsi, rombel, warga belajar, mata pelajaran, tujuan pembelajaran, nilai asesmen &amp; rapor, catatan wali kelas, snapshot rapor terbit lintas semester, serta jejak log aktivitas.
+                      Mencakup seluruh profil PKBM, akun, rombel, warga belajar, mata pelajaran, tujuan pembelajaran, nilai, rapor terbit lintas semester, dan log aktivitas — dilengkapi checksum SHA-256.
                     </p>
                   </div>
                 </div>
-                <div className="button-group" style={{ flexWrap: "wrap" }}>
+                <div className="button-group">
                   <a className="button primary" href="/api/backup">
-                    <ArrowDownToLine size={16} />Backup SQLite (.sqlite)
-                  </a>
-                  <a className="button secondary" href="/api/backup?format=model">
-                    <Database size={16} />Backup Model Portabel (.json)
-                  </a>
-                  <a className="button secondary" href="/api/backup?format=postgres">
-                    <HardDriveDownload size={16} />Ekspor Dump PostgreSQL (.sql)
-                  </a>
-                  <a className="button secondary" href="/api/backup?format=erapor-compat">
-                    <CheckCircle2 size={16} />Paket Kompatibel e-Rapor (.json)
+                    <ArrowDownToLine size={16} />Unduh Backup (.sql)
                   </a>
                 </div>
-                <small className="muted">
-                  <strong>Migrasi PostgreSQL:</strong> Unduh <code>.sql</code> (atau jalankan <code>npm run export:pg</code>), lalu terapkan ke server PostgreSQL 15+ dengan <code>psql &quot;$DATABASE_URL&quot; -f eraporpk-postgres-TANGGAL.sql</code>. Paket kompatibel e-Rapor memakai kaidah <code>semester_id</code> &amp; pemetaan Dapodik (bukan aplikasi resmi pemerintah).
-                </small>
               </div>
             </section>
 
             <section className="card">
               <div className="card-heading">
                 <div>
-                  <h2>2. Restore / Pemulihan Database</h2>
-                  <p>Pulihkan seluruh keadaan sistem dari berkas backup SQLite resmi.</p>
+                  <h2>2. Restore Database</h2>
+                  <p>Pulihkan seluruh data dari 1 berkas backup PostgreSQL (<code>.sql</code>).</p>
                 </div>
                 <span className="badge amber">Khusus Administrator</span>
               </div>
@@ -406,8 +395,8 @@ export function SettingsPanel({
                       <span className="alpine-icon-ring ring-primary">
                         <Upload size={20} />
                       </span>
-                      <strong>Pilih Berkas Backup (.sqlite / .db / .json)</strong>
-                      <small>Mendukung backup SQLite biner maupun Backup Model Portabel (.json) terverifikasi SHA-256. Salinan pengaman disimpan otomatis sebelum menimpa data.</small>
+                      <strong>Pilih Berkas Backup (.sql)</strong>
+                      <small>Checksum SHA-256 diverifikasi otomatis dan salinan pengaman disimpan sebelum memulihkan data.</small>
                       <button
                         type="button"
                         className="button secondary"
@@ -423,7 +412,7 @@ export function SettingsPanel({
                         ref={restoreInput}
                         type="file"
                         hidden
-                        accept=".sqlite,.db,.json"
+                        accept=".sql"
                         onChange={e => {
                           const file = e.target.files?.[0];
                           e.target.value = "";
@@ -434,7 +423,7 @@ export function SettingsPanel({
                     <div className="field-note">
                       <ShieldCheck size={17} />
                       <span>
-                        Perlindungan berlapis: pemeriksaan header &amp; <code>PRAGMA integrity_check</code>, penyimpanan otomatis <code>backups/pre-restore-*.sqlite</code> di server, dan penghapusan seluruh sesi lama pasca-restore.
+                        Perlindungan berlapis: validasi checksum SHA-256 &amp; struktur tabel, penyimpanan otomatis <code>backups/pre-restore-*.sql</code> di server, dan penghapusan seluruh sesi lama pasca-restore.
                       </span>
                     </div>
                   </>
@@ -446,6 +435,8 @@ export function SettingsPanel({
                 )}
               </div>
             </section>
+
+            <UpdateCard isAdminOnly={isAdminOnly} />
           </div>
       )}
     </div>

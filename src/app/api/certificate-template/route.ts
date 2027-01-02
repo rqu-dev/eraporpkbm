@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireUser } from "@/lib/auth";
 import { setting, setSetting } from "@/lib/db";
+import { isSameOrigin } from "@/lib/request";
 import { rasterDataUri } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -41,8 +42,7 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
-    const origin = req.headers.get("origin");
-    if (origin && origin !== req.nextUrl.origin) {
+    if (!isSameOrigin(req)) {
       return NextResponse.json({ error: "Asal permintaan tidak valid." }, { status: 403 });
     }
     const user = await requireUser(["admin", "kepala", "operator", "wali"]);

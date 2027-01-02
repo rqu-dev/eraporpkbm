@@ -1160,7 +1160,8 @@ export async function sendReport(user: Account, reportId: string, confirmation?:
       if (!current() || connection().url !== config.url) throw new Error("Rapor atau tujuan pengiriman berubah.");
       const now = Date.now();
       const timestamp = (time: number) => new Date(time).toISOString().slice(0,19).replace("T"," ");
-      const stamps = { create_date: timestamp(Date.parse(report.publishedAt)), last_update: timestamp(now), last_sync: timestamp(now - 30 * 60_000), soft_delete: 0, updater_id };
+      const publishedTime = Date.parse(report.publishedAt);
+      const stamps = { create_date: timestamp(Number.isFinite(publishedTime) ? publishedTime : now), last_update: timestamp(now), last_sync: timestamp(now - 30 * 60_000), soft_delete: 0, updater_id };
       if (!item.existing) await postWs(root,"postMatevRapor",params,bearer,{ ...stamps, id_evaluasi: item.id_evaluasi, rombongan_belajar_id: group.rombongan_belajar_id, mata_pelajaran_id: item.code, pembelajaran_id: item.pembelajaran_id, nm_mata_evaluasi: item.name.slice(0,40), no_urut: item.no_urut, a_dari_template: 1 });
       await postWs(root,"postNilai",{ ...params, table: "rapor" },bearer,{ ...stamps, nilai_id: item.nilai_id, id_evaluasi: item.id_evaluasi, anggota_rombel_id, nilai_kognitif_angka: item.score });
       transaction(() => { setSetting(receipt,true); audit(user.name,"Nilai dikonfirmasi Dapodik",`${report.id} · revisi ${report.revision} · ${item.code}`); });

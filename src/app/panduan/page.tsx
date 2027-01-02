@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 
 export const metadata: Metadata = {
-  title: "Panduan Penggunaan & Input Data — eRapor PK"
+  title: "Panduan Penggunaan — e-Rapor Pendidikan Kesetaraan (Terintegrasi Dapodik)"
 };
 
 function Section({
@@ -84,15 +84,15 @@ export default function Guide() {
         <a className="button secondary" href="/">
           <ArrowLeft size={16} />Beranda
         </a>
-        <span className="badge blue">eRapor PK · Instalasi &amp; Panduan Step-by-Step</span>
+        <span className="badge blue">e-Rapor Pendidikan Kesetaraan · Next.js &amp; Dapodik</span>
       </div>
 
       <div style={{ marginBottom: 16 }}>
         <h1 style={{ display: "flex", alignItems: "center", gap: 10, margin: "0 0 8px", fontSize: 28 }}>
-          <BookOpen size={26} />Instalasi &amp; Panduan eRapor PK
+          <BookOpen size={26} />Instalasi &amp; Panduan e-Rapor Pendidikan Kesetaraan
         </h1>
         <p className="muted" style={{ margin: "0 0 12px", fontSize: 14.5, lineHeight: 1.7 }}>
-          Panduan lengkap langkah demi langkah untuk memasang <strong>eRapor PK</strong> di Windows (<strong>.EXE</strong> &amp; PowerShell) serta alur input data bagi seluruh peran PKBM.
+          Panduan lengkap <strong>e-Rapor Pendidikan Kesetaraan</strong> berbasis <strong>Next.js 16</strong> yang <strong>terintegrasi Web Service Dapodik lokal</strong> (Paket A, B, dan C), mencakup instalasi Windows, backup standar PostgreSQL (<code>.sql</code>), serta alur kerja seluruh peran PKBM.
         </p>
         <nav aria-label="Navigasi cepat panduan" style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
           <a href="#install" className="badge blue" style={{ textDecoration: "none", padding: "6px 12px" }}>1. Instalasi Windows (.EXE)</a>

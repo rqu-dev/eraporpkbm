@@ -1728,7 +1728,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
       })()}
         </div>
       )}
-      <footer className="main-footer"><span>eRapor PK <span className="footer-dot">·</span> Pendidikan Kesetaraan <span className="footer-dot">·</span> <a href="https://github.com/rqu-dev/eraporpkbm" target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 2 }}>Developer: rqu-dev</a></span><span className="version" aria-label={`Versi aplikasi ${APP_VERSION}`}>v{APP_VERSION}</span></footer>
+      <footer className="main-footer"><span>e-Rapor Pendidikan Kesetaraan <span className="footer-dot">·</span> Next.js &amp; Terintegrasi Dapodik <span className="footer-dot">·</span> <a href="https://github.com/rqu-dev/eraporpkbm" target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 2 }}>Developer: rqu-dev</a></span><span className="version" aria-label={`Versi aplikasi ${APP_VERSION}`}>v{APP_VERSION}</span></footer>
       </main>
     </div>
     <nav className="mobile-dock" aria-label="Navigasi cepat seluler">

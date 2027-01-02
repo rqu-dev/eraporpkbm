@@ -127,11 +127,28 @@ export function exportPostgresSql(): string {
   const schemaSql = readFileSync(schemaPath, "utf8");
   const tables = readAllTables();
   const profile = institution();
+  const checksum = bundleDigest(tables);
   const lines: string[] = [
+    "--",
+    "-- PostgreSQL database dump",
+    "--",
+    `-- Format: eraporpk-postgres-backup`,
+    `-- SchemaVersion: 1`,
+    `-- Checksum: ${checksum}`,
     `-- Dump Migrasi PostgreSQL eRaporPK v${APP_VERSION}`,
     `-- Lembaga: ${profile.name.replace(/[\r\n]+/g, " ")} (NPSN: ${profile.npsn || "-"})`,
     `-- Semester aktif: ${profile.semester.replace(/[\r\n]+/g, " ")}`,
     `-- Dibuat pada: ${new Date().toISOString()}`,
+    "--",
+    "",
+    "SET statement_timeout = 0;",
+    "SET client_encoding = 'UTF8';",
+    "SET standard_conforming_strings = on;",
+    "SET check_function_bodies = false;",
+    "SET xmloption = content;",
+    "SET client_min_messages = warning;",
+    "SET row_security = off;",
+    "",
     "BEGIN;",
     "",
     schemaSql.trim(),
@@ -157,6 +174,109 @@ export function exportPostgresSql(): string {
   }
   lines.push("", "COMMIT;", "");
   return lines.join("\n");
+}
+
+function parseSqlValues(valuesText: string): (string | number)[] {
+  const out: (string | number)[] = [];
+  let i = 0;
+  const n = valuesText.length;
+  while (i < n) {
+    while (i < n && /\s/.test(valuesText[i])) i++;
+    if (i >= n) break;
+    if (valuesText[i] === "'") {
+      i++;
+      let s = "";
+      while (i < n) {
+        if (valuesText[i] === "'") {
+          if (i + 1 < n && valuesText[i + 1] === "'") {
+            s += "'";
+            i += 2;
+          } else {
+            i++;
+            break;
+          }
+        } else {
+          s += valuesText[i++];
+        }
+      }
+      // skip optional PostgreSQL type cast like ::jsonb or ::timestamptz
+      while (i < n && valuesText[i] !== ",") i++;
+      out.push(s);
+    } else {
+      let token = "";
+      while (i < n && valuesText[i] !== ",") token += valuesText[i++];
+      const trimmed = token.trim();
+      if (/^-?\d+(\.\d+)?$/.test(trimmed)) out.push(Number(trimmed));
+      else if (/^NULL$/i.test(trimmed)) out.push("");
+      else out.push(trimmed);
+    }
+    if (i < n && valuesText[i] === ",") i++;
+  }
+  return out;
+}
+
+export function restorePostgresSql(rawSql: string, actor: string, sourceFileName = "backup.sql") {
+  if (!/INSERT\s+INTO\s+(records|settings|credentials|audit|portal_keys|jobs)\s*\(/i.test(rawSql)) {
+    throw new Error("Format backup PostgreSQL (.sql) tidak dikenali atau tidak berisi tabel eRaporPK.");
+  }
+
+  const tables: ModelBundleTables = {
+    records: [],
+    settings: [],
+    credentials: [],
+    audit: [],
+    portal_keys: [],
+    jobs: []
+  };
+
+  const stmtRegex = /^INSERT INTO (records|settings|credentials|audit|portal_keys|jobs) \([^)]+\) VALUES \(([\s\S]*?)\) ON CONFLICT /;
+  for (const line of rawSql.split(/\r?\n/)) {
+    const m = stmtRegex.exec(line.trim());
+    if (!m) continue;
+    const table = m[1] as keyof ModelBundleTables;
+    const vals = parseSqlValues(m[2]);
+    if (table === "records" && vals.length >= 3) {
+      tables.records.push({ kind: String(vals[0]), id: String(vals[1]), data: String(vals[2]) });
+    } else if (table === "settings" && vals.length >= 2) {
+      tables.settings.push({ key: String(vals[0]), value: String(vals[1]) });
+    } else if (table === "credentials" && vals.length >= 3) {
+      tables.credentials.push({ user_id: String(vals[0]), email: String(vals[1]), password: String(vals[2]) });
+    } else if (table === "audit" && vals.length >= 6) {
+      tables.audit.push({ id: String(vals[0]), at: String(vals[1]), actor: String(vals[2]), action: String(vals[3]), detail: String(vals[4]), device: String(vals[5]) });
+    } else if (table === "portal_keys" && vals.length >= 3) {
+      tables.portal_keys.push({ student_id: String(vals[0]), hash: String(vals[1]), expires: Number(vals[2]) });
+    } else if (table === "jobs" && vals.length >= 11) {
+      tables.jobs.push({ id: String(vals[0]), kind: String(vals[1]), user_id: String(vals[2]), status: String(vals[3]), progress: Number(vals[4]), total: Number(vals[5]), params: String(vals[6]), result_path: String(vals[7]), error: String(vals[8]), created_at: String(vals[9]), updated_at: String(vals[10]) });
+    }
+  }
+
+  const checksumMatch = /^--\s*Checksum:\s*([a-f0-9]{64})\s*$/im.exec(rawSql);
+  const actualChecksum = bundleDigest(tables);
+  if (checksumMatch && checksumMatch[1] !== actualChecksum) {
+    throw new Error("Checksum SHA-256 backup PostgreSQL (.sql) tidak cocok. Berkas mungkin rusak atau telah diubah.");
+  }
+  if (!tables.credentials.length) {
+    throw new Error("Backup PostgreSQL (.sql) tidak memiliki akun kredensial administrator.");
+  }
+
+  return transaction(() => {
+    const conn = db();
+    conn.exec("DELETE FROM sessions; DELETE FROM attempts; DELETE FROM records; DELETE FROM settings; DELETE FROM credentials; DELETE FROM audit; DELETE FROM portal_keys; DELETE FROM jobs;");
+    const insRec = conn.prepare("INSERT INTO records(kind,id,data) VALUES(?,?,?)");
+    for (const r of tables.records) insRec.run(r.kind, r.id, r.data);
+    const insSet = conn.prepare("INSERT INTO settings(key,value) VALUES(?,?)");
+    for (const s of tables.settings) insSet.run(s.key, s.value);
+    const insCred = conn.prepare("INSERT INTO credentials(user_id,email,password) VALUES(?,?,?)");
+    for (const c of tables.credentials) insCred.run(c.user_id, c.email, c.password);
+    const insAudit = conn.prepare("INSERT INTO audit(id,at,actor,action,detail,device) VALUES(?,?,?,?,?,?)");
+    for (const a of tables.audit) insAudit.run(a.id, a.at, a.actor, a.action, a.detail, a.device);
+    const insPortal = conn.prepare("INSERT INTO portal_keys(student_id,hash,expires) VALUES(?,?,?)");
+    for (const p of tables.portal_keys) insPortal.run(p.student_id, p.hash, p.expires);
+    const insJob = conn.prepare("INSERT INTO jobs(id,kind,user_id,status,progress,total,params,result_path,error,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?)");
+    for (const j of tables.jobs) insJob.run(j.id, j.kind, j.user_id, j.status, j.progress, j.total, j.params, j.result_path, j.error, j.created_at, j.updated_at);
+    audit(actor, "Restore backup PostgreSQL", `Dipulihkan dari ${sourceFileName} · ${tables.records.length} record · SHA-256 ${actualChecksum.slice(0, 12)}`);
+    return { records: tables.records.length, settings: tables.settings.length, checksum: actualChecksum };
+  });
 }
 
 function toSemesterId(semester: string): string {

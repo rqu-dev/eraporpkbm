@@ -154,7 +154,11 @@ export function boot(user: Account): Boot {
       return !!st && !!c && (!teachingRole || waliStudentIds.has(g.studentId) || (!!s && canTeach(user, s, c, assignments)));
     }),
     homeroom: !canSeeHomeroom ? [] : all<Homeroom>("homeroom").filter(h => teachingRole ? (homeroomStudentIds.has(h.studentId) || (isEkskulCoach && studentMap.has(h.studentId))) : studentMap.has(h.studentId)),
-    reports: !canSeeHomeroom ? [] : reports.filter(r => teachingRole ? homeroomStudentIds.has(r.studentId) : studentMap.has(r.studentId)),
+    reports: !canSeeHomeroom ? [] : reports
+      .filter(r => teachingRole ? homeroomStudentIds.has(r.studentId) : studentMap.has(r.studentId))
+      .map(r => r.snapshot?.institution?.logo
+        ? { ...r, snapshot: { ...r.snapshot, institution: { ...r.snapshot.institution, logo: "" } } }
+        : r),
     reportLockedStudentIds: [...reportLockedStudentIds],
     users: (() => {
       const credentialIds = new Set((db().prepare("SELECT user_id FROM credentials").all() as { user_id: string }[]).map(r => r.user_id));
