@@ -15,6 +15,7 @@ Aplikasi **e-Rapor Pendidikan Kesetaraan** (**eRapor PK**) berbasis **Next.js 16
 - Dashboard Admin, halaman Tutor, input nilai & PTS (`nilai kosong ≠ nol`).
 - Pusat Cetak 2-Panel Live Preview (Rapor, PTS, Leger, Buku Induk, Surat Aktif, Piagam).
 - Pengiriman nilai ke Dapodik 2 tahap (Pratinjau → Konfirmasi SHA-256).
+- **Cek & Instal Pembaruan Sistem** langsung dari menu Pengaturan (progress bar 0–100% & log langsung, aman tanpa menimpa `data/` dan `.env.local`).
 - Installer Windows Tauri v2 (Node.js built-in, berjalan di latar belakang, Uninstaller Windows Apps).
 
 ## Menjalankan Aplikasi

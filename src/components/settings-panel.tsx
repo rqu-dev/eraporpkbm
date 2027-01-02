@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowDownToLine, Building2, Check, CheckCircle2, Copy, Database, GraduationCap, HardDriveDownload, RotateCcw, ShieldCheck, Sparkles, Upload } from "lucide-react";
 import type { Boot } from "@/lib/types";
 import { AiSettingsCard } from "./ai-settings-card";
+import { UpdateCard } from "./update-card";
 import { alertAction, confirmAction } from "./alpine-dialog";
 
 type SettingsTab = "profile" | "ai" | "backup";
@@ -434,6 +435,8 @@ export function SettingsPanel({
                 )}
               </div>
             </section>
+
+            <UpdateCard isAdminOnly={isAdminOnly} />
           </div>
       )}
     </div>
