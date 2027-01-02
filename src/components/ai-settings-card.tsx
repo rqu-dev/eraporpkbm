@@ -81,9 +81,9 @@ export function AiSettingsCard({
       <div className="card-heading">
         <div>
           <h2 style={{ display: "flex", alignItems: "center", gap: 8 }}>
-            <Sparkles size={18} />Pengaturan AI &amp; Hak Akses per Peran
+            <Sparkles size={18} />Pengaturan AI
           </h2>
-          <p>Atur mesin AI (lokal bawaan atau API eksternal) serta izin fitur AI untuk setiap role pengguna</p>
+          <p>Pilih mesin AI dan izin akses per peran.</p>
         </div>
         <span className={`badge ${provider === "local" ? "blue" : hasApiKey ? "green" : "amber"}`}>
           {provider === "local" ? "Lokal (Offline)" : hasApiKey ? `${provider.toUpperCase()} aktif` : `${provider.toUpperCase()} · butuh API key`}

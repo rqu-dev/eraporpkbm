@@ -89,31 +89,30 @@ export function UpdateCard({ isAdminOnly }: { isAdminOnly: boolean }) {
   return (
     <section className="card">
       <div className="card-heading">
-        <div>
-          <h2>3. Cek &amp; Instal Pembaruan Sistem</h2>
-          <p>Periksa versi terbaru dari GitHub resmi dan pasang pembaruan langsung dengan progres unduh &amp; instalasi.</p>
-        </div>
-        {info ? (
-          <span className={`badge ${info.hasUpdate ? "amber" : "green"}`}>
-            {info.hasUpdate ? `Tersedia v${info.latestVersion}` : "Sudah Terbaru"}
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span className="alpine-icon-ring ring-primary" style={{ width: 36, height: 36, flexShrink: 0 }}>
+            <RefreshCw size={16} />
           </span>
-        ) : (
-          <span className="badge neutral">Pembaruan</span>
-        )}
-      </div>
-
-      <div className="form-panel stack" style={{ gap: 14 }}>
-        <div className="button-group" style={{ flexWrap: "wrap" }}>
+          <div>
+            <h2 style={{ margin: 0 }}>Pembaruan Sistem</h2>
+            <p style={{ margin: "2px 0 0" }}>Cek versi terbaru &amp; pasang update dengan progres langsung.</p>
+          </div>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          {info && (
+            <span className={`badge ${info.hasUpdate ? "amber" : "green"}`}>
+              {info.hasUpdate ? `Tersedia v${info.latestVersion}` : `v${info.currentVersion} · Terbaru`}
+            </span>
+          )}
           <button
             type="button"
             className="button secondary"
             disabled={checking || installing}
             onClick={() => void checkUpdate()}
           >
-            <RefreshCw size={15} />
+            <RefreshCw size={14} />
             {checking ? "Memeriksa…" : "Cek Pembaruan"}
           </button>
-
           {info?.hasUpdate && isAdminOnly && !done && (
             <button
               type="button"
@@ -121,88 +120,86 @@ export function UpdateCard({ isAdminOnly }: { isAdminOnly: boolean }) {
               disabled={installing}
               onClick={() => void installUpdate()}
             >
-              <Download size={15} />
-              {installing ? "Mengunduh & Memasang…" : `Unduh & Pasang v${info.latestVersion}`}
+              <Download size={14} />
+              {installing ? "Memasang…" : `Pasang v${info.latestVersion}`}
             </button>
           )}
-
-          {info?.releaseUrl && (
-            <a className="button secondary" href={info.releaseUrl} target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={15} />Catatan Rilis
-            </a>
-          )}
         </div>
+      </div>
 
-        {info && (
-          <div className="field-note">
-            <CheckCircle2 size={17} />
-            <div>
-              <strong>
-                Versi Terpasang: v{info.currentVersion} · Versi Terbaru: v{info.latestVersion}
-              </strong>
-              {info.publishedAt && (
-                <p style={{ margin: "3px 0 0" }}>
-                  Rilis {info.releaseName} · {new Date(info.publishedAt).toLocaleDateString("id-ID", { day: "numeric", month: "long", year: "numeric" })}
-                </p>
+      {(info || installing || percent > 0 || error) && (
+        <div className="form-panel stack" style={{ gap: 12 }}>
+          {info && (
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap", padding: "10px 14px", borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)", fontSize: 12.5 }}>
+              <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                <CheckCircle2 size={16} style={{ color: info.hasUpdate ? "#d97706" : "#16a34a", flexShrink: 0 }} />
+                <span>
+                  Terpasang <strong>v{info.currentVersion}</strong> · Terbaru <strong>v{info.latestVersion}</strong>
+                  {info.publishedAt ? ` · ${new Date(info.publishedAt).toLocaleDateString("id-ID", { day: "numeric", month: "short", year: "numeric" })}` : ""}
+                </span>
+              </div>
+              {info.releaseUrl && (
+                <a href={info.releaseUrl} target="_blank" rel="noopener noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4, fontSize: 12, fontWeight: 600 }}>
+                  Catatan Rilis <ExternalLink size={12} />
+                </a>
               )}
-              {info.hasUpdate && info.releaseNotes && (
-                <pre style={{ margin: "8px 0 0", whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 12, color: "var(--muted)" }}>
-                  {info.releaseNotes}
+            </div>
+          )}
+
+          {info?.hasUpdate && info.releaseNotes && (
+            <pre style={{ margin: 0, padding: "10px 12px", borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)", whiteSpace: "pre-wrap", fontFamily: "inherit", fontSize: 12, color: "var(--muted)", maxHeight: 140, overflowY: "auto" }}>
+              {info.releaseNotes}
+            </pre>
+          )}
+
+          {(installing || percent > 0) && (
+            <div className="stack" style={{ gap: 8 }}>
+              <div style={{ display: "flex", justifyContent: "space-between", fontSize: 12.5, fontWeight: 600 }}>
+                <span>{stage || "Memproses pembaruan…"}</span>
+                <span>{percent}%</span>
+              </div>
+              <div style={{ height: 7, borderRadius: 999, background: "var(--border, #e2e8f0)", overflow: "hidden" }}>
+                <div
+                  style={{
+                    height: "100%",
+                    width: `${Math.min(100, Math.max(0, percent))}%`,
+                    background: done ? "#16a34a" : "var(--primary, #1d4ed8)",
+                    transition: "width .25s ease"
+                  }}
+                />
+              </div>
+              {logs.length > 0 && (
+                <pre
+                  style={{
+                    margin: 0,
+                    padding: "10px 12px",
+                    borderRadius: 10,
+                    background: "#0f172a",
+                    color: "#cbd5e1",
+                    fontSize: 11,
+                    maxHeight: 140,
+                    overflowY: "auto",
+                    fontFamily: "Consolas, monospace",
+                    whiteSpace: "pre-wrap"
+                  }}
+                >
+                  {logs.join("\n")}
                 </pre>
               )}
             </div>
-          </div>
-        )}
+          )}
 
-        {(installing || percent > 0) && (
-          <div className="stack" style={{ gap: 8 }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontSize: 13 }}>
-              <span>{stage || "Memproses pembaruan…"}</span>
-              <strong>{percent}%</strong>
+          {error && (
+            <div className="field-note" style={{ margin: 0, borderColor: "#fecaca", background: "#fef2f2", color: "#991b1b" }}>
+              <span>{error}</span>
             </div>
-            <div style={{ height: 8, borderRadius: 999, background: "var(--line, #e2e8f0)", overflow: "hidden" }}>
-              <div
-                style={{
-                  height: "100%",
-                  width: `${Math.min(100, Math.max(0, percent))}%`,
-                  background: done ? "#16a34a" : "var(--primary, #1d4ed8)",
-                  transition: "width .25s ease"
-                }}
-              />
-            </div>
-            {logs.length > 0 && (
-              <pre
-                style={{
-                  margin: 0,
-                  padding: "10px 12px",
-                  borderRadius: 8,
-                  background: "#0f172a",
-                  color: "#cbd5e1",
-                  fontSize: 11.5,
-                  maxHeight: 150,
-                  overflowY: "auto",
-                  fontFamily: "Consolas, monospace",
-                  whiteSpace: "pre-wrap"
-                }}
-              >
-                {logs.join("\n")}
-              </pre>
-            )}
-          </div>
-        )}
-
-        {error && (
-          <div className="field-note" style={{ borderColor: "#fecaca", background: "#fef2f2", color: "#991b1b" }}>
-            <span>{error}</span>
-          </div>
-        )}
-
-        <div className="field-note">
-          <ShieldCheck size={17} />
-          <span>
-            Pembaruan hanya menarik kode resmi dari <code>rqu-dev/eraporpkbm</code>. Folder <code>data/</code> dan <code>.env.local</code> tidak pernah ditimpa.
-          </span>
+          )}
         </div>
+      )}
+
+      <div style={{ display: "flex", alignItems: "center", gap: 6, padding: "8px 18px", borderTop: "1px solid var(--border)", fontSize: 11.5, color: "var(--muted)" }}>
+        <ShieldCheck size={14} style={{ flexShrink: 0 }} />
+        <span>Sumber resmi <code>rqu-dev/eraporpkbm</code> · Folder <code>data/</code> &amp; <code>.env.local</code> tetap aman.</span>
       </div>
     </section>
   );

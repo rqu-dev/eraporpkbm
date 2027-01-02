@@ -49,13 +49,23 @@ function subjectTitle(s: Subject) {
   return (s.reportName || "").trim() || s.name;
 }
 
-function downloadCsv(filename: string, headers: string[], rows: (string | number)[][]) {
-  const esc = (v: string | number) => {
-    const s = String(v ?? "");
-    return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+function downloadXls(filename: string, headers: string[], rows: (string | number)[][]) {
+  const escXml = (v: string | number) =>
+    String(v ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  const cellXml = (v: string | number) => {
+    if (typeof v === "number" && Number.isFinite(v)) {
+      return `<Cell><Data ss:Type="Number">${v}</Data></Cell>`;
+    }
+    return `<Cell><Data ss:Type="String">${escXml(v)}</Data></Cell>`;
   };
-  const csv = "\uFEFF" + [headers.map(esc).join(","), ...rows.map(r => r.map(esc).join(","))].join("\r\n");
-  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const headerXml = `<Row>${headers.map(h => `<Cell><Data ss:Type="String">${escXml(h)}</Data></Cell>`).join("")}</Row>`;
+  const bodyXml = rows.map(r => `<Row>${r.map(cellXml).join("")}</Row>`).join("");
+  const xls = `<?xml version="1.0" encoding="UTF-8"?>\n<?mso-application progid="Excel.Sheet"?>\n<Workbook xmlns="urn:schemas-microsoft-com:office:spreadsheet" xmlns:ss="urn:schemas-microsoft-com:office:spreadsheet"><Worksheet ss:Name="Analisis"><Table>${headerXml}${bodyXml}</Table></Worksheet></Workbook>`;
+  const blob = new Blob([xls], { type: "application/vnd.ms-excel;charset=utf-8;" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -459,11 +469,11 @@ export function AnalyticsPanel({
     }
   }
 
-  function exportCurrentTabCsv() {
+  function exportCurrentTabXls() {
     const semSlug = semester.replace(/[^a-zA-Z0-9_-]+/g, "_");
     if (tab === "subjects") {
-      downloadCsv(
-        `analisis-mapel-${semSlug}.csv`,
+      downloadXls(
+        `analisis-mapel-${semSlug}.xls`,
         ["No", "Mata Pelajaran", "Paket", "Kelompok", "SKK", "Rerata Akhir", "Rerata PTS", ">=85", "70-84", "<70", "Terisi", "Total Siswa", "Progres %", "Jumlah TP"],
         subjectRows.map((r, i) => [
           i + 1, subjectTitle(r.subject), `Paket ${r.subject.program}`, r.subject.group, r.subject.skk,
@@ -471,16 +481,16 @@ export function AnalyticsPanel({
         ])
       );
     } else if (tab === "objectives") {
-      downloadCsv(
-        `analisis-tp-${semSlug}.csv`,
+      downloadXls(
+        `analisis-tp-${semSlug}.xls`,
         ["No", "Kode TP", "Mata Pelajaran", "Tujuan Pembelajaran", "Pengalaman Belajar", "Optimal (T)", "Perlu Penguatan (R)"],
         objectiveRows.map((r, i) => [
           i + 1, r.objective.code, r.subjectName, r.objective.description, r.objective.experience, r.achievedCount, r.needCount
         ])
       );
     } else if (tab === "atRisk") {
-      downloadCsv(
-        `deteksi-dini-${semSlug}.csv`,
+      downloadXls(
+        `deteksi-dini-${semSlug}.xls`,
         ["No", "Prioritas", "Nama Warga Belajar", "NISN", "Rombel", "Rerata", "Sakit", "Izin", "Alpha", "Indikator Perhatian"],
         atRiskRows.map((r, i) => [
           i + 1, r.severity === "high" ? "Tinggi" : "Sedang", r.student.name, r.student.nisn || "",
@@ -488,8 +498,8 @@ export function AnalyticsPanel({
         ])
       );
     } else {
-      downloadCsv(
-        `peringkat-siswa-${semSlug}.csv`,
+      downloadXls(
+        `peringkat-siswa-${semSlug}.xls`,
         ["Peringkat", "Nama Warga Belajar", "NISN", "Rombel", "Rerata", "Nilai Terisi", "Total Mapel", "Sakit", "Izin", "Alpha", "Status Rapor"],
         studentRankRows.map((r, i) => [
           i + 1, r.student.name, r.student.nisn || "", className(r.student.classroomId),
@@ -535,10 +545,7 @@ export function AnalyticsPanel({
       <section className="card">
         <div className="users-toolbar">
           <div className="users-toolbar-left">
-            <strong style={{ fontSize: 15 }}>Analisis Pembelajaran · {semester}</strong>
-            <span className="badge neutral">{scopedStudents.length} warga</span>
-            <span className="badge neutral">{scopedClasses.length} rombel</span>
-            <span className="badge neutral">{scopedSubjects.length} mapel</span>
+            <strong style={{ fontSize: 15 }}>Analisis Nilai · {semester}</strong>
           </div>
           <div className="users-toolbar-right">
             {hasFilters && (
@@ -546,16 +553,14 @@ export function AnalyticsPanel({
                 <RotateCcw size={13} />Reset
               </button>
             )}
-            <button type="button" className="button tiny secondary" onClick={exportCurrentTabCsv} title="Unduh data tabel aktif dalam format CSV Excel">
-              <Download size={13} />CSV
+            <button type="button" className="button tiny secondary" onClick={exportCurrentTabXls} title="Unduh data tabel aktif dalam format Excel (.xls)">
+              <Download size={13} />XLS
             </button>
-            {canAiAnalyze ? (
+            {canAiAnalyze && (
               <button type="button" className="button tiny primary" disabled={aiBusy} onClick={() => void runAiAnalysis()}>
                 {aiBusy ? <LoaderCircle size={13} className="spin" /> : <Sparkles size={13} />}
                 {aiBusy ? "Menganalisis…" : "Analisis AI"}
               </button>
-            ) : (
-              <span className="badge neutral">AI nonaktif</span>
             )}
           </div>
         </div>
@@ -606,82 +611,7 @@ export function AnalyticsPanel({
           <div className="an-kpi-val">{reportStats.publishedPct}%</div>
           <div className="an-kpi-sub">{reportStats.published}/{reportStats.total} warga terbit</div>
         </article>
-        <article className="an-kpi-card tone-teal">
-          <div className="an-kpi-head"><span>Absensi (Alpa)</span><CalendarClock size={15} color="#0284c7" /></div>
-          <div className="an-kpi-val">{homeroomStats.absent} hr</div>
-          <div className="an-kpi-sub">{homeroomStats.sick}S · {homeroomStats.permitted}I · {homeroomStats.rubricStudents} DPL</div>
-        </article>
-        <article
-          className="an-kpi-card tone-amber is-clickable"
-          onClick={() => setTab("atRisk")}
-          title="Klik untuk melihat daftar warga belajar perlu pendampingan"
-        >
-          <div className="an-kpi-head"><span>Deteksi Dini</span><AlertTriangle size={15} color="#d97706" /></div>
-          <div className="an-kpi-val" style={{ color: atRiskRows.length ? "#d97706" : undefined }}>{atRiskRows.length}</div>
-          <div className="an-kpi-sub">{highRiskCount} prioritas tinggi · Klik detail</div>
-        </article>
       </section>
-
-      {/* Smart Automated Insights & Quick Actions */}
-      {scoredGrades.length > 0 && (() => {
-        const rankedSubjs = [...subjectRows].filter(r => r.avg !== null).sort((a, b) => (b.avg ?? 0) - (a.avg ?? 0));
-        const topSubj = rankedSubjs[0];
-        const lowSubj = rankedSubjs.length > 1 ? rankedSubjs[rankedSubjs.length - 1] : null;
-        const recommendation = highRiskCount > 0
-          ? `Prioritaskan pendampingan ${highRiskCount} warga belajar risiko tinggi dan evaluasi metode belajar pada ${lowSubj ? subjectTitle(lowSubj.subject) : "mapel nilai terendah"}.`
-          : lowCount > 0
-            ? `Fokuskan penguatan/remedial pada ${lowCount} capaian di bawah 70 untuk mengangkat ketuntasan ke 100%.`
-            : fillPct < 100
-              ? `Lengkapi sisa ${expectedSlots - scoredGrades.length} slot nilai agar analisis dan penerbitan rapor tuntas.`
-              : `Seluruh capaian sangat baik (${masteryPct}% tuntas). Pertahankan konsistensi dan lanjutkan pengayaan.`;
-        return (
-          <section className="card" style={{ padding: "12px 14px", display: "grid", gap: 10 }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-              <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-                <Sparkles size={15} color="var(--primary)" />
-                <strong style={{ fontSize: 13 }}>Analisis Cerdas &amp; Rekomendasi</strong>
-              </div>
-              <div style={{ display: "flex", gap: 6, flexWrap: "wrap", fontSize: 11.5 }}>
-                {topSubj && (
-                  <span className="badge green">Terkuat: {subjectTitle(topSubj.subject)} ({scoreDisplay(topSubj.avg)})</span>
-                )}
-                {lowSubj && (
-                  <span className="badge amber">Perlu Penguatan: {subjectTitle(lowSubj.subject)} ({scoreDisplay(lowSubj.avg)})</span>
-                )}
-                <span className="badge blue">Rentang {scoreDisplay(minScore)}–{scoreDisplay(maxScore)}</span>
-              </div>
-            </div>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8, padding: "8px 12px", borderRadius: 10, background: "var(--surface-alt)", fontSize: 12.5 }}>
-              <span>{recommendation}</span>
-              <div className="button-group">
-                {lowSubj && (classroomId || scopedClasses[0]?.id) && (
-                  <button type="button" className="button tiny secondary" onClick={() => onOpenGrades(classroomId || scopedClasses[0].id, lowSubj.subject.id)}>
-                    Buka {subjectTitle(lowSubj.subject).slice(0, 14)} <ArrowRight size={12} />
-                  </button>
-                )}
-                {atRiskRows.length > 0 && (
-                  <button type="button" className="button tiny primary" onClick={() => { setTab("atRisk"); setRiskFilter("risk"); }}>
-                    Tinjau {atRiskRows.length} Risiko
-                  </button>
-                )}
-              </div>
-            </div>
-          </section>
-        );
-      })()}
-
-      {/* System-Wide AI Core Executive Decision Brief */}
-      {["admin", "kepala", "operator", "wali", "tutor"].includes(data.user.role) && (
-        <AiExecutiveBriefCard
-          semester={semester}
-          program={program}
-          onNavigate={view => {
-            if (view === "homeroom" && classroomId) onOpenHomeroom(classroomId);
-            else if (view === "grades" && classroomId && subjectId) onOpenGrades(classroomId, subjectId);
-            else window.location.href = `/?view=${view}`;
-          }}
-        />
-      )}
 
       {/* AI Analysis Result */}
       {report && (
@@ -898,6 +828,14 @@ export function AnalyticsPanel({
                 <option value="Memahami">Memahami ({expCounts.Memahami})</option>
                 <option value="Mengaplikasi">Mengaplikasi ({expCounts.Mengaplikasi})</option>
                 <option value="Merefleksi">Merefleksi ({expCounts.Merefleksi})</option>
+              </select>
+            )}
+            {mainGroup === "students" && (
+              <select aria-label="Filter rombel warga belajar" value={classroomId} onChange={e => { setClassroom(e.target.value); setSubject(""); }}>
+                <option value="">Semua Rombel ({sortedClasses.filter(c => !program || c.program === program).length})</option>
+                {sortedClasses.filter(c => !program || c.program === program).map(c => (
+                  <option key={c.id} value={c.id}>{c.name} · Paket {c.program}</option>
+                ))}
               </select>
             )}
             <div className="search-field" style={{ maxWidth: 240, minWidth: 165 }}>
@@ -1121,8 +1059,25 @@ export function AnalyticsPanel({
         )}
 
         {tab === "students" && (() => {
-          const riskByStudent = new Map(atRiskRows.map(r => [r.student.id, r]));
           const allMidterm = data.midtermGrades || [];
+          const prevSemesters = [...new Set(
+            data.grades.map(g => g.semester).filter(s => s && s !== semester && s.localeCompare(semester, "id") < 0)
+          )].sort((a, b) => b.localeCompare(a, "id"));
+          const prevSemester = prevSemesters[0] || "";
+          const prevAvgByStudent = new Map<string, number>();
+          if (prevSemester) {
+            const grouped = new Map<string, number[]>();
+            for (const g of data.grades) {
+              if (g.semester === prevSemester && g.score !== null) {
+                const list = grouped.get(g.studentId) || [];
+                list.push(g.score);
+                grouped.set(g.studentId, list);
+              }
+            }
+            for (const [sid, scores] of grouped.entries()) {
+              if (scores.length) prevAvgByStudent.set(sid, scores.reduce((a, b) => a + b, 0) / scores.length);
+            }
+          }
           return (
           <div className="table-scroll">
             <table className="responsive-table ta-table users-compact-table">
@@ -1131,13 +1086,12 @@ export function AnalyticsPanel({
                   <th style={{ width: 42 }}>Rank</th>
                   <th>Warga Belajar</th>
                   <th style={{ width: 100 }}>Rombel</th>
-                  <th style={{ textAlign: "center", width: 74 }}>PTS</th>
-                  <th style={{ textAlign: "center", width: 78 }}>Semester</th>
+                  <th style={{ textAlign: "center", width: 70 }}>PTS</th>
+                  <th style={{ textAlign: "center", width: 76 }}>Semester</th>
                   <th style={{ textAlign: "center", width: 82 }}>Δ Tren</th>
+                  <th style={{ textAlign: "center", width: 96 }} title={prevSemester ? `Perbandingan rerata terhadap ${prevSemester}` : "Belum ada data semester sebelumnya"}>Δ Sem. Lalu</th>
                   <th style={{ minWidth: 145 }}>Kuat / Perlu Bantuan</th>
-                  <th style={{ textAlign: "center", width: 78 }}>S/I/A</th>
-                  <th style={{ textAlign: "center", width: 88 }}>Status</th>
-                  <th style={{ width: 76 }}>Aksi</th>
+                  <th style={{ textAlign: "center", width: 76 }}>S/I/A</th>
                 </tr>
               </thead>
               <tbody>
@@ -1150,6 +1104,8 @@ export function AnalyticsPanel({
                     .map(m => m.score as number);
                   const ptsAvg = ptsScores.length ? ptsScores.reduce((a, b) => a + b, 0) / ptsScores.length : null;
                   const delta = ptsAvg !== null && row.avg !== null ? row.avg - ptsAvg : null;
+                  const prevAvg = prevAvgByStudent.get(row.student.id) ?? null;
+                  const prevDelta = prevAvg !== null && row.avg !== null ? row.avg - prevAvg : null;
 
                   const semEntries = data.grades
                     .filter(g => g.studentId === row.student.id && g.semester === semester && stSubjIds.has(g.subjectId) && g.score !== null)
@@ -1158,7 +1114,6 @@ export function AnalyticsPanel({
                     .sort((a, b) => b.score - a.score);
                   const bestSubj = semEntries[0];
                   const weakSubj = semEntries.length > 1 ? semEntries[semEntries.length - 1] : null;
-                  const risk = riskByStudent.get(row.student.id);
 
                   return (
                     <tr key={row.student.id}>
@@ -1190,6 +1145,19 @@ export function AnalyticsPanel({
                           <span className="muted">—</span>
                         )}
                       </td>
+                      <td data-label="Δ Sem. Lalu" style={{ textAlign: "center" }}>
+                        {prevDelta !== null ? (
+                          <span
+                            className={`badge ${prevDelta > 0.5 ? "green" : prevDelta < -0.5 ? "red" : "neutral"}`}
+                            style={prevDelta < -0.5 ? { background: "#fef2f2", color: "#dc2626", borderColor: "#fecaca" } : undefined}
+                            title={`${prevSemester}: ${scoreDisplay(prevAvg)}`}
+                          >
+                            {prevDelta > 0 ? `+${prevDelta.toFixed(1)} ↑` : prevDelta < 0 ? `${prevDelta.toFixed(1)} ↓` : "0.0 →"}
+                          </span>
+                        ) : (
+                          <span className="muted" title="Belum ada nilai semester sebelumnya">—</span>
+                        )}
+                      </td>
                       <td data-label="Kuat / Perlu Bantuan">
                         <div style={{ display: "flex", flexDirection: "column", gap: 2, fontSize: 11.5 }}>
                           {bestSubj && <span style={{ color: "#15803d" }}>▲ {bestSubj.name.slice(0, 14)} ({bestSubj.score})</span>}
@@ -1198,24 +1166,6 @@ export function AnalyticsPanel({
                         </div>
                       </td>
                       <td data-label="S/I/A" style={{ textAlign: "center", fontSize: 12 }}>{row.sick}/{row.permitted}/{row.absent}</td>
-                      <td data-label="Status" style={{ textAlign: "center" }}>
-                        {risk ? (
-                          <span className={`badge ${risk.severity === "high" ? "red" : "amber"}`} title={risk.reasons.join(" · ")}>
-                            {risk.severity === "high" ? "Risiko" : "Pantau"}
-                          </span>
-                        ) : (
-                          <span className={`badge ${row.reportStatus === "PUBLISHED" ? "green" : "blue"}`}>
-                            {row.reportStatus === "PUBLISHED" ? "Terbit" : "Aman"}
-                          </span>
-                        )}
-                      </td>
-                      <td data-label="Aksi">
-                        {onOpenStudentProgress && (
-                          <button type="button" className="text-button" onClick={() => onOpenStudentProgress(row.student.id, row.student.classroomId)}>
-                            Grafik <ArrowRight size={13} />
-                          </button>
-                        )}
-                      </td>
                     </tr>
                   );
                 })}

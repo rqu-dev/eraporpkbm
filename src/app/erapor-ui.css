@@ -5961,3 +5961,8 @@ html[data-theme="dark"] .pbd-ruler-v{
 .an-insight-pill.is-good strong{background:var(--green-bg);color:var(--green)}
 .an-insight-pill.is-warn strong{background:var(--amber-bg);color:var(--amber)}
 .an-insight-pill.is-info strong{background:var(--blue-bg);color:var(--blue)}
+
+/* Sticky bottom footer on all views */
+.main-wrap{min-height:100vh;display:flex;flex-direction:column}
+.main-content{flex:1 0 auto;display:flex;flex-direction:column;width:100%}
+.main-footer{margin-top:auto!important}
