@@ -59,7 +59,7 @@ const titles: Record<View, [string, string]> = {
   extracurricular: ["Ekstrakurikuler", "Input kegiatan ekstrakurikuler warga belajar per rombel."],
   achievements: ["Prestasi", "Input prestasi warga belajar per rombel."],
   waliNotes: ["Catatan Wali Kelas", "Catatan wali kelas dan keputusan akhir semester per siswa."],
-  analytics: ["Analisis & Leger", "Analisis pembelajaran, sebaran nilai, leger kelas, dan perkembangan siswa."],
+  analytics: ["Analisis Nilai", "Analisis sebaran nilai, ketuntasan mapel, dan capaian warga belajar."],
   reports: ["Status Penilaian", "Pantau kelengkapan nilai per siswa, mapel, rombel, dan terbitkan rapor."],
   printReports: ["Cetak Nilai Rapor", "Pengaturan kertas, margin, halaman pertama, tanda tangan, dan cetak PDF rapor siswa."],
   printMidterm: ["Cetak Rapor PTS", "Pratinjau dan cetak laporan hasil Penilaian Tengah Semester (PTS) per rombel atau per siswa."],
@@ -98,7 +98,7 @@ const navigation: { group: string; items: NavItem[] }[] = [
   ] },
   { group: "PENILAIAN & RAPOR", items: [
     { id: "reports", label: "Status Penilaian", icon: FileText, roles: ["admin", "wali", "kepala", "operator"] },
-    { id: "analytics", label: "Analisis & Leger", icon: BarChart3 },
+    { id: "analytics", label: "Analisis Nilai", icon: BarChart3 },
     { id: "printReports", label: "Cetak", icon: Printer, roles: ["admin", "wali", "kepala", "operator"] },
     { id: "sendGrades", label: "Kirim Nilai ke Dapodik", icon: FileCheck2, roles: ["admin", "operator"] }
   ] },
@@ -1542,44 +1542,24 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
               activeSubjects={activeSubjects}
             />
           ) : (
-            <>
-              <AnalyticsPanel
-                data={data}
-                semester={semester}
-                activeClasses={activeClasses}
-                activeStudents={activeStudents}
-                activeSubjects={activeSubjects}
-                programs={programs}
-                program={program}
-                classroomId={classroomId}
-                subjectId={subjectId}
-                setProgram={setProgram}
-                setClassroom={setClassroom}
-                setSubject={setSubject}
-                className={className}
-                onOpenGrades={(cid, sid) => { navigate("grades"); setClassroom(cid); setSubject(sid); }}
-                onOpenHomeroom={(cid) => { navigate("homeroom"); setClassroom(cid); }}
-                onOpenObjectives={(sid, cid) => { navigate("objectives"); if (sid) setSubject(sid); if (cid) setClassroom(cid); }}
-                onOpenStudentProgress={(sid, cid) => {
-                  setClassroom(cid);
-                  setAnalyticsStudentId(sid);
-                  window.setTimeout(() => document.getElementById("progress-section")?.scrollIntoView({ behavior: "smooth", block: "start" }), 60);
-                }}
-              />
-              <div id="progress-section" style={{ scrollMarginTop: 12 }}>
-                <ProgressPanel
-                  data={data}
-                  semester={semester}
-                  activeClasses={activeClasses}
-                  activeStudents={activeStudents}
-                  activeSubjects={activeSubjects}
-                  classroomId={classroomId}
-                  setClassroom={setClassroom}
-                  onOpenPortal={student => { setPortalStudentTarget(student); setGeneratedPortalKey(""); }}
-                  initialStudentId={analyticsStudentId}
-                />
-              </div>
-            </>
+            <AnalyticsPanel
+              data={data}
+              semester={semester}
+              activeClasses={activeClasses}
+              activeStudents={activeStudents}
+              activeSubjects={activeSubjects}
+              programs={programs}
+              program={program}
+              classroomId={classroomId}
+              subjectId={subjectId}
+              setProgram={setProgram}
+              setClassroom={setClassroom}
+              setSubject={setSubject}
+              className={className}
+              onOpenGrades={(cid, sid) => { navigate("grades"); setClassroom(cid); setSubject(sid); }}
+              onOpenHomeroom={(cid) => { navigate("homeroom"); setClassroom(cid); }}
+              onOpenObjectives={(sid, cid) => { navigate("objectives"); if (sid) setSubject(sid); if (cid) setClassroom(cid); }}
+            />
           )}
         </div>
       )}
@@ -1728,7 +1708,7 @@ export function Workspace({ initial, initialView }: { initial: Boot; initialView
       })()}
         </div>
       )}
-      <footer className="main-footer"><span>e-Rapor Pendidikan Kesetaraan <span className="footer-dot">·</span> Next.js &amp; Terintegrasi Dapodik <span className="footer-dot">·</span> <a href="https://github.com/rqu-dev/eraporpkbm" target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 2 }}>Developer: rqu-dev</a></span><span className="version" aria-label={`Versi aplikasi ${APP_VERSION}`}>v{APP_VERSION}</span></footer>
+      <footer className="main-footer" style={{ marginTop: "auto" }}><span>eRaporPK by <a href="https://github.com/rqu-dev/eraporpkbm" target="_blank" rel="noopener noreferrer" style={{ color: "inherit", textDecoration: "underline", textUnderlineOffset: 2 }}>rqu-dev</a></span><span className="version" aria-label={`Versi aplikasi ${APP_VERSION}`}>© {new Date().getFullYear() > 2026 ? `2026–${new Date().getFullYear()}` : "2026"} · v{APP_VERSION}</span></footer>
       </main>
     </div>
     <nav className="mobile-dock" aria-label="Navigasi cepat seluler">

@@ -101,12 +101,12 @@ export function SettingsPanel({
           <section className="card">
             <div className="card-heading">
               <div>
-                <h2>Profil Lembaga &amp; Kepala PKBM</h2>
-                <p>Identitas lembaga, kepala PKBM, semester aktif, dan kurikulum. Tanggal rapor &amp; format kertas diatur di menu Cetak Nilai &amp; Rapor.</p>
+                <h2>Profil Lembaga</h2>
+                <p>Identitas PKBM, kepala satuan, semester aktif, dan kurikulum.</p>
               </div>
             </div>
             <form
-              key={`${data.institution.name}:${data.institution.npsn}:${data.institution.city}:${data.institution.head}:${data.institution.headNip}:${data.institution.headTitle || ""}:${String(data.institution.showSkkOnReport ?? true)}:${data.institution.address}:${data.institution.semester}`}
+              key={`${data.institution.name}:${data.institution.npsn}:${data.institution.city}:${data.institution.head}:${data.institution.headNip}:${data.institution.headTitle || ""}:${data.institution.address}:${data.institution.semester}`}
               className="form-panel"
               onSubmit={e => {
                 e.preventDefault();
@@ -114,8 +114,7 @@ export function SettingsPanel({
                 const record = {
                   ...data.institution,
                   ...Object.fromEntries(fd),
-                  enableCocurricularPrograms: Boolean(data.institution.enableCocurricularPrograms),
-                  showSkkOnReport: fd.get("showSkkOnReport") === "on"
+                  enableCocurricularPrograms: Boolean(data.institution.enableCocurricularPrograms)
                 };
                 void onAct({ action: "institution", record }, "Profil PKBM berhasil disimpan.");
               }}
@@ -160,10 +159,6 @@ export function SettingsPanel({
                     )}
                   </label>
                 ))}
-                <label style={{ display: "inline-flex", alignItems: "center", gap: 8, flexDirection: "row", alignSelf: "end", paddingBottom: 10 }}>
-                  <input type="checkbox" name="showSkkOnReport" defaultChecked={data.institution.showSkkOnReport !== false} />
-                  Tampilkan kolom SKK pada tabel rapor kesetaraan
-                </label>
               </div>
               <div className="form-actions">
                 <button className="button primary" disabled={busy}>
@@ -177,8 +172,8 @@ export function SettingsPanel({
             <section className="card">
               <div className="card-heading">
                 <div>
-                  <h2>Logo PKBM &amp; Spesimen TTD</h2>
-                  <p>Digunakan pada halaman login, sampul rapor, dan pengesahan PDF.</p>
+                  <h2>Logo &amp; TTD Kepala</h2>
+                  <p>PNG / JPG / WebP · maks. 350 KB.</p>
                 </div>
               </div>
               <div className="logo-upload">
@@ -282,8 +277,8 @@ export function SettingsPanel({
                 <section className="card">
                   <div className="card-heading">
                     <div>
-                      <h2>Transisi Semester (Salin Struktur)</h2>
-                      <p>Salin rombel, mata pelajaran, mapping tampilan, dan penugasan tutor ke semester baru secara atomik tanpa mengubah arsip semester lama.</p>
+                      <h2>Salin Struktur Semester</h2>
+                      <p>Salin rombel, mapel, mapping, dan penugasan ke semester baru.</p>
                     </div>
                   </div>
                   <div className="form-panel">
@@ -350,64 +345,55 @@ export function SettingsPanel({
       )}
 
       {tab === "backup" && (
-        <div className="settings-columns">
-            <section className="card">
+        <div className="stack" style={{ gap: 16 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 16, alignItems: "stretch" }}>
+            <section className="card" style={{ display: "flex", flexDirection: "column" }}>
               <div className="card-heading">
-                <div>
-                  <h2>1. Backup Database</h2>
-                  <p>Unduh 1 berkas backup lengkap aplikasi dalam format standar PostgreSQL (<code>.sql</code>).</p>
-                </div>
-                <span className="badge green"><CheckCircle2 size={12} /> 1 File Lengkap</span>
-              </div>
-              <div className="form-panel stack" style={{ gap: 14 }}>
-                <div className="field-note">
-                  <HardDriveDownload size={18} />
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span className="alpine-icon-ring ring-primary" style={{ width: 36, height: 36, flexShrink: 0 }}>
+                    <HardDriveDownload size={17} />
+                  </span>
                   <div>
-                    <strong>Satu Berkas Backup Terstandar (.sql)</strong>
-                    <p style={{ margin: "4px 0 0" }}>
-                      Mencakup seluruh profil PKBM, akun, rombel, warga belajar, mata pelajaran, tujuan pembelajaran, nilai, rapor terbit lintas semester, dan log aktivitas — dilengkapi checksum SHA-256.
-                    </p>
+                    <h2 style={{ margin: 0 }}>Backup Database</h2>
+                    <p style={{ margin: "2px 0 0" }}>1 berkas standar PostgreSQL (<code>.sql</code>)</p>
                   </div>
                 </div>
-                <div className="button-group">
-                  <a className="button primary" href="/api/backup">
-                    <ArrowDownToLine size={16} />Unduh Backup (.sql)
-                  </a>
+                <span className="badge green"><CheckCircle2 size={12} /> SHA-256</span>
+              </div>
+              <div className="form-panel" style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 14 }}>
+                <div style={{ padding: "12px 14px", borderRadius: 10, background: "var(--surface-alt)", border: "1px solid var(--border)", fontSize: 12.5, lineHeight: 1.6, color: "var(--muted)" }}>
+                  Mencakup seluruh data lembaga, akun, rombel, siswa, mapel, nilai, rapor terbit, dan log aktivitas dalam 1 file <code>pg_dump</code> siap pakai.
                 </div>
+                <a className="button primary" href="/api/backup" style={{ width: "100%", justifyContent: "center" }}>
+                  <ArrowDownToLine size={16} />Unduh Backup (.sql)
+                </a>
               </div>
             </section>
 
-            <section className="card">
+            <section className="card" style={{ display: "flex", flexDirection: "column" }}>
               <div className="card-heading">
-                <div>
-                  <h2>2. Restore Database</h2>
-                  <p>Pulihkan seluruh data dari 1 berkas backup PostgreSQL (<code>.sql</code>).</p>
+                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                  <span className="alpine-icon-ring ring-primary" style={{ width: 36, height: 36, flexShrink: 0 }}>
+                    <RotateCcw size={17} />
+                  </span>
+                  <div>
+                    <h2 style={{ margin: 0 }}>Restore Database</h2>
+                    <p style={{ margin: "2px 0 0" }}>Pulihkan dari berkas <code>.sql</code></p>
+                  </div>
                 </div>
-                <span className="badge amber">Khusus Administrator</span>
+                <span className="badge amber">Admin</span>
               </div>
-              <div className="form-panel stack" style={{ gap: 14 }}>
+              <div className="form-panel" style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "space-between", gap: 12 }}>
                 {isAdminOnly ? (
                   <>
                     <div
                       className="backup-dropzone"
+                      style={{ padding: "16px 14px", gap: 8 }}
                       onClick={() => { if (!busy) restoreInput.current?.click(); }}
                     >
-                      <span className="alpine-icon-ring ring-primary">
-                        <Upload size={20} />
-                      </span>
-                      <strong>Pilih Berkas Backup (.sql)</strong>
-                      <small>Checksum SHA-256 diverifikasi otomatis dan salinan pengaman disimpan sebelum memulihkan data.</small>
-                      <button
-                        type="button"
-                        className="button secondary"
-                        disabled={busy}
-                        onClick={e => {
-                          e.stopPropagation();
-                          restoreInput.current?.click();
-                        }}
-                      >
-                        <RotateCcw size={15} />Pilih Berkas &amp; Pulihkan
-                      </button>
+                      <Upload size={18} style={{ color: "var(--primary)" }} />
+                      <strong style={{ fontSize: 13 }}>Pilih Berkas Backup (.sql)</strong>
+                      <small style={{ margin: 0 }}>Salinan pengaman disimpan otomatis sebelum restore.</small>
                       <input
                         ref={restoreInput}
                         type="file"
@@ -420,24 +406,28 @@ export function SettingsPanel({
                         }}
                       />
                     </div>
-                    <div className="field-note">
-                      <ShieldCheck size={17} />
-                      <span>
-                        Perlindungan berlapis: validasi checksum SHA-256 &amp; struktur tabel, penyimpanan otomatis <code>backups/pre-restore-*.sql</code> di server, dan penghapusan seluruh sesi lama pasca-restore.
-                      </span>
-                    </div>
+                    <button
+                      type="button"
+                      className="button secondary"
+                      disabled={busy}
+                      style={{ width: "100%", justifyContent: "center" }}
+                      onClick={() => restoreInput.current?.click()}
+                    >
+                      <RotateCcw size={15} />Pilih Berkas &amp; Pulihkan
+                    </button>
                   </>
                 ) : (
-                  <div className="field-note">
+                  <div className="field-note" style={{ margin: 0 }}>
                     <ShieldCheck size={17} />
-                    <span>Operator dapat mengunduh berkas backup, sedangkan pemulihan (restore) database hanya dapat dijalankan oleh akun Administrator.</span>
+                    <span>Pemulihan database hanya dapat dijalankan oleh Administrator.</span>
                   </div>
                 )}
               </div>
             </section>
-
-            <UpdateCard isAdminOnly={isAdminOnly} />
           </div>
+
+          <UpdateCard isAdminOnly={isAdminOnly} />
+        </div>
       )}
     </div>
   );
